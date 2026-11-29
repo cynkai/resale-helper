@@ -251,15 +251,35 @@ describe("외화 자료의 환산 참고", () => {
     for (const bad of ["", "0", "-1", "1e3", "1.23456", "abc", "13,85.5"]) expect(parseFxRate(bad).ok).toBe(false);
     expect(fxRateToPlain(13_855_000)).toBe("1385.5");
     expect(fxRateToPlain(14_000_000)).toBe("1400");
-    expect(convertToKrw(1250, "USD", 13_855_000)).toBe(17319); // 12.50 × 1385.5 = 17318.75
-    expect(convertToKrw(1000, "JPY", 91_234)).toBe(9123); // 1000 × 9.1234 = 9123.4
-    expect(convertToKrw(1, "USD", 13_855_000)).toBe(14); // 0.01 × 1385.5 = 13.855
+    expect(convertToKrw(1250, "USD", 13_855_000)).toBe(17319n); // 12.50 × 1385.5 = 17318.75
+    expect(convertToKrw(1000, "JPY", 91_234)).toBe(9123n); // 1000 × 9.1234 = 9123.4
+    expect(convertToKrw(1, "USD", 13_855_000)).toBe(14n); // 0.01 × 1385.5 = 13.855
   });
 
   it("환율은 앱이 채우지 않는다: 입력하지 않으면 null", () => {
     const v = price({ currency: "USD", amount: "12.50" });
     expect(v.fxRateE4).toBeNull();
     expect(v.fxDate).toBeNull();
+  });
+
+  it("큰 외화 환산값의 화면 표시도 원 단위 끝자리까지 보존한다", () => {
+    // Given
+    const amount = 999_999_999_999;
+    // When
+    const reference = convertToKrw(amount, "JPY", 9_999_990_000);
+    // Then
+    expect(reference.toLocaleString("ko-KR")).toBe("999,998,999,999,000,001");
+  });
+
+  it("큰 외화 환산값은 JSON에도 정확한 십진 문자열로 내보낸다", () => {
+    // Given
+    const item = getItem(db, false, createItem(db, false, bookInput))!;
+    insertPrice(db, item, price({ currency: "JPY", amount: "999999999999", fxRate: "999999", fxDate: "2026-11-01" }), "MANUAL");
+    // When
+    const out = buildFullExport({ demo: false, exportedDate: TODAY, sources: listFullExportSources(db, false) });
+    // Then
+    expect(out.items[0]?.prices[0]?.krwReference).toEqual({ amount: "999998999999000001", rate: "999999", rateDate: "2026-11-01" });
+    expect(JSON.stringify(out)).toContain('"amount":"999998999999000001"');
   });
 
   it("환율과 기준일은 함께 넣어야 하고, 기준일은 오늘 이후일 수 없다", () => {

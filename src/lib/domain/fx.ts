@@ -28,7 +28,7 @@ export function fxRateToPlain(rateE4: number): string {
 }
 
 /** 외화 금액(최소단위)을 입력한 환율로 원화로 환산한다. 원 미만은 반올림(half-up). */
-export function convertToKrw(amountMinor: number, currency: Currency, rateE4: number): number {
+export function convertToKrw(amountMinor: number, currency: Currency, rateE4: number): bigint {
   const unit = 10n ** BigInt(CURRENCY_EXPONENT[currency]);
-  return Number(divRoundHalfUp(BigInt(amountMinor) * BigInt(rateE4), unit * BigInt(FX_SCALE)));
+  return divRoundHalfUp(BigInt(amountMinor) * BigInt(rateE4), unit * BigInt(FX_SCALE));
 }

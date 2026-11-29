@@ -27,7 +27,7 @@ export function PricesSection({ v }: { v: ItemView }) {
           {formatMoney(p.amountMinor, p.currency)}
           {p.currency !== "KRW" && p.fxRateE4 !== null && p.fxDate !== null ? (
             <div className="mt-0.5 whitespace-normal text-xs font-normal text-stone-600" data-testid={`fx-${p.id}`}>
-              환산 참고 약 {formatMoney(convertToKrw(p.amountMinor, p.currency, p.fxRateE4))}
+              환산 참고 약 {convertToKrw(p.amountMinor, p.currency, p.fxRateE4).toLocaleString("ko-KR")}원
               <br />
               (내가 입력한 환율: 1 {p.currency} = {fxRateToPlain(p.fxRateE4)}원, 기준일 {p.fxDate})
             </div>
