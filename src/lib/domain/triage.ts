@@ -7,7 +7,8 @@ import { computeNet, netDifference, type CostInputs, type CostKey, type NetResul
 import { basisIssues, needsPrimary, primaryScenario, type BasisIssue, type BasisRecord } from "./scenario";
 import { PRICE_TYPE_INFO, type PriceType, type SaleMethod } from "./types";
 
-export type TriageVerdict = "DIRECT" | "BUYBACK" | "UNDECIDED";
+export const TRIAGE_VERDICTS = ["DIRECT", "BUYBACK", "UNDECIDED"] as const;
+export type TriageVerdict = (typeof TRIAGE_VERDICTS)[number];
 
 export const VERDICT_LABEL: Record<TriageVerdict, string> = {
   DIRECT: "직접 판매",
@@ -182,6 +183,17 @@ export function triageItem<S extends StoredScenario>(c: TriageSource<S>, timeVal
     timeValuePerHour,
     today,
   );
+}
+
+/** 화면과 CSV에서 같은 판단과 물건 순서를 쓴다. */
+export function triageReportRows<C extends TriageSource<StoredScenario> & { item: { id: number } }>(
+  candidates: C[],
+  timeValue: number | null,
+  today: string,
+) {
+  return candidates
+    .map((candidate) => ({ ...candidate, result: triageItem(candidate, timeValue, today) }))
+    .sort((a, b) => compareTriage(a.result, b.result) || a.item.id - b.item.id);
 }
 
 const SALE_METHOD_ORDER: SaleMethod[] = ["BUYBACK", "DIRECT"];
