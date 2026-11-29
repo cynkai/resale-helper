@@ -1,6 +1,7 @@
 import { deleteScenarioAction, setPrimaryScenarioAction } from "@/app/actions";
 import { ConfirmSubmit } from "@/components/client-bits";
 import { ScenarioForm } from "@/components/ScenarioForm";
+import { TargetNetCalculator } from "@/components/TargetNetCalculator";
 import { Badge, Section } from "@/components/ui";
 import { needsPrimary } from "@/lib/domain/scenario";
 import { SALE_METHOD_LABEL, SALE_METHODS } from "@/lib/domain/types";
@@ -9,6 +10,9 @@ import type { ItemView } from "../view";
 
 export function NetSection({ v }: { v: ItemView }) {
   const { item, scenarios, byMethod, ofMethod, netOf, issuesOf, channelNames, presetOptions, copyOptions, basisOptions } = v;
+  const directChannels = ofMethod("DIRECT").map(({ id, channel, feeMode, feeAmount, feeRateBp, shipping, packing, transport }) => ({
+    id, channel, feeMode, feeAmount, feeRateBp, shipping, packing, transport,
+  }));
 
   return (
     <Section id="net" step={2} title="실수령액 계산">
@@ -122,6 +126,7 @@ export function NetSection({ v }: { v: ItemView }) {
           );
         })}
       </div>
+      {directChannels.length > 0 ? <TargetNetCalculator key={item.id} channels={directChannels} /> : null}
     </Section>
   );
 }

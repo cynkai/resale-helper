@@ -1,10 +1,10 @@
 import { sortForDisplay, type PriceSort } from "@/lib/domain/compare";
 import { describe, expect, it } from "vitest";
-import { breakEvenDirectSale } from "@/lib/domain/break-even";
+import { breakEvenDirectSale, saleForTargetNet, type DirectCosts } from "@/lib/domain/break-even";
 import { buildComparison, isSameListing, type ComparableRecord } from "@/lib/domain/compare";
 import { normalizeIdentifier, normalizeIsbn } from "@/lib/domain/isbn";
 import { buildListingDraft, charCount } from "@/lib/domain/listing";
-import { feeFromRate, formatMoney, medianInt, parseAmount, parsePercentToBp } from "@/lib/domain/money";
+import { feeFromRate, formatMoney, MAX_MINOR, medianInt, parseAmount, parsePercentToBp } from "@/lib/domain/money";
 import { computeNet, netDifference } from "@/lib/domain/net";
 import { validatePriceInput } from "@/lib/domain/price-input";
 import { normalizeUrl } from "@/lib/domain/url";
@@ -415,6 +415,46 @@ describe("손익분기 개인 판매금액", () => {
     const zero = { feeMode: "AMOUNT" as const, feeAmount: 0, feeRateBp: null, shipping: 0, packing: 0, transport: 0 };
     expect(breakEvenDirectSale(zero, 6500)).toEqual({ ok: true, saleAmount: 6500 });
     expect(breakEvenDirectSale(zero, -100)).toEqual({ ok: true, saleAmount: 0 });
+  });
+});
+
+describe("개인 판매처의 목표 실수령액", () => {
+  const free: DirectCosts = { feeMode: "AMOUNT", feeAmount: 0, feeRateBp: null, shipping: 0, packing: 0, transport: 0 };
+
+  it("업체 견적과 기존 판매금액 없이 해당 채널의 정액 비용만 더한다", () => {
+    expect(saleForTargetNet({ ...free, feeAmount: 500, shipping: 2000, packing: 300, transport: 1000 }, 0))
+      .toEqual({ ok: true, saleAmount: 3800, fee: 500, net: 0 });
+    expect(saleForTargetNet(free, 20000)).toEqual({ ok: true, saleAmount: 20000, fee: 0, net: 20000 });
+  });
+
+  it("원 미만 수수료 반올림을 반영하고 1원 낮은 판매금액은 목표에 못 미친다", () => {
+    for (const rate of [1, 350, 5000, 9999]) {
+      const costs: DirectCosts = { ...free, feeMode: "RATE", feeAmount: null, feeRateBp: rate, shipping: 125 };
+      for (const target of [0, 1, 100, 7650]) {
+        const result = saleForTargetNet(costs, target);
+        expect(result.ok).toBe(true);
+        if (!result.ok) throw new Error("이 비용에서는 목표 금액에 도달할 수 있다.");
+        expect(computeNet({ ...costs, saleAmount: result.saleAmount })).toMatchObject({ fee: result.fee, net: result.net });
+        expect(result.net).toBe(target);
+        expect(computeNet({ ...costs, saleAmount: result.saleAmount - 1 }).net).toBeLessThan(target);
+      }
+    }
+  });
+
+  it("수수료 방식에 필요한 값과 누락된 비용을 정확히 돌려준다", () => {
+    expect(saleForTargetNet({ ...free, feeAmount: null, feeRateBp: 0, packing: null }, 0))
+      .toEqual({ ok: false, reason: "DIRECT_COST_UNKNOWN", missing: ["fee", "packing"] });
+    expect(saleForTargetNet({ ...free, feeMode: "RATE", feeRateBp: null, shipping: null, transport: null }, 10))
+      .toEqual({ ok: false, reason: "DIRECT_COST_UNKNOWN", missing: ["fee", "shipping", "transport"] });
+  });
+
+  it("수수료 100%의 0원 목표와 입력 상한에서 계산 가능한 금액을 구분한다", () => {
+    const fullFee: DirectCosts = { ...free, feeMode: "RATE", feeRateBp: 10000 };
+    expect(saleForTargetNet(fullFee, 0)).toEqual({ ok: true, saleAmount: 0, fee: 0, net: 0 });
+    expect(saleForTargetNet(fullFee, 1)).toEqual({ ok: false, reason: "UNREACHABLE" });
+    expect(saleForTargetNet({ ...fullFee, shipping: 1 }, 0)).toEqual({ ok: false, reason: "UNREACHABLE" });
+    expect(saleForTargetNet(free, MAX_MINOR)).toEqual({ ok: true, saleAmount: MAX_MINOR, fee: 0, net: MAX_MINOR });
+    expect(saleForTargetNet({ ...free, packing: 1 }, MAX_MINOR)).toEqual({ ok: false, reason: "UNREACHABLE" });
   });
 });
 
