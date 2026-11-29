@@ -18,8 +18,8 @@ describe("원문 URL에서 출처 이름·매물 번호 제안", () => {
     expect(suggestFromUrl("http://shop.example.kr/p?id=1")).toEqual({ sourceName: "shop.example.kr", externalId: null });
   });
 
-  it("주소가 아니거나 http(s)가 아니면 제안하지 않는다", () => {
-    for (const bad of ["", "abc", "chrome://extensions", "javascript:alert(1)", "ftp://x.com/a", "file:///etc/passwd"]) expect(suggestFromUrl(bad)).toBeNull();
+  it("저장할 수 없는 주소에는 출처나 매물 번호를 제안하지 않는다", () => {
+    for (const bad of ["", "abc", "chrome://extensions", "javascript:alert(1)", "ftp://x.com/a", "file:///etc/passwd", "https:m.bunjang.co.kr/products/11", "https://user@example.com/item"]) expect(suggestFromUrl(bad)).toBeNull();
   });
 
   it("확장의 사이트 파서와 같은 주소를 같은 매물 번호로 읽는다", () => {
