@@ -1,5 +1,6 @@
 // 팝업. 모든 동작은 사용자의 클릭에서만 시작한다(백그라운드 스크립트·콘텐츠 스크립트 없음).
 import { APP_ORIGIN, AppError, SaveOutcomeUnknown, editUrl, importOne, searchItems } from "./api";
+import { parseAmount } from "../../src/lib/domain/money";
 import type { ExtractResult } from "./parsers";
 import { buildDraft, parseLastItem, toRecord, type LastItem, type PreviewDraft } from "./suggest";
 
@@ -142,7 +143,9 @@ async function save(ev: Event): Promise<void> {
     if (!picked) return say("연결할 물건을 골라 주세요.", "error");
     const v = (id: string) => ($(id) as HTMLInputElement | HTMLSelectElement).value;
     if (!v("priceType")) return say("가격 유형을 골라 주세요.", "error");
-    if (!/^\d{1,12}$/.test(v("amount").replace(/,/g, "").trim())) return say("가격을 숫자(원)로 입력해 주세요.", "error");
+    const amount = parseAmount(v("amount"), "KRW");
+    if (!amount.ok) return say(amount.error, "error");
+    if (amount.minor === 0) return say("금액은 0보다 커야 합니다.", "error");
     if (!v("sourceName").trim()) return say("출처 이름을 입력해 주세요.", "error");
     if (!($("confirm") as HTMLInputElement).checked) return say("내용을 페이지와 대조해 확인했다고 표시해 주세요.", "error");
 
@@ -152,7 +155,7 @@ async function save(ev: Event): Promise<void> {
       Number(picked.value),
       toRecord({
         priceType: v("priceType"),
-        amount: v("amount"),
+        amount: String(amount.minor),
         sourceName: v("sourceName"),
         sourceUrl: v("sourceUrl"),
         externalId: v("externalId"),
@@ -240,4 +243,11 @@ $("itemQuery").addEventListener("keydown", (event) => {
   void findItems();
 });
 $("findItems").addEventListener("click", () => void findItems());
+$("preview").addEventListener("input", (event) => {
+  const confirmation = $<HTMLInputElement>("confirm");
+  if (event.target !== confirmation && confirmation.checked) {
+    confirmation.checked = false;
+    say("바꾼 내용을 페이지와 다시 대조하고 확인해 주세요.");
+  }
+});
 $("preview").addEventListener("submit", (ev) => void save(ev));

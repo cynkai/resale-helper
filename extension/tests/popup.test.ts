@@ -163,6 +163,50 @@ function prepareSave(): HTMLInputElement {
   return confirmation;
 }
 
+it.each([
+  ["amount", "12,000원", "amount", "12000"],
+  ["priceType", "SOLD_LISTING", "price_type", "SOLD_LISTING"],
+  ["sourceName", "새 장터", "source_name", "새 장터"],
+  ["checkedDate", "2026-01-01", "checked_date", "2026-01-01"],
+  ["componentsMatch", "NO", "components_match", "NO"],
+])("확인 뒤 %s을 수정하면 다시 대조한 값만 저장한다", async (id, updated, key, sent) => {
+  // Given
+  const confirmation = prepareSave();
+  const control = document.getElementById(id);
+  if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement)) throw new Error("미리보기 입력 누락");
+  request.mockResolvedValue(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 12 }] }));
+  // When
+  control.value = updated;
+  control.dispatchEvent(new Event("input", { bubbles: true }));
+  button("save")?.click();
+  await setImmediate();
+  // Then
+  expect(confirmation.checked).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+  expect(radio()?.checked).toBe(true);
+  expect(control.value).toBe(updated);
+  confirmation.click();
+  button("save")?.click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  const body = request.mock.calls[0]?.[1]?.body;
+  if (typeof body !== "string") throw new Error("저장 요청 본문 누락");
+  expect(JSON.parse(body)).toMatchObject({ itemId: 7, records: [{ [key]: sent }] });
+});
+
+it.each(["0", "12,3", "1,000,000,000,001"])("저장할 수 없는 원화 금액 %s는 팝업에서 바로 알려 준다", async (value) => {
+  // Given
+  prepareSave();
+  const input = document.querySelector<HTMLInputElement>("#amount");
+  if (!input) throw new Error("가격 입력 누락");
+  input.value = value;
+  // When
+  button("save")?.click();
+  await setImmediate();
+  // Then
+  expect(request).not.toHaveBeenCalled();
+  expect(document.getElementById("message")?.textContent).toContain("금액");
+});
+
 it("unconfirmed save outcome requires a fresh confirmation and links the original item", async () => {
   // Given
   const confirmation = prepareSave();
