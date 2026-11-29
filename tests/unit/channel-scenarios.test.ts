@@ -399,6 +399,8 @@ describe("판매한 달", () => {
   });
   it("주소로 받은 달은 형식을 확인한다", () => {
     for (const ok of ["2026-01", "2026-12"]) expect(isMonthKey(ok)).toBe(true);
-    for (const bad of [undefined, "", "2026-13", "2026-1", "2026-00", "2026-11-01", "../x"]) expect(isMonthKey(bad)).toBe(false);
+    for (const bad of [undefined, "", "2026-13", "2026-1", "2026-00", "2026-11-01", "../x", "2026-11\n", ["2026-11"]]) {
+      expect(isMonthKey(bad)).toBe(false);
+    }
   });
 });

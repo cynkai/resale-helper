@@ -11,15 +11,16 @@ import { formatMoney } from "@/lib/domain/money";
 import type { NetResult } from "@/lib/domain/net";
 import {
   basisTypeLabel,
-  compareTriage,
   countVerdicts,
   reasonText,
+  TRIAGE_VERDICTS,
   triageAlternatives,
-  triageItem,
+  triageReportRows,
   VERDICT_LABEL,
   warningText,
   type TriageVerdict,
 } from "@/lib/domain/triage";
+import { filterTriageRows, readTriageFilters, triageFilterQuery } from "@/lib/domain/triage-filters";
 import { CATEGORIES, CATEGORY_LABEL, DISCLAIMER, ITEM_STATUS_LABEL, SALE_METHOD_LABEL, type Category, type SaleMethod } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
@@ -42,20 +43,17 @@ function signed(n: number): string {
   return `${n > 0 ? "+" : ""}${formatMoney(n)}`;
 }
 
-const VERDICTS: TriageVerdict[] = ["DIRECT", "BUYBACK", "UNDECIDED"];
-
-export default async function TriagePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const sp = await searchParams;
-  // 보기 거르기: 판단·카테고리. 건수 요약과 CSV는 거르기 전 전체 기준이다.
-  const verdictFilter = VERDICTS.includes(sp.verdict as TriageVerdict) ? (sp.verdict as TriageVerdict) : undefined;
-  const categoryFilter = CATEGORIES.includes(sp.category as Category) ? (sp.category as Category) : undefined;
+export default async function TriagePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { filters } = readTriageFilters(await searchParams);
+  const { verdict: verdictFilter, category: categoryFilter } = filters;
+  const filterQuery = triageFilterQuery(filters);
   const demo = await isDemoMode();
   const db = getDb();
   const timeValue = getTimeValuePerHour(db, demo);
   const today = todayYmd();
-  const rows = listTriageCandidates(db, demo)
+  const rows = triageReportRows(listTriageCandidates(db, demo), timeValue, today)
     .map((c) => {
-      const result = triageItem(c, timeValue, today);
+      const { result } = c;
       const direct = primaryScenario(c.scenarios, "DIRECT");
       // 기준선: 업체 계산이 믿을 만하고(완전·기준 자료 문제 없음) 개인 판매 비용을 모두 알 때만.
       const buybackOk = result.buybackNet?.net != null && !result.reasons.some((r) => r.code === "BASIS_ISSUE" && r.method === "BUYBACK");
@@ -66,24 +64,20 @@ export default async function TriagePage({ searchParams }: { searchParams: Promi
         ...c,
         alternatives: triageAlternatives(c, timeValue, today),
         scenarioOf: (m: SaleMethod) => primaryScenario(c.scenarios, m),
-        result,
         lines: {
           even: even?.ok ? even.saleAmount : null,
           withTime: withTime?.ok ? withTime.saleAmount : null,
         },
       };
-    })
-    .sort((a, b) => compareTriage(a.result, b.result) || a.item.id - b.item.id);
+    });
   const counts = countVerdicts(rows.map((r) => r.result));
-  const shown = rows.filter((r) => (!verdictFilter || r.result.verdict === verdictFilter) && (!categoryFilter || r.item.category === categoryFilter));
-  const categoriesPresent = CATEGORIES.filter((c) => rows.some((r) => r.item.category === c));
+  const shown = filterTriageRows(rows, filters);
+  const categoriesPresent = CATEGORIES.filter((c) => c === categoryFilter || rows.some((r) => r.item.category === c));
   const filterHref = (over: { verdict?: TriageVerdict | null; category?: Category | null }) => {
-    const p = new URLSearchParams();
-    const v = over.verdict === undefined ? verdictFilter : over.verdict;
-    const c = over.category === undefined ? categoryFilter : over.category;
-    if (v) p.set("verdict", v);
-    if (c) p.set("category", c);
-    const qs = p.toString();
+    const qs = triageFilterQuery({
+      verdict: over.verdict === undefined ? verdictFilter : over.verdict ?? undefined,
+      category: over.category === undefined ? categoryFilter : over.category ?? undefined,
+    });
     return qs ? `/triage?${qs}` : "/triage";
   };
   const pill = (active: boolean) =>
@@ -101,6 +95,21 @@ export default async function TriagePage({ searchParams }: { searchParams: Promi
         <TimeValueForm initial={timeValue} />
       </section>
 
+      {rows.length > 0 || filterQuery ? (
+        <p className="text-sm">
+          <a href="/api/export/triage" className="underline" download>
+            전체 배분 CSV 받기
+          </a>{" "}
+          {filterQuery ? (
+            <>
+              <span aria-hidden="true">· </span>
+              <a href={`/api/export/triage?${filterQuery}`} className="underline" download>현재 조건으로 CSV 받기</a>{" "}
+            </>
+          ) : null}
+          <span className="text-stone-600">— 물건별 값만 담고 합계는 없습니다.</span>
+        </p>
+      ) : null}
+
       {rows.length === 0 ? (
         <div className="card py-10 text-center">
           <p className="font-medium">배분할 물건이 없습니다.</p>
@@ -111,12 +120,6 @@ export default async function TriagePage({ searchParams }: { searchParams: Promi
         </div>
       ) : (
         <>
-          <p className="text-sm">
-            <a href="/api/export/triage" className="underline" download>
-              이 표를 CSV로 받기
-            </a>{" "}
-            <span className="text-stone-600">— 물건별 값만 담고 합계는 없습니다.</span>
-          </p>
           <section aria-label="판단별 건수" className="card text-sm" data-testid="triage-counts">
             <p>
               물건 {rows.length}개 — <strong>직접 판매 {counts.DIRECT}개</strong>, <strong>업체 {counts.BUYBACK}개</strong>,{" "}
@@ -134,13 +137,13 @@ export default async function TriagePage({ searchParams }: { searchParams: Promi
               <Link href={filterHref({ verdict: null })} aria-current={verdictFilter ? undefined : "true"} className={pill(!verdictFilter)}>
                 모든 판단
               </Link>
-              {VERDICTS.filter((v) => counts[v] > 0).map((v) => (
+              {TRIAGE_VERDICTS.filter((v) => v === verdictFilter || counts[v] > 0).map((v) => (
                 <Link key={v} href={filterHref({ verdict: v })} aria-current={verdictFilter === v ? "true" : undefined} className={pill(verdictFilter === v)}>
                   {VERDICT_LABEL[v]} {counts[v]}
                 </Link>
               ))}
             </div>
-            {categoriesPresent.length > 1 ? (
+            {categoriesPresent.length > 1 || categoryFilter ? (
               <div className="flex flex-wrap gap-2">
                 <Link href={filterHref({ category: null })} aria-current={categoryFilter ? undefined : "true"} className={pill(!categoryFilter)}>
                   모든 카테고리

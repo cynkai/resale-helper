@@ -988,7 +988,7 @@ test("배분·판매 결과를 CSV로 내려받는다(물건별 값만, 합계 �
   const tText = await triage.text();
   expect(tText.split("\r\n")[0]).toContain("item_name,category,status,verdict");
   expect(tText).not.toMatch(/합계|total/i);
-  await expect(page.getByRole("link", { name: "이 표를 CSV로 받기" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "전체 배분 CSV 받기" })).toBeVisible();
 
   await page.goto("/results");
   await expect(page.getByRole("link", { name: "이 기록을 CSV로 받기" })).toBeVisible();

@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
 import { listPostedPricesByItem, listSaleReviews } from "@/lib/db/repo";
 import { countPurchaseOutcomes, vsPurchase } from "@/lib/domain/purchase";
-import { countSoldVsFirstPosted, daysFromFirstPost, soldVsFirstPosted, summarizePosted } from "@/lib/domain/posted-price";
+import { countSoldVsFirstPosted, postedAtSale, soldVsFirstPosted } from "@/lib/domain/posted-price";
 import { formatMoney } from "@/lib/domain/money";
 import { COST_LABEL } from "@/lib/domain/net";
 import {
@@ -63,15 +63,17 @@ function GroupTable({ title, head, groups, label }: { title: string; head: strin
   );
 }
 
-export default async function ResultsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+export default async function ResultsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const demo = await isDemoMode();
   const sp = await searchParams;
   const allRows = listSaleReviews(getDb(), demo);
-  // 기간: 기록이 있는 달 중 하나를 고르면 그 달에 판 기록만 본다(건수만 세는 원칙은 같다).
-  const months = monthsWithRecords(allRows.map((r) => r.result.soldDate));
-  const month = isMonthKey(sp.month) && months.includes(sp.month) ? sp.month : null;
+  const month = isMonthKey(sp.month) ? sp.month : null;
+  const recordedMonths = monthsWithRecords(allRows.map((r) => r.result.soldDate));
+  const postedByItem = listPostedPricesByItem(getDb(), demo);
+  const months = month && !recordedMonths.includes(month) ? [...recordedMonths, month].sort().reverse() : recordedMonths;
   const rows = allRows.filter((r) => month === null || soldMonth(r.result.soldDate) === month).map((r) => ({
     ...r,
+    posted: postedAtSale(postedByItem.get(r.item.id) ?? [], r.result.soldDate),
     review: reviewRow({
       chosenSaleAmount: r.item.chosenSaleAmount,
       chosenNetAmount: r.item.chosenNetAmount,
@@ -92,13 +94,8 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
     .filter((x) => x !== null);
   const costCounts = countCostItemOutcomes(costRows);
   // 처음 올린 가격과 실제 판매금액: 올린 가격을 적어 둔 기록만 본다.
-  const postedByItem = listPostedPricesByItem(getDb(), demo);
-  const firstPosted = (itemId: number) => summarizePosted(postedByItem.get(itemId) ?? []);
   const postedCounts = countSoldVsFirstPosted(
-    rows.flatMap((r) => {
-      const p = firstPosted(r.item.id);
-      return p ? [soldVsFirstPosted(p.first, r.result.amount)] : [];
-    }),
+    rows.flatMap((r) => r.posted ? [soldVsFirstPosted(r.posted.first, r.result.amount)] : []),
   );
   const postedTotal = postedCounts.BELOW + postedCounts.EQUAL + postedCounts.ABOVE;
   // 산 가격과 실제 실수령액: 둘 다 아는 기록만 본다.
@@ -127,43 +124,52 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
         물건마다 기준과 비용 항목이 달라 금액을 합친 총액은 보여 주지 않습니다.
       </p>
 
+      {months.length > 1 || month !== null ? (
+        <nav aria-label="판매한 달로 보기" className="flex flex-wrap gap-2 text-sm" data-testid="month-filter">
+          <Link
+            href="/results"
+            aria-current={month === null ? "true" : undefined}
+            className={`rounded-full border px-3 py-1 ${month === null ? "border-teal-800 bg-teal-50 font-medium" : "border-stone-300 bg-white hover:bg-stone-100"}`}
+          >
+            전체 {allRows.length}
+          </Link>
+          {months.map((mo) => (
+            <Link
+              key={mo}
+              href={`/results?month=${mo}`}
+              aria-current={month === mo ? "true" : undefined}
+              className={`rounded-full border px-3 py-1 ${month === mo ? "border-teal-800 bg-teal-50 font-medium" : "border-stone-300 bg-white hover:bg-stone-100"}`}
+            >
+              {mo} {allRows.filter((r) => soldMonth(r.result.soldDate) === mo).length}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+      {allRows.length > 0 || month !== null ? (
+        <p className="text-sm">
+          <a href={month ? `/api/export/results?month=${month}` : "/api/export/results"} className="underline" download>
+            이 기록을 CSV로 받기
+          </a>{" "}
+          <span className="text-stone-600">— 물건별 값만 담고 합계는 없습니다.</span>
+        </p>
+      ) : null}
+
       {rows.length === 0 ? (
         <div className="card py-10 text-center">
-          <p className="font-medium">아직 기록한 판매 결과가 없습니다.</p>
-          <p className="mt-1 text-sm text-stone-600">물건 상세 화면의 ‘5. 판매 결과’에서 실제로 판 금액을 기록하면 여기에 모입니다.</p>
-          <Link href="/" className="btn mt-4">
-            내 물건 보기
-          </Link>
+          {month ? (
+            <p className="font-medium">{month}에 기록한 판매 결과가 없습니다.</p>
+          ) : (
+            <>
+              <p className="font-medium">아직 기록한 판매 결과가 없습니다.</p>
+              <p className="mt-1 text-sm text-stone-600">물건 상세 화면의 ‘5. 판매 결과’에서 실제로 판 금액을 기록하면 여기에 모입니다.</p>
+              <Link href="/" className="btn mt-4">
+                내 물건 보기
+              </Link>
+            </>
+          )}
         </div>
       ) : (
         <>
-          {months.length > 1 ? (
-            <nav aria-label="판매한 달로 보기" className="flex flex-wrap gap-2 text-sm" data-testid="month-filter">
-              <Link
-                href="/results"
-                aria-current={month === null ? "true" : undefined}
-                className={`rounded-full border px-3 py-1 ${month === null ? "border-teal-800 bg-teal-50 font-medium" : "border-stone-300 bg-white hover:bg-stone-100"}`}
-              >
-                전체 {allRows.length}
-              </Link>
-              {months.map((mo) => (
-                <Link
-                  key={mo}
-                  href={`/results?month=${mo}`}
-                  aria-current={month === mo ? "true" : undefined}
-                  className={`rounded-full border px-3 py-1 ${month === mo ? "border-teal-800 bg-teal-50 font-medium" : "border-stone-300 bg-white hover:bg-stone-100"}`}
-                >
-                  {mo} {allRows.filter((r) => soldMonth(r.result.soldDate) === mo).length}
-                </Link>
-              ))}
-            </nav>
-          ) : null}
-          <p className="text-sm">
-            <a href={month ? `/api/export/results?month=${month}` : "/api/export/results"} className="underline" download>
-              이 기록을 CSV로 받기
-            </a>{" "}
-            <span className="text-stone-600">— 물건별 값만 담고 합계는 없습니다.</span>
-          </p>
           <section aria-label="요약" className="card text-sm" data-testid="review-counts">
             <p>
               기록 {rows.length}건 — 실수령액이 예상보다 <strong>많음 {counts.ABOVE}건</strong>, <strong>같음 {counts.EQUAL}건</strong>,{" "}
@@ -264,7 +270,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-200">
-                {rows.map(({ item, result, expectedMinutes, plannedChannel, review }) => (
+                {rows.map(({ item, result, expectedMinutes, plannedChannel, review, posted }) => (
                   <tr key={result.id} data-testid={`review-${item.id}`}>
                     <td className="px-3 py-2 align-top">
                       <Link href={`/items/${item.id}#result`} className="font-medium underline">
@@ -288,23 +294,17 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
                     <td className="px-3 py-2 align-top">
                       {item.chosenSaleAmount !== null ? formatMoney(item.chosenSaleAmount) : "—"} → {formatMoney(result.amount)}
                       <div className={`text-xs ${tone(review.saleDiff)}`}>{signed(review.saleDiff, "won")}</div>
-                      {(() => {
-                        const p = firstPosted(item.id);
-                        return p ? (
-                          <div className="text-xs text-stone-600" data-testid={`posted-first-${item.id}`}>
-                            처음 올린 가격 {formatMoney(p.first)}
-                            {p.lowered > 0 ? ` · ${p.lowered}번 내림` : ""}
-                            {(() => {
-                              const days = daysFromFirstPost(p.firstDate, result.soldDate);
-                              return days === null ? null : (
-                                <span className="block" data-testid={`days-to-sell-${item.id}`}>
-                                  {days === 0 ? "처음 올린 날 판매" : `처음 올린 날(${p.firstDate})부터 ${days}일 만에 판매`}
-                                </span>
-                              );
-                            })()}
-                          </div>
-                        ) : null;
-                      })()}
+                      {posted ? (
+                        <div className="text-xs text-stone-600" data-testid={`posted-first-${item.id}`}>
+                          처음 올린 가격 {formatMoney(posted.first)}
+                          {posted.lowered > 0 ? ` · ${posted.lowered}번 내림` : ""}
+                          {posted.daysToSale !== null ? (
+                            <span className="block" data-testid={`days-to-sell-${item.id}`}>
+                              {posted.daysToSale === 0 ? "처음 올린 날 판매" : `처음 올린 날(${posted.firstDate})부터 ${posted.daysToSale}일 만에 판매`}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-3 py-2 align-top">
                       {item.chosenNetAmount !== null ? formatMoney(item.chosenNetAmount) : "모름"} →{" "}

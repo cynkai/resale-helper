@@ -164,8 +164,8 @@ export function soldMonth(soldDate: string): string {
   return soldDate.slice(0, 7);
 }
 
-export function isMonthKey(s: string | undefined): s is string {
-  return s !== undefined && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+export function isMonthKey(s: unknown): s is string {
+  return typeof s === "string" && s.length === 7 && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 }
 
 /** 기록이 있는 달(최근 달부터). 기록이 없는 달은 만들지 않는다. */

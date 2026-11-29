@@ -21,7 +21,8 @@ import type { ValidItemInput } from "@/lib/domain/item-input";
 import { validatePriceInput } from "@/lib/domain/price-input";
 import { validateTimeValue } from "@/lib/domain/settings-input";
 import { buildResultsCsv, buildTriageCsv, RESULTS_CSV_HEADERS, TRIAGE_CSV_HEADERS } from "@/lib/domain/report-csv";
-import { triageItem } from "@/lib/domain/triage";
+import { triageItem, triageReportRows } from "@/lib/domain/triage";
+import { filterTriageRows, readTriageFilters, triageFilterQuery } from "@/lib/domain/triage-filters";
 
 const TODAY = "2026-11-11";
 
@@ -176,6 +177,27 @@ describe("자료 점검 대상 조회", () => {
 });
 
 describe("배분·결과 CSV", () => {
+  it("판단과 카테고리로 내보낼 행을 함께 좁혀도 화면의 순서를 유지한다", () => {
+    const direct = createItem(db, false, { ...item("직접 판매 책"), category: "BOOK" });
+    upsertScenario(db, direct, "BUYBACK", scenario({ saleAmount: 5000, expectedMinutes: 20 }));
+    upsertScenario(db, direct, "DIRECT", scenario({ saleAmount: 20000, expectedMinutes: 20 }));
+    createItem(db, false, item("보류 게임기"));
+    const firstBook = createItem(db, false, { ...item("보류 책 가"), category: "BOOK" });
+    const secondBook = createItem(db, false, { ...item("보류 책 나"), category: "BOOK" });
+    const rows = triageReportRows(listTriageCandidates(db, false).reverse(), null, TODAY);
+    const { filters, invalid } = readTriageFilters({ verdict: ["UNDECIDED"], category: ["BOOK"] });
+    expect(invalid).toBe(false);
+    expect(triageFilterQuery(filters)).toBe("verdict=UNDECIDED&category=BOOK");
+    expect(filterTriageRows(rows, filters).map((row) => row.item.id)).toEqual([firstBook, secondBook]);
+  });
+
+  it("비어 있거나 알 수 없거나 중복 지정한 조건은 조건을 생략한 요청과 구분한다", () => {
+    expect(readTriageFilters({ verdict: [], category: [] }).invalid).toBe(false);
+    for (const invalid of [{ verdict: [""] }, { verdict: "unknown" }, { category: ["BOOK", "BOOK"] }, { category: ["BOOK", "CONSOLE"] }]) {
+      expect(readTriageFilters(invalid).invalid).toBe(true);
+    }
+  });
+
   it("배분 CSV: 물건별 값만 담고, 모르는 값은 빈 칸이며 합계 행이 없다", () => {
     const a = createItem(db, false, item("가 게임기"));
     upsertScenario(db, a, "BUYBACK", scenario({ saleAmount: 5000, expectedMinutes: 20 }));
