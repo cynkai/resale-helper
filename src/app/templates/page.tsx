@@ -5,8 +5,9 @@ import { ListingPriceNote } from "@/components/ListingPriceNote";
 import { RenderedTemplateBody } from "@/components/RenderedTemplateBody";
 import { Section } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
-import { getItem, getPrice, listItems, listScenarios, listTemplates } from "@/lib/db/repo";
-import { charCount, resolveListingPrice } from "@/lib/domain/listing";
+import { readListingPrice } from "@/lib/db/listing-copy";
+import { getItem, listItems, listTemplates } from "@/lib/db/repo";
+import { charCount } from "@/lib/domain/listing";
 import { renderTemplate, TEMPLATE_TOKENS } from "@/lib/domain/listing-template";
 import { isDemoMode } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
@@ -22,13 +23,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
   const previewId = typeof previewParam === "string" && /^\d+$/.test(previewParam) ? Number(previewParam) : null;
   const previewItem = previewId !== null ? getItem(db, demo, previewId) : undefined;
   const preview = previewItem
-    ? {
-        item: previewItem,
-        price: resolveListingPrice(previewItem, listScenarios(db, previewItem.id), (id) => {
-          const basis = getPrice(db, previewItem.id, id);
-          return basis?.isDemo === demo ? basis : undefined;
-        }, todayYmd()),
-      }
+    ? { item: previewItem, price: readListingPrice(db, previewItem, todayYmd()) }
     : null;
   const choices = templates.length > 0 ? listItems(db, demo, { sort: "name" }).map((r) => r.item) : [];
   return (

@@ -1,7 +1,6 @@
 import type { RenderedTemplate } from "@/lib/domain/listing-template";
-import { CopyButton } from "./client-bits";
 
-export function RenderedTemplateBody({ rendered, stalePrice, copyLabel }: { rendered: RenderedTemplate; stalePrice: boolean; copyLabel?: string }) {
+export function RenderedTemplateBody({ rendered, stalePrice }: { rendered: RenderedTemplate; stalePrice: boolean }) {
   const { text, dropped } = rendered;
   const missing = [...new Set(dropped.flatMap((line) => line.missing))];
   return (
@@ -17,7 +16,6 @@ export function RenderedTemplateBody({ rendered, stalePrice, copyLabel }: { rend
           {missing.map((name) => `{${name}}`).join(", ")}
         </p>
       ) : null}
-      {text && copyLabel ? <div className="mt-2"><CopyButton text={text} label={copyLabel} /></div> : null}
     </>
   );
 }
