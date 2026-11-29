@@ -53,6 +53,8 @@ export function ScenarioForm({
   const [channel, setChannel] = useState(v.channel ?? "");
   const [memo, setMemo] = useState(v.memo ?? "");
   const [feeMode, setFeeMode] = useState(v.feeMode ?? "AMOUNT");
+  const [feeAmount, setFeeAmount] = useState(v.feeAmount ?? "");
+  const [feeRate, setFeeRate] = useState(v.feeRate ?? "");
   const { id: basis, revision: reviewedRevision } = basisChoice;
   const chosen = basisOptions.find((o) => String(o.id) === basis);
   const unavailable = basis !== "" && !chosen;
@@ -130,6 +132,8 @@ export function ScenarioForm({
               const picked: Record<string, string> = {};
               for (const f of COPY_FIELDS) picked[f] = o.values[f] ?? "";
               setFeeMode(picked.feeMode === "RATE" ? "RATE" : "AMOUNT");
+              setFeeAmount(picked.feeAmount ?? "");
+              setFeeRate(picked.feeRate ?? "");
               setCopied({ values: picked, at: state, n: (copied?.n ?? 0) + 1 });
             }}
           >
@@ -222,7 +226,8 @@ export function ScenarioForm({
               name="feeAmount"
               className="input"
               inputMode="numeric"
-              defaultValue={v.feeAmount ?? ""}
+              value={feeAmount}
+              onChange={(ev) => setFeeAmount(ev.target.value)}
               placeholder="모르면 비워 두기"
             />
           </Field>
@@ -238,7 +243,8 @@ export function ScenarioForm({
               name="feeRate"
               className="input"
               inputMode="decimal"
-              defaultValue={v.feeRate ?? ""}
+              value={feeRate}
+              onChange={(ev) => setFeeRate(ev.target.value)}
               placeholder="예: 3.5"
             />
           </Field>
