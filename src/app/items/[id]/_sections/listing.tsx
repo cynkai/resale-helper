@@ -72,8 +72,7 @@ export function ListingSection({ v }: { v: ItemView }) {
         <div className="border-t border-stone-200 pt-3" data-testid="posted-prices">
           <p className="text-sm font-medium">내 판매글에 올린 가격</p>
           <p className="mt-1 text-xs text-stone-600">
-            판매글을 올리거나 가격을 바꿀 때마다 적어 두면 가격을 어떻게 바꿔 왔는지 볼 수 있습니다. 가격 자료와는 따로 두며, 얼마에 올릴지는 앱이
-            정하지 않습니다.
+            처음 가격과 최근 가격은 전체 기록에서 가져옵니다. 가격 변동은 같은 판매처의 직전 기록과 비교하며, 판매처를 비워 둔 기록은 따로 묶습니다.
           </p>
           {posted.length > 0 && item.status === "OWNED" ? (
             <form action={setItemStatusAction} className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="posted-status-hint">

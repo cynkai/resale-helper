@@ -3,6 +3,7 @@
 
 import { parseAmount } from "./money";
 import { isValidYmd } from "./price-input";
+import { channelKey } from "./review";
 
 export type ValidPostedPriceInput = { postedDate: string; amount: number; channel: string; memo: string | null };
 
@@ -29,7 +30,7 @@ export function validatePostedPriceInput(
   return { ok: true, value: { postedDate, amount, channel, memo: memo === "" ? null : memo } };
 }
 
-export type PostedPoint = { id: number; postedDate: string; amount: number };
+export type PostedPoint = { id: number; postedDate: string; amount: number; channel?: string };
 
 /** 날짜순(같은 날은 적은 순서)으로 정렬한다. */
 export function sortPosted<T extends PostedPoint>(rows: T[]): T[] {
@@ -41,7 +42,7 @@ export type PostedSummary = {
   /** 처음 올린 날 YYYY-MM-DD */
   firstDate: string;
   latest: number;
-  /** 가격을 내린 횟수 / 올린 횟수(직전 기록과 견줌). 같은 가격으로 다시 올린 것은 세지 않는다. */
+  /** 같은 판매처의 직전 기록과 견준 인하·인상 횟수. 같은 가격으로 다시 올린 것은 세지 않는다. */
   lowered: number;
   raised: number;
 };
@@ -51,18 +52,25 @@ export function summarizePosted(rows: PostedPoint[]): PostedSummary | null {
   if (sorted.length === 0) return null;
   let lowered = 0;
   let raised = 0;
-  for (let i = 1; i < sorted.length; i++) {
-    const d = sorted[i]!.amount - sorted[i - 1]!.amount;
+  for (const d of postedDeltas(sorted).values()) {
+    if (d === null) continue;
     if (d < 0) lowered += 1;
     else if (d > 0) raised += 1;
   }
   return { first: sorted[0]!.amount, firstDate: sorted[0]!.postedDate, latest: sorted.at(-1)!.amount, lowered, raised };
 }
 
-/** 직전 기록과의 차이(첫 기록은 null). 입력 순서와 무관하게 날짜순으로 계산해 id → 차이로 돌려준다. */
+/** 같은 판매처의 직전 기록과의 차이(판매처별 첫 기록은 null). 판매처 미입력 기록은 따로 묶고 날짜순으로 계산한다. */
 export function postedDeltas(rows: PostedPoint[]): Map<number, number | null> {
-  const sorted = sortPosted(rows);
-  return new Map(sorted.map((r, i) => [r.id, i === 0 ? null : r.amount - sorted[i - 1]!.amount]));
+  const previousByChannel = new Map<string, number>();
+  const deltas = new Map<number, number | null>();
+  for (const row of sortPosted(rows)) {
+    const key = channelKey(row.channel ?? "");
+    const previous = previousByChannel.get(key);
+    deltas.set(row.id, previous === undefined ? null : row.amount - previous);
+    previousByChannel.set(key, row.amount);
+  }
+  return deltas;
 }
 
 /**

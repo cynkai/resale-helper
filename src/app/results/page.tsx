@@ -297,7 +297,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
                       {posted ? (
                         <div className="text-xs text-stone-600" data-testid={`posted-first-${item.id}`}>
                           처음 올린 가격 {formatMoney(posted.first)}
-                          {posted.lowered > 0 ? ` · ${posted.lowered}번 내림` : ""}
+                          {posted.lowered > 0 ? ` · ${posted.lowered}번 내림(같은 판매처의 직전 가격 기준)` : ""}
                           {posted.daysToSale !== null ? (
                             <span className="block" data-testid={`days-to-sell-${item.id}`}>
                               {posted.daysToSale === 0 ? "처음 올린 날 판매" : `처음 올린 날(${posted.firstDate})부터 ${posted.daysToSale}일 만에 판매`}
