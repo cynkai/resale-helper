@@ -6,7 +6,7 @@ import { parseAmount } from "./money";
 import { computeNet, type CostInputs, type NetResult } from "./net";
 import { isValidYmd } from "./price-input";
 import { channelKey } from "./review";
-import { listingScenario } from "./scenario";
+import { chosenScenario, primaryScenario } from "./scenario";
 
 export const OFFER_STATUSES = ["OPEN", "ACCEPTED", "DECLINED"] as const;
 export type OfferStatus = (typeof OFFER_STATUSES)[number];
@@ -64,7 +64,8 @@ export function pickOfferScenario<S extends OfferScenario>(
     const exact = matches.find((s) => s.channel === name);
     if (exact) return exact;
   }
-  return listingScenario(item, scenarios);
+  const chosen = chosenScenario(item, scenarios);
+  return chosen?.method === "DIRECT" ? chosen : primaryScenario(scenarios, "DIRECT");
 }
 
 export type OfferEvaluation = {

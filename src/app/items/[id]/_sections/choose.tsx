@@ -12,24 +12,27 @@ export function ChooseSection({ v }: { v: ItemView }) {
     <Section id="choose" step={3} title="판매 방법 선택">
       {scenarios.length === 0 ? (
         <p className="text-sm text-stone-600">위 2단계에서 금액과 비용을 저장하면 여기에서 두 방법을 비교하고 선택할 수 있습니다.</p>
-      ) : (
+      ) : null}
+      {scenarios.length > 0 || item.chosenMethod ? (
         <div className="space-y-3 text-sm">
-          <p data-testid="net-diff" className={diff === null ? "warn" : "notice"}>
-            {diff === null
-              ? undecidedPrimary.length > 0
-                ? `${undecidedPrimary.map((m) => SALE_METHOD_LABEL[m]).join(", ")} 계산이 여러 개라 두 방법의 차이를 계산하지 않았습니다. 위 2단계에서 기준으로 쓸 계산을 정해 주세요.`
-                : SALE_METHODS.some((m) => ofMethod(m).length === 0)
-                ? "한 가지 방법만 입력했습니다. 두 방법을 모두 입력하면 남는 금액의 차이를 보여 드립니다."
-                : SALE_METHODS.some((m) => issuesByMethod[m].length > 0)
-                  ? "기준 가격 자료가 바뀌었거나 만료된 계산이 있어 두 방법의 차이를 계산하지 않았습니다."
-                  : "비용을 모르는 항목이 있어 두 방법의 차이를 계산하지 않았습니다. 비용이 없으면 0을 입력해 주세요."
-              : diff === 0
-                ? "두 방법의 예상 실수령액이 같습니다."
-                : `개인에게 직접 팔면 업체 판매보다 예상 실수령액이 ${formatMoney(Math.abs(diff))} ${diff > 0 ? "더 많습니다" : "더 적습니다"}.`}
-            {diff !== null && SALE_METHODS.some((m) => ofMethod(m).length > 1)
-              ? ` (기준 계산끼리 비교: ${SALE_METHODS.map((m) => scenarioLabel(SALE_METHOD_LABEL[m], byMethod(m)!.channel)).join(" / ")})`
-              : ""}
-          </p>
+          {scenarios.length > 0 ? (
+            <p data-testid="net-diff" className={diff === null ? "warn" : "notice"}>
+              {diff === null
+                ? undecidedPrimary.length > 0
+                  ? `${undecidedPrimary.map((m) => SALE_METHOD_LABEL[m]).join(", ")} 계산이 여러 개라 두 방법의 차이를 계산하지 않았습니다. 위 2단계에서 기준으로 쓸 계산을 정해 주세요.`
+                  : SALE_METHODS.some((m) => ofMethod(m).length === 0)
+                  ? "한 가지 방법만 입력했습니다. 두 방법을 모두 입력하면 남는 금액의 차이를 보여 드립니다."
+                  : SALE_METHODS.some((m) => issuesByMethod[m].length > 0)
+                    ? "기준 가격 자료가 바뀌었거나 만료된 계산이 있어 두 방법의 차이를 계산하지 않았습니다."
+                    : "비용을 모르는 항목이 있어 두 방법의 차이를 계산하지 않았습니다. 비용이 없으면 0을 입력해 주세요."
+                : diff === 0
+                  ? "두 방법의 예상 실수령액이 같습니다."
+                  : `개인에게 직접 팔면 업체 판매보다 예상 실수령액이 ${formatMoney(Math.abs(diff))} ${diff > 0 ? "더 많습니다" : "더 적습니다"}.`}
+              {diff !== null && SALE_METHODS.some((m) => ofMethod(m).length > 1)
+                ? ` (기준 계산끼리 비교: ${SALE_METHODS.map((m) => scenarioLabel(SALE_METHOD_LABEL[m], byMethod(m)!.channel)).join(" / ")})`
+                : ""}
+            </p>
+          ) : null}
           {SALE_METHODS.some((m) => ofMethod(m).length > 1) ? (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm" data-testid="scenario-table">
@@ -116,7 +119,9 @@ export function ChooseSection({ v }: { v: ItemView }) {
           </div>
           {item.chosenMethod && choiceOutdated ? (
             <p className="warn" data-testid="choice-outdated">
-              선택한 뒤 금액·비용·예상 시간이 바뀌었거나 그 계산을 지웠습니다. 아래 숫자는 선택 당시 값입니다. 지금 계산으로 바꾸려면 다시 선택해 주세요.
+              {scenarios.length === 0
+                ? "선택한 계산이 삭제되었습니다. 아래 숫자는 선택 당시 값입니다."
+                : "선택한 뒤 금액·비용·예상 시간이 바뀌었거나 그 계산을 지웠습니다. 아래 숫자는 선택 당시 값입니다. 지금 계산으로 바꾸려면 다시 선택해 주세요."}
             </p>
           ) : null}
           {item.chosenMethod ? (
@@ -128,7 +133,7 @@ export function ChooseSection({ v }: { v: ItemView }) {
             <p className="text-stone-600">아직 판매 방법을 정하지 않았습니다. 어느 쪽이 나은지는 금액과 내 시간을 보고 직접 판단해 주세요.</p>
           )}
         </div>
-      )}
+      ) : null}
     </Section>
   );
 }

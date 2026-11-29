@@ -126,6 +126,7 @@ describe("제안을 넣어 볼 계산 고르기", () => {
   it("이름이 없거나 맞는 계산이 없으면 내가 고른 개인 판매 계산, 그다음 기준 계산", () => {
     const list = [sc({ channel: "가" }), sc({ channel: "나", isPrimary: true })];
     expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenChannel: "가" }, "")).toBe(list[0]);
+    expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenChannel: "삭제한 장터" }, "")).toBe(list[1]);
     expect(pickOfferScenario(list, { chosenMethod: "BUYBACK", chosenChannel: "가" }, "다")).toBe(list[1]);
     expect(pickOfferScenario(list, none, "")).toBe(list[1]);
   });

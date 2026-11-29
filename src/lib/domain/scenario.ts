@@ -123,8 +123,7 @@ export function listingScenario<T extends Pickable & { channel: string }>(
   item: { chosenMethod: string | null; chosenChannel?: string | null },
   scenarios: T[],
 ): T | undefined {
-  const chosen = chosenScenario(item, scenarios);
-  return chosen?.method === "DIRECT" ? chosen : primaryScenario(scenarios, "DIRECT");
+  return item.chosenMethod === "DIRECT" ? chosenScenario(item, scenarios) : primaryScenario(scenarios, "DIRECT");
 }
 
 /** 사용자가 고른 계산(방식과 판매처 이름이 모두 같은 것). */
