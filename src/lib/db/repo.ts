@@ -76,14 +76,29 @@ const fullItemSearchColumns = [
   items.memo,
 ];
 
+const modelCodeSeparators = [" ", "\t", "\n", "\r", "\f", "\v", "-", "_"];
+const modelCodeColumn = sql`upper(${modelCodeSeparators.reduce(
+  (identifier, separator) => sql`replace(${identifier}, ${separator}, '')`,
+  sql`${items.identifier}`,
+)})`;
+
+/** 전체 모델 코드의 표기만 비교한다. 접미사와 나머지 문자는 그대로 둔다. */
+function matchingModelCode(identifier: string): SQL | undefined {
+  const key = modelCodeSeparators.reduce((value, separator) => value.replaceAll(separator, ""), identifier);
+  if (!/^[!-~]+$/.test(key) || !/[a-z0-9]/i.test(key)) return;
+  return sql`${modelCodeColumn} = ${key.toUpperCase()}`;
+}
+
 function itemSearch(q: string | undefined, columns: typeof fullItemSearchColumns): SQL | undefined {
   const query = q?.trim();
   if (!query) return;
   const pattern = `%${query.replace(/[!%_]/g, "!$&")}%`;
   const isbn = normalizeIsbn(query);
+  const modelCode = matchingModelCode(query);
   return or(
     ...columns.map((column) => sql`${column} like ${pattern} escape '!'`),
     isbn.ok ? and(eq(items.category, "BOOK"), eq(items.identifier, isbn.isbn13)) : undefined,
+    modelCode ? and(inArray(items.category, ["CONSOLE", "ELECTRONICS"]), modelCode) : undefined,
   );
 }
 
@@ -707,13 +722,21 @@ export function listSaleReviews(db: Db, isDemo: boolean) {
     }));
 }
 
+function matchingItemIdentifier(item: Pick<Item, "category" | "identifier">): SQL | undefined {
+  const identifier = item.identifier ?? "";
+  const key = identifier.toLowerCase().replace(/\s+/g, "");
+  if (key === "") return;
+  const sameIdentifier = sql`lower(replace(coalesce(${items.identifier}, ''), ' ', '')) = ${key}`;
+  return item.category === "BOOK" ? sameIdentifier : or(sameIdentifier, matchingModelCode(identifier));
+}
+
 /**
- * 같은 식별자(ISBN·모델명)의 다른 물건을 내가 전에 판 기록. 카테고리가 같고 식별자가 같아야 한다(대소문자·공백 무시).
+ * 같은 식별자(ISBN·모델명)의 다른 물건을 내가 전에 판 기록. 카테고리와 식별자가 같아야 한다.
  * 내가 기록한 값이며 가격 자료가 아니다(비교·요약에 넣지 않고 보여 주기만 한다).
  */
 export function listPastSalesForSameIdentifier(db: Db, isDemo: boolean, item: Pick<Item, "id" | "category" | "identifier">) {
-  const key = (item.identifier ?? "").trim().toLowerCase().replace(/\s+/g, "");
-  if (key === "") return [];
+  const sameIdentifier = matchingItemIdentifier(item);
+  if (!sameIdentifier) return [];
   return db
     .select({
       itemId: items.id,
@@ -732,7 +755,7 @@ export function listPastSalesForSameIdentifier(db: Db, isDemo: boolean, item: Pi
         live(isDemo),
         eq(items.category, item.category),
         sql`${items.id} <> ${item.id}`,
-        sql`lower(replace(coalesce(${items.identifier}, ''), ' ', '')) = ${key}`,
+        sameIdentifier,
       ),
     )
     .orderBy(desc(saleResults.soldDate), desc(saleResults.id))
@@ -745,8 +768,8 @@ export function listPastSalesForSameIdentifier(db: Db, isDemo: boolean, item: Pi
  * 같은 물건을 두 번 등록했는지 알아차리게 할 뿐 막지 않는다(같은 책을 두 권 가질 수 있다).
  */
 export function listSameIdentifierItems(db: Db, isDemo: boolean, item: Pick<Item, "id" | "category" | "identifier">) {
-  const key = (item.identifier ?? "").trim().toLowerCase().replace(/\s+/g, "");
-  if (key === "") return [];
+  const sameIdentifier = matchingItemIdentifier(item);
+  if (!sameIdentifier) return [];
   return db
     .select({ id: items.id, name: items.name, status: items.status, condition: items.condition })
     .from(items)
@@ -757,7 +780,7 @@ export function listSameIdentifierItems(db: Db, isDemo: boolean, item: Pick<Item
         isNull(saleResults.id),
         eq(items.category, item.category),
         sql`${items.id} <> ${item.id}`,
-        sql`lower(replace(coalesce(${items.identifier}, ''), ' ', '')) = ${key}`,
+        sameIdentifier,
       ),
     )
     .orderBy(asc(items.id))
