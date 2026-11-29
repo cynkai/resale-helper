@@ -988,7 +988,7 @@ test("배분·판매 결과를 CSV로 내려받는다(물건별 값만, 합계 �
   const tText = await triage.text();
   expect(tText.split("\r\n")[0]).toContain("item_name,category,status,verdict");
   expect(tText).not.toMatch(/합계|total/i);
-  await expect(page.getByRole("link", { name: "이 표를 CSV로 받기" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "전체 배분 CSV 받기" })).toBeVisible();
 
   await page.goto("/results");
   await expect(page.getByRole("link", { name: "이 기록을 CSV로 받기" })).toBeVisible();
@@ -1220,6 +1220,8 @@ test("백업 사본: 버튼으로 만들고, 내려받고, 지운다. 이상한 
   const row = page.getByTestId("snapshot-list").locator("li").first();
   const name = (await row.locator("code").innerText()).trim();
   expect(name).toMatch(/^e2e-\d{8}-\d{6}\.db$/);
+  await row.getByRole("button", { name: "복구 전 검사" }).click();
+  await expect(row.getByRole("status")).toContainText("복구 전 검사를 통과했습니다.");
 
   const res = await page.request.get(`/api/backup/snapshots/${name}`);
   expect(res.status()).toBe(200);

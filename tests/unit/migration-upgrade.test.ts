@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { restoreBackup, validateBackup } from "@/lib/db/backup";
 import { openDb } from "@/lib/db/client";
 import { getItem, listItems, listPrices, listSaleReviews, listScenarios, listTriageCandidates } from "@/lib/db/repo";
 import { chosenScenario, isChoiceOutdated, primaryScenario } from "@/lib/domain/scenario";
@@ -33,7 +34,7 @@ function oldMigrationsFolder(n: number): string {
 }
 
 describe("예전 DB에 새 마이그레이션 올리기", () => {
-  it("자료가 그대로 남고, 새 칸은 '없음/모름'으로 채워지며, 앱이 그 자료로 그대로 동작한다", () => {
+  it("예전 백업을 복구한 뒤 자료가 그대로 남고 새 칸은 '없음/모름'으로 채워진다", async () => {
     const file = path.join(tmpDir, "old.db");
     const old = new Database(file);
     old.pragma("journal_mode = WAL");
@@ -61,8 +62,14 @@ describe("예전 DB에 새 마이그레이션 올리기", () => {
     expect(appliedBefore).toBe(BASE_MIGRATIONS);
     old.close();
 
-    // 지금 버전의 앱이 그 DB를 연다(남은 마이그레이션이 모두 적용된다).
-    const { db, sqlite, close } = openDb(file);
+    const before = fs.readFileSync(file);
+    const restored = path.join(tmpDir, "restored.db");
+    expect(validateBackup(file)).toEqual({ ok: true, items: 2, prices: 3 });
+    expect(await restoreBackup(file, restored)).toEqual({ ok: true, items: 2, prices: 3, safetyCopy: null });
+    expect(fs.readFileSync(file)).toEqual(before);
+
+    // 지금 버전의 앱이 복구한 DB를 열 때 남은 마이그레이션이 적용된다.
+    const { db, sqlite, close } = openDb(restored);
     try {
       const appliedAfter = (sqlite.prepare("select count(*) n from __drizzle_migrations").get() as { n: number }).n;
       expect(appliedAfter).toBeGreaterThan(BASE_MIGRATIONS);

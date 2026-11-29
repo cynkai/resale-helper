@@ -1,0 +1,143 @@
+"use client";
+
+import { useActionState, useEffect, useRef, useState } from "react";
+import { importCsvAction, importItemsCsvAction, type CsvImportState } from "@/app/actions";
+
+type Intent = "direct" | "preview" | "confirm";
+type DisplayRow = { line: number; label: string; detail: string; skipped?: boolean };
+
+function CsvRows({ rows }: { rows: DisplayRow[] }) {
+  if (rows.length === 0) return null;
+  function list(group: DisplayRow[]) {
+    return (
+      <ul className="divide-y divide-stone-200 text-sm">
+        {group.map((row) => (
+          <li key={row.line} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-1.5">
+            <span className="text-stone-600">{row.line}행</span>
+            <div className="wrap-anywhere">
+              <strong className={row.skipped ? "text-amber-900" : undefined}>{row.label}</strong>
+              {row.detail ? <p className="text-stone-700">{row.detail}</p> : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <>
+      {list(rows.slice(0, 20))}
+      {rows.length > 20 ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium">나머지 {rows.length - 20}개 행 보기</summary>
+          {list(rows.slice(20))}
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+/** itemId가 있으면 그 물건의 가격 자료 CSV, 없으면 물건 목록 CSV를 가져온다. */
+export function CsvImportForm({ itemId }: { itemId?: number }) {
+  const importFile = itemId === undefined ? importItemsCsvAction : importCsvAction;
+  // 자바스크립트가 준비되기 전에도 기존 가져오기 폼을 제출할 수 있다.
+  const [initialState, directAction, directPending] = useActionState<CsvImportState, FormData>(importFile, {});
+  const [reply, setReply] = useState<CsvImportState | null>(null);
+  const [working, setWorking] = useState<Intent | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const feedback = useRef<HTMLDivElement>(null);
+  const previewedFile = useRef<File | null>(null);
+  const result = reply ?? initialState;
+  const pending = working !== null || directPending;
+  const skipped = (result.rowErrors ?? []).map((error) => ({
+    line: error.line, label: "건너뜀", detail: error.messages.join(" / "), skipped: true,
+  }));
+  const preview = result.preview;
+
+  useEffect(() => {
+    // 사라진 제출 버튼에서 결과로 초점을 옮긴다. 다른 영역으로 이동한 사용자의 초점은 유지한다.
+    if (document.activeElement !== document.body && !input.current?.form?.contains(document.activeElement)) return;
+    if (reply?.headerError || reply?.message) feedback.current?.focus();
+    else if (reply?.preview) heading.current?.focus();
+  }, [reply]);
+
+  async function submit(intent: Intent) {
+    const field = input.current;
+    if (pending || !field?.form || !field.form.reportValidity()) return;
+    const file = field.files?.[0];
+    if (!file) return;
+    if (intent === "confirm" && (!preview || previewedFile.current !== file)) {
+      previewedFile.current = null;
+      setReply({ headerError: "선택한 파일을 다시 미리보기 해 주세요." });
+      return;
+    }
+    const data = new FormData(field.form);
+    data.set("intent", intent);
+    if (intent === "confirm" && preview) data.set("fingerprint", preview.fingerprint);
+    setWorking(intent);
+    try {
+      // 미리보기 행은 서버에 돌려보내지 않는다. 서버가 같은 파일로 계획을 다시 계산한다.
+      const next = await importFile({}, data);
+      if (field.files?.[0] !== file) return;
+      previewedFile.current = next.preview ? file : null;
+      setReply(next);
+      if (next.imported !== undefined && !next.preview) field.value = "";
+    } catch {
+      if (field.files?.[0] !== file) return;
+      previewedFile.current = null;
+      setReply({ headerError: intent === "preview"
+        ? "미리보기를 불러올 수 없습니다. 다시 시도해 주세요."
+        : "가져오기 결과를 확인할 수 없습니다. 목록을 확인한 뒤 다시 시도해 주세요." });
+    } finally {
+      setWorking(null);
+    }
+  }
+
+  return (
+    <form action={directAction} onSubmit={(e) => {
+      e.preventDefault();
+      if (!preview) void submit("direct");
+    }} className="space-y-2">
+      {itemId !== undefined ? <input type="hidden" name="itemId" value={itemId} /> : null}
+      <label htmlFor="csv-file" className="block text-sm font-medium">CSV 파일</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input ref={input} id="csv-file" type="file" name="file" accept=".csv,text/csv" className="max-w-full text-sm" required disabled={pending} onChange={() => {
+          previewedFile.current = null;
+          setReply({});
+        }} />
+        {!preview ? (
+          <>
+            <button type="submit" className="btn" disabled={pending}>
+              {working === "direct" || directPending ? "가져오는 중…" : "가져오기"}
+            </button>
+            <button type="button" className="btn" disabled={pending} onClick={() => void submit("preview")}>
+              {working === "preview" ? "미리보는 중…" : "미리보기"}
+            </button>
+          </>
+        ) : null}
+      </div>
+      <div ref={feedback} tabIndex={-1}>
+        {result.headerError ? <p role="alert" className="warn">{result.headerError}</p> : null}
+        <div role="status" className="text-sm">
+          {result.message ? <p className="notice">{result.message}</p> : null}
+        </div>
+      </div>
+      {preview ? (
+        <section aria-label="CSV 미리보기" className="space-y-2 rounded-md border border-stone-200 p-3">
+          <h3 ref={heading} tabIndex={-1} className="font-medium">CSV 미리보기</h3>
+          <p role="status" className="text-sm">가져올 행 {preview.count}개 · 건너뛸 행 {skipped.length}개</p>
+          <CsvRows rows={[...preview.rows, ...skipped].sort((a, b) => a.line - b.line)} />
+          {preview.count > 0 ? (
+            <button type="button" className="btn-primary" disabled={pending} onClick={() => void submit("confirm")}>
+              {working === "confirm" ? "가져오는 중…" : "확인 후 가져오기"}
+            </button>
+          ) : (
+            <button type="button" className="btn" disabled={pending} onClick={() => void submit("preview")}>
+              {working === "preview" ? "미리보는 중…" : "미리보기"}
+            </button>
+          )}
+        </section>
+      ) : <CsvRows rows={skipped} />}
+    </form>
+  );
+}

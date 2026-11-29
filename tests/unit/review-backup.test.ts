@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -136,6 +137,15 @@ describe("백업 검증과 복구", () => {
     close();
   }
 
+  function runRestoreCli(target: string, ...args: string[]) {
+    const result = spawnSync(process.execPath, ["--import", "tsx", "scripts/restore.ts", ...args], {
+      env: { ...process.env, DATABASE_PATH: target },
+      encoding: "utf8",
+    });
+    if (result.error) throw result.error;
+    return result;
+  }
+
   it("이 앱의 DB는 통과하고, SQLite가 아니거나 다른 앱의 DB는 거부한다", () => {
     const good = path.join(dir, "good.db");
     makeDb(good, "책");
@@ -151,6 +161,90 @@ describe("백업 검증과 복구", () => {
     f.close();
     expect(validateBackup(foreign)).toMatchObject({ ok: false, error: expect.stringContaining("백업 파일이 아닙니다") });
     expect(validateBackup(path.join(dir, "none.db")).ok).toBe(false);
+  });
+
+  it("확인 명령은 WAL에 있는 자료까지 세고 원본과 복구 대상은 바꾸지 않는다", () => {
+    const source = path.join(dir, "백업 자료.db");
+    const target = path.join(dir, "현재 자료.db");
+    makeDb(target, "지금 책");
+    const originalTarget = fs.readFileSync(target);
+    const live = openDb(source);
+    try {
+      live.sqlite.pragma("wal_checkpoint(TRUNCATE)");
+      const main = fs.readFileSync(source);
+      createItem(live.db, false, { ...book, name: "WAL에만 있는 책" });
+      const wal = fs.readFileSync(`${source}-wal`);
+      expect(wal.length).toBeGreaterThan(0);
+      const files = fs.readdirSync(dir);
+
+      const checked = runRestoreCli(target, "--check", source);
+      expect(checked.status).toBe(0);
+      expect(checked.stdout).toContain("실제 물건 1개, 실제 가격 자료 0건");
+      expect(fs.readFileSync(source)).toEqual(main);
+      expect(fs.readFileSync(`${source}-wal`)).toEqual(wal);
+      expect(fs.readFileSync(target)).toEqual(originalTarget);
+      expect(fs.readdirSync(dir)).toEqual(files);
+    } finally {
+      live.close();
+    }
+  });
+
+  it("확인에 실패하거나 알 수 없는 인수가 있으면 복구 대상 경로를 건드리지 않는다", () => {
+    const source = path.join(dir, "backup.db");
+    makeDb(source, "백업 책");
+    const target = path.join(dir, "untouched", "resale.db");
+    const checked = runRestoreCli(target, "--check", path.join(dir, "missing.db"));
+    expect(checked.status).toBe(1);
+    expect(checked.stderr).toContain("백업을 확인할 수 없습니다");
+    const ambiguous = runRestoreCli(target, source, "--check");
+    expect(ambiguous.status).toBe(1);
+    expect(ambiguous.stderr).toContain("사용법");
+    expect(runRestoreCli(target, "--check").status).toBe(1);
+    expect(fs.existsSync(path.dirname(target))).toBe(false);
+  });
+
+  it("참조가 끊어진 백업은 확인과 복구에서 거부하고 기존 DB를 보존한다", async () => {
+    const source = path.join(dir, "backup.db");
+    const target = path.join(dir, "resale.db");
+    makeDb(source, "백업 책");
+    makeDb(target, "지금 책");
+    const bad = new Database(source);
+    bad.pragma("foreign_keys = OFF");
+    bad.prepare("insert into sale_results (item_id, channel, sold_date, amount) values (?, ?, ?, ?)").run(123, "장터", "2026-11-01", 1000);
+    expect(bad.pragma("integrity_check", { simple: true })).toBe("ok");
+    bad.close();
+
+    const before = fs.readFileSync(target);
+    expect(validateBackup(source)).toMatchObject({ ok: false, error: expect.stringContaining("foreign_key_check") });
+    const checked = runRestoreCli(target, "--check", source);
+    expect(checked.status).toBe(1);
+    expect(checked.stderr).toContain("foreign_key_check");
+    expect(await restoreBackup(source, target)).toMatchObject({ ok: false, error: expect.stringContaining("foreign_key_check") });
+    expect(fs.readFileSync(target)).toEqual(before);
+    expect(fs.readdirSync(dir).some((file) => file.includes("before-restore"))).toBe(false);
+  });
+
+  it.each([
+    ["필요한 열 없음", "alter table sale_results drop column memo", "sale_results.memo"],
+    ["필요한 인덱스 없음", "drop index price_url_uq", "price_url_uq"],
+    ["테이블을 대신하는 뷰", "alter table lookup_cache rename to old_cache; create view lookup_cache as select * from old_cache", "없는 테이블: lookup_cache"],
+    ["이 앱보다 새 버전", "update __drizzle_migrations set created_at = created_at + 1 where created_at = (select max(created_at) from __drizzle_migrations)", "새 버전"],
+    ["빠진 변경 기록", "delete from __drizzle_migrations where created_at = (select min(created_at) from __drizzle_migrations)", "변경 기록"],
+  ])("무결성 검사에 통과해도 복구할 수 없는 DB를 거부한다: %s", async (_name, change, error) => {
+    const source = path.join(dir, "backup.db");
+    const target = path.join(dir, "resale.db");
+    makeDb(source, "백업 책");
+    makeDb(target, "지금 책");
+    const bad = new Database(source);
+    bad.exec(change);
+    expect(bad.pragma("integrity_check", { simple: true })).toBe("ok");
+    bad.close();
+
+    const before = fs.readFileSync(target);
+    expect(validateBackup(source)).toMatchObject({ ok: false, error: expect.stringContaining(error) });
+    expect(await restoreBackup(source, target)).toMatchObject({ ok: false, error: expect.stringContaining(error) });
+    expect(fs.readFileSync(target)).toEqual(before);
+    expect(fs.readdirSync(dir).some((file) => file.includes("before-restore"))).toBe(false);
   });
 
   it("복구하면 현재 DB를 안전 사본으로 남기고 백업 내용으로 바꾼다", async () => {

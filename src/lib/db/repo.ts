@@ -1,5 +1,6 @@
 // 데이터 접근 계층. 모든 조회·변경은 isDemo로 범위를 제한해 데모와 실제 자료가 섞이지 않게 한다.
 
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, notExists, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "./client";
 import {
@@ -76,14 +77,29 @@ const fullItemSearchColumns = [
   items.memo,
 ];
 
+const modelCodeSeparators = [" ", "\t", "\n", "\r", "\f", "\v", "-", "_"];
+const modelCodeColumn = sql`upper(${modelCodeSeparators.reduce(
+  (identifier, separator) => sql`replace(${identifier}, ${separator}, '')`,
+  sql`${items.identifier}`,
+)})`;
+
+/** 전체 모델 코드의 표기만 비교한다. 접미사와 나머지 문자는 그대로 둔다. */
+function matchingModelCode(identifier: string): SQL | undefined {
+  const key = modelCodeSeparators.reduce((value, separator) => value.replaceAll(separator, ""), identifier);
+  if (!/^[!-~]+$/.test(key) || !/[a-z0-9]/i.test(key)) return;
+  return sql`${modelCodeColumn} = ${key.toUpperCase()}`;
+}
+
 function itemSearch(q: string | undefined, columns: typeof fullItemSearchColumns): SQL | undefined {
   const query = q?.trim();
   if (!query) return;
   const pattern = `%${query.replace(/[!%_]/g, "!$&")}%`;
   const isbn = normalizeIsbn(query);
+  const modelCode = matchingModelCode(query);
   return or(
     ...columns.map((column) => sql`${column} like ${pattern} escape '!'`),
     isbn.ok ? and(eq(items.category, "BOOK"), eq(items.identifier, isbn.isbn13)) : undefined,
+    modelCode ? and(inArray(items.category, ["CONSOLE", "ELECTRONICS"]), modelCode) : undefined,
   );
 }
 
@@ -344,17 +360,17 @@ export function insertPrice(db: Db, item: Item, v: ValidPriceInput, route: Input
   return { ok: true, id: r.id };
 }
 
-export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput): SaveResult {
-  const before = getPrice(db, item.id, id);
-  // 없는 자료(휴지통 포함)는 바꾸지 않는다. 예전처럼 조용히 넘어간다.
-  if (!before) return { ok: true, id };
-  const dup = findDuplicate(db, item.id, v, id);
-  if (dup) return dup;
-  db.transaction((tx) => {
+export type UpdatePriceResult = SaveResult | { readonly ok: false; readonly reason: "NOT_FOUND" };
+
+export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput): UpdatePriceResult {
+  return db.transaction((tx): UpdatePriceResult => {
+    const before = getPrice(tx, item.id, id);
+    if (!before) return { ok: false, reason: "NOT_FOUND" };
+    const dup = findDuplicate(tx, item.id, v, id);
+    if (dup) return dup;
     // 금액·통화·확인일·유형 중 하나라도 바뀌면 바뀌기 전 값을 이력으로 남긴다.
     if (
-      before &&
-      (before.amountMinor !== v.amountMinor || before.currency !== v.currency || before.checkedDate !== v.checkedDate || before.priceType !== v.priceType)
+      before.amountMinor !== v.amountMinor || before.currency !== v.currency || before.checkedDate !== v.checkedDate || before.priceType !== v.priceType
     ) {
       tx.insert(priceHistory)
         .values({
@@ -370,8 +386,8 @@ export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput):
       .set({ ...v, updatedAt: now })
       .where(and(eq(priceRecords.id, id), eq(priceRecords.itemId, item.id), livePrice))
       .run();
-  });
-  return { ok: true, id };
+    return { ok: true, id };
+  }, { behavior: "immediate" });
 }
 
 /**
@@ -671,7 +687,21 @@ export function getSaleResult(db: Db, itemId: number) {
   return db.select().from(saleResults).where(eq(saleResults.itemId, itemId)).get();
 }
 
-export function upsertSaleResult(db: Db, isDemo: boolean, itemId: number, input: SaleResultInput): void {
+/** 초 단위로 같은 시간에 수정돼도 다른 내용이면 이전 화면의 저장을 막는다. */
+export function saleResultRevision(result: ReturnType<typeof getSaleResult>): string {
+  if (!result) return "unrecorded";
+  return createHash("sha256").update(JSON.stringify(result)).digest("hex");
+}
+
+type SaleResultFailure = { ok: false; reason: "ITEM_MISSING" | "RESULT_CHANGED" };
+
+export function upsertSaleResult(
+  db: Db,
+  isDemo: boolean,
+  itemId: number,
+  input: SaleResultInput,
+  expectedRevision?: string,
+): { ok: true; revision: string } | SaleResultFailure {
   const v = {
     ...input,
     feeActual: input.feeActual ?? null,
@@ -679,16 +709,22 @@ export function upsertSaleResult(db: Db, isDemo: boolean, itemId: number, input:
     packingActual: input.packingActual ?? null,
     transportActual: input.transportActual ?? null,
   };
-  db.transaction((tx) => {
-    tx.insert(saleResults)
+  return db.transaction((tx): { ok: true; revision: string } | SaleResultFailure => {
+    if (!getItem(tx, isDemo, itemId)) return { ok: false, reason: "ITEM_MISSING" };
+    if (expectedRevision !== undefined && saleResultRevision(getSaleResult(tx, itemId)) !== expectedRevision) {
+      return { ok: false, reason: "RESULT_CHANGED" };
+    }
+    const saved = tx.insert(saleResults)
       .values({ ...v, itemId })
       .onConflictDoUpdate({ target: saleResults.itemId, set: { ...v, updatedAt: now } })
-      .run();
+      .returning()
+      .get();
     tx.update(items)
       .set({ status: "SOLD", updatedAt: now })
       .where(and(eq(items.id, itemId), live(isDemo)))
       .run();
-  });
+    return { ok: true, revision: saleResultRevision(saved) };
+  }, { behavior: "immediate" });
 }
 
 /** 현재 모드의 판매 완료 기록과 선택 당시 예상 소요시간. */
@@ -707,13 +743,21 @@ export function listSaleReviews(db: Db, isDemo: boolean) {
     }));
 }
 
+function matchingItemIdentifier(item: Pick<Item, "category" | "identifier">): SQL | undefined {
+  const identifier = item.identifier ?? "";
+  const key = identifier.toLowerCase().replace(/\s+/g, "");
+  if (key === "") return;
+  const sameIdentifier = sql`lower(replace(coalesce(${items.identifier}, ''), ' ', '')) = ${key}`;
+  return item.category === "BOOK" ? sameIdentifier : or(sameIdentifier, matchingModelCode(identifier));
+}
+
 /**
- * 같은 식별자(ISBN·모델명)의 다른 물건을 내가 전에 판 기록. 카테고리가 같고 식별자가 같아야 한다(대소문자·공백 무시).
+ * 같은 식별자(ISBN·모델명)의 다른 물건을 내가 전에 판 기록. 카테고리와 식별자가 같아야 한다.
  * 내가 기록한 값이며 가격 자료가 아니다(비교·요약에 넣지 않고 보여 주기만 한다).
  */
 export function listPastSalesForSameIdentifier(db: Db, isDemo: boolean, item: Pick<Item, "id" | "category" | "identifier">) {
-  const key = (item.identifier ?? "").trim().toLowerCase().replace(/\s+/g, "");
-  if (key === "") return [];
+  const sameIdentifier = matchingItemIdentifier(item);
+  if (!sameIdentifier) return [];
   return db
     .select({
       itemId: items.id,
@@ -732,7 +776,7 @@ export function listPastSalesForSameIdentifier(db: Db, isDemo: boolean, item: Pi
         live(isDemo),
         eq(items.category, item.category),
         sql`${items.id} <> ${item.id}`,
-        sql`lower(replace(coalesce(${items.identifier}, ''), ' ', '')) = ${key}`,
+        sameIdentifier,
       ),
     )
     .orderBy(desc(saleResults.soldDate), desc(saleResults.id))
@@ -745,8 +789,8 @@ export function listPastSalesForSameIdentifier(db: Db, isDemo: boolean, item: Pi
  * 같은 물건을 두 번 등록했는지 알아차리게 할 뿐 막지 않는다(같은 책을 두 권 가질 수 있다).
  */
 export function listSameIdentifierItems(db: Db, isDemo: boolean, item: Pick<Item, "id" | "category" | "identifier">) {
-  const key = (item.identifier ?? "").trim().toLowerCase().replace(/\s+/g, "");
-  if (key === "") return [];
+  const sameIdentifier = matchingItemIdentifier(item);
+  if (!sameIdentifier) return [];
   return db
     .select({ id: items.id, name: items.name, status: items.status, condition: items.condition })
     .from(items)
@@ -757,7 +801,7 @@ export function listSameIdentifierItems(db: Db, isDemo: boolean, item: Pick<Item
         isNull(saleResults.id),
         eq(items.category, item.category),
         sql`${items.id} <> ${item.id}`,
-        sql`lower(replace(coalesce(${items.identifier}, ''), ' ', '')) = ${key}`,
+        sameIdentifier,
       ),
     )
     .orderBy(asc(items.id))
@@ -765,8 +809,25 @@ export function listSameIdentifierItems(db: Db, isDemo: boolean, item: Pick<Item
     .all();
 }
 
-export function deleteSaleResult(db: Db, itemId: number): void {
-  db.delete(saleResults).where(eq(saleResults.itemId, itemId)).run();
+export function deleteSaleResult(
+  db: Db,
+  isDemo: boolean,
+  itemId: number,
+  expectedRevision: string,
+  statusAfter: ItemStatus,
+): { ok: true } | SaleResultFailure {
+  return db.transaction((tx): { ok: true } | SaleResultFailure => {
+    if (!getItem(tx, isDemo, itemId)) return { ok: false, reason: "ITEM_MISSING" };
+    const result = getSaleResult(tx, itemId);
+    if (!result || saleResultRevision(result) !== expectedRevision) return { ok: false, reason: "RESULT_CHANGED" };
+
+    tx.delete(saleResults).where(eq(saleResults.id, result.id)).run();
+    tx.update(items)
+      .set({ status: statusAfter, updatedAt: now })
+      .where(and(eq(items.id, itemId), live(isDemo)))
+      .run();
+    return { ok: true };
+  }, { behavior: "immediate" });
 }
 
 // ---- 받은 제안 ----

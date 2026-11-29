@@ -1,6 +1,6 @@
 import { getDb } from "@/lib/db/client";
 import { listPostedPricesByItem, listSaleReviews } from "@/lib/db/repo";
-import { summarizePosted } from "@/lib/domain/posted-price";
+import { postedAtSale } from "@/lib/domain/posted-price";
 import { isMonthKey, soldMonth } from "@/lib/domain/review";
 import { buildResultsCsv } from "@/lib/domain/report-csv";
 import { scenarioLabel } from "@/lib/domain/scenario";
@@ -17,23 +17,26 @@ export async function GET(req: Request) {
   const posted = listPostedPricesByItem(db, demo);
   const rows = listSaleReviews(db, demo)
     .filter((r) => month === null || soldMonth(r.result.soldDate) === month)
-    .map((r) => ({
-    name: r.item.name,
-    category: r.item.category,
-    soldDate: r.result.soldDate,
-    channel: r.result.channel,
-    chosen: r.item.chosenMethod ? scenarioLabel(SALE_METHOD_LABEL[r.item.chosenMethod], r.plannedChannel ?? "") : "",
-    chosenSaleAmount: r.item.chosenSaleAmount,
-    chosenNetAmount: r.item.chosenNetAmount,
-    expectedMinutes: r.expectedMinutes,
-    amount: r.result.amount,
-    costTotal: r.result.costTotal,
-    minutesSpent: r.result.minutesSpent,
-    firstPostedPrice: summarizePosted(posted.get(r.item.id) ?? [])?.first ?? null,
-    firstPostedDate: summarizePosted(posted.get(r.item.id) ?? [])?.firstDate ?? null,
-    purchaseAmount: r.item.purchaseAmount,
-    isDemo: r.item.isDemo,
-  }));
+    .map((r) => {
+      const history = postedAtSale(posted.get(r.item.id) ?? [], r.result.soldDate);
+      return {
+        name: r.item.name,
+        category: r.item.category,
+        soldDate: r.result.soldDate,
+        channel: r.result.channel,
+        chosen: r.item.chosenMethod ? scenarioLabel(SALE_METHOD_LABEL[r.item.chosenMethod], r.plannedChannel ?? "") : "",
+        chosenSaleAmount: r.item.chosenSaleAmount,
+        chosenNetAmount: r.item.chosenNetAmount,
+        expectedMinutes: r.expectedMinutes,
+        amount: r.result.amount,
+        costTotal: r.result.costTotal,
+        minutesSpent: r.result.minutesSpent,
+        firstPostedPrice: history?.first ?? null,
+        firstPostedDate: history?.firstDate ?? null,
+        purchaseAmount: r.item.purchaseAmount,
+        isDemo: r.item.isDemo,
+      };
+    });
   return new Response(buildResultsCsv(rows), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

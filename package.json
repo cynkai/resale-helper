@@ -25,6 +25,7 @@
     "ext:test": "pnpm --filter resale-helper-clipper test"
   },
   "dependencies": {
+    "@zxing/library": "0.21.3",
     "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6",
@@ -33,6 +34,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@next/env": "16.4.6",
     "@playwright/test": "1.65.0",
     "@tailwindcss/postcss": "4.3.5",
     "@types/better-sqlite3": "^9.6.0",

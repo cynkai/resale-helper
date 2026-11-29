@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { lookupDeviceModel } from "@/lib/domain/model-lookup";
+
+describe("기기 모델 확인", () => {
+  it.each([
+    [" hac001 ", "HAC-001", "Nintendo Switch"],
+    ["hac - 001 ( - 01 )", "HAC-001(-01)", "Nintendo Switch (배터리 개선 모델)"],
+    ["heg 001", "HEG-001", "Nintendo Switch (OLED 모델)"],
+    ["HDH-001", "HDH-001", "Nintendo Switch Lite"],
+    ["BEE-001", "BEE-001", "Nintendo Switch 2"],
+    ["BEE-001(-01)", "BEE-001(-01)", "Nintendo Switch 2 (배터리 교체형)"],
+  ])("게임기 모델 번호 %s는 기기와 개정판을 구분한다", (input, code, name) => {
+    expect(lookupDeviceModel("CONSOLE", input)).toEqual({ code, name });
+  });
+
+  it.each([
+    [" a-3090 ", "A3090", "iPhone 15"],
+    ["A2846", "A2846", "iPhone 15"],
+    ["a 3094", "A3094", "iPhone 15 Plus"],
+    ["A3102", "A3102", "iPhone 15 Pro"],
+    ["A3106", "A3106", "iPhone 15 Pro Max"],
+  ])("전자기기 모델 번호 %s는 지역 코드를 보존한다", (input, code, name) => {
+    expect(lookupDeviceModel("ELECTRONICS", input)).toEqual({ code, name });
+  });
+
+  it.each(["", "HAC-001(-02)", "HAC-001-01", "HAC-001(01)", "HAC-011", "Nintendo Switch", "HAC-001 + 게임", "HEG-00 1"])(
+    "일치하지 않는 게임기 입력 %s에서 모델을 추측하지 않는다",
+    (input) => expect(lookupDeviceModel("CONSOLE", input)).toBeUndefined(),
+  );
+
+  it("일치하지 않는 전자기기 입력과 다른 카테고리는 무시한다", () => {
+    expect(lookupDeviceModel("ELECTRONICS", "A3090 256GB")).toBeUndefined();
+    expect(lookupDeviceModel("ELECTRONICS", "A3091")).toBeUndefined();
+    expect(lookupDeviceModel("ELECTRONICS", "HEG-001")).toBeUndefined();
+    expect(lookupDeviceModel("CONSOLE", "A3090")).toBeUndefined();
+    expect(lookupDeviceModel("BOOK", "A3090")).toBeUndefined();
+  });
+});

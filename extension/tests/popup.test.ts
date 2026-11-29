@@ -137,7 +137,7 @@ it("사용자가 새 검색으로 고른 물건과 다시 확인한 구성만 �
     const control = document.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
     if (control) control.value = value;
   }
-  request.mockResolvedValueOnce(Response.json({ results: [{ ok: true }] }));
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 12 }] }));
   confirmation.checked = true;
   button("save")?.click();
   await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 8, label: "새 기기" }));
@@ -150,4 +150,73 @@ it("사용자가 새 검색으로 고른 물건과 다시 확인한 구성만 �
 it("팝업에 확장 ID와 버전을 보여 준다(문제 제보용)", () => {
   expect(document.getElementById("extId")?.textContent).toBe("fixture");
   expect(document.getElementById("extVersion")?.textContent).toBe("0.1.0");
+});
+
+function prepareSave(): HTMLInputElement {
+  for (const [id, value] of [["priceType", "ASKING"], ["amount", "1000"], ["sourceName", "테스트 장터"]] as const) {
+    const control = document.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
+    if (control) control.value = value;
+  }
+  const confirmation = document.querySelector<HTMLInputElement>("#confirm");
+  if (!confirmation) throw new Error("confirmation missing");
+  confirmation.checked = true;
+  return confirmation;
+}
+
+it("unconfirmed save outcome requires a fresh confirmation and links the original item", async () => {
+  // Given
+  const confirmation = prepareSave();
+  request.mockRejectedValueOnce(new TypeError("response lost"));
+  // When
+  button("save")?.click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(button("save")?.disabled).toBe(false));
+  // Then
+  expect(confirmation.checked).toBe(false);
+  expect(document.querySelector<HTMLAnchorElement>("#message a")?.href).toBe("http://127.0.0.1:3000/items/7");
+  button("save")?.click();
+  await setImmediate();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("confirmed server success survives optional last-item storage failure", async () => {
+  // Given
+  const confirmation = prepareSave();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 12 }] }));
+  vi.spyOn(chrome.storage.local, "set").mockRejectedValueOnce(new Error("quota"));
+  // When
+  button("save")?.click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(button("save")?.disabled).toBe(false));
+  // Then
+  expect(document.getElementById("message")?.className).toBe("ok");
+  expect(confirmation.checked).toBe(false);
+});
+
+it("holds the save target stable from token lookup through the response and suppresses double submit", async () => {
+  // Given
+  prepareSave();
+  let finish: (response: Response) => void = () => { throw new Error("request missing"); };
+  request.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  // When
+  button("save")?.click();
+  // Then
+  expect(button("save")?.disabled).toBe(true);
+  for (const id of ["setup", "read", "preview"]) expect(document.getElementById(id)?.inert).toBe(true);
+  document.getElementById("preview")?.dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  finish(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 12 }] }));
+  await vi.waitFor(() => expect(button("save")?.disabled).toBe(false));
+  for (const id of ["setup", "read", "preview"]) expect(document.getElementById(id)?.inert).toBe(false);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("keeps duplicate-result navigation to the saved record", async () => {
+  // Given
+  prepareSave();
+  request.mockResolvedValueOnce(Response.json({ imported: 0, rejected: 1, results: [{ index: 0, ok: false, error: "duplicate", duplicateOf: 12, changed: true }] }));
+  // When
+  button("save")?.click();
+  // Then
+  await vi.waitFor(() => expect(document.querySelector<HTMLAnchorElement>("#message a")?.href).toBe("http://127.0.0.1:3000/items/7/prices/12/edit"));
 });

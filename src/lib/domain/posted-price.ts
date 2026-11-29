@@ -76,6 +76,12 @@ export function daysFromFirstPost(firstDate: string, soldDate: string): number |
   return Math.round((b - a) / 86_400_000);
 }
 
+/** 판매 당시까지의 판매글 가격만 회고에 사용한다. 판매 당일에 올린 기록도 포함한다. */
+export function postedAtSale(rows: PostedPoint[], soldDate: string) {
+  const summary = summarizePosted(rows.filter((row) => row.postedDate <= soldDate));
+  return summary && { ...summary, daysToSale: daysFromFirstPost(summary.firstDate, soldDate) };
+}
+
 /**
  * 내 판매글 가격이 다른 금액들 사이에서 어디쯤인지: 더 낮은 것·같은 것·더 높은 것의 건수.
  * 순위나 권장 가격을 만들지 않고 건수만 센다.

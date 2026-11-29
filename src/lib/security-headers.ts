@@ -29,7 +29,8 @@ export const STATIC_SECURITY_HEADERS: Record<string, string> = {
   // 본문은 원래도 동일 출처 정책으로 읽을 수 없지만, 브라우저가 응답 자체를 넘겨주지 않게 해 부채널을 한 번 더 막는다.
   // 확장의 가져오기 요청은 CORS 요청이라 영향을 받지 않는다.
   "Cross-Origin-Resource-Policy": "same-origin",
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  // 로컬 앱에서 사용자가 ISBN 카메라를 직접 켰을 때 브라우저가 권한을 물을 수 있다.
+  "Permissions-Policy": "camera=(self), microphone=(), geolocation=(), payment=(), usb=()",
 };
 
 /** 브라우저가 Sec-Fetch-Site로 "다른 사이트에서 보냈다"고 알린 값인지. 헤더가 없으면(오래된 브라우저·로컬 도구) false. */

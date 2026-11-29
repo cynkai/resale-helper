@@ -1,6 +1,7 @@
-import { deleteSaleResultAction } from "@/app/actions";
-import { ConfirmSubmit, SaleResultForm } from "@/components/client-bits";
+import { SaleResultForm } from "@/components/client-bits";
+import { SaleResultRemovalForm } from "@/components/SaleResultRemovalForm";
 import { Badge, Section } from "@/components/ui";
+import { saleResultRevision } from "@/lib/db/repo";
 import { heldDays } from "@/lib/domain/purchase";
 import { COST_KEYS } from "@/lib/domain/review";
 import { formatMoney } from "@/lib/domain/money";
@@ -9,7 +10,9 @@ import { signed } from "./shared";
 import type { ItemView } from "../view";
 
 export function ResultSection({ v }: { v: ItemView }) {
-  const { item, today, result, resultCostDiffs, acceptedOffer } = v;
+  const { item, today, result, resultCostDiffs, acceptedOffers } = v;
+  const revision = saleResultRevision(result);
+  const onlyOffer = acceptedOffers.length === 1 ? acceptedOffers[0] : undefined;
 
   return (
     <Section id="result" step={5} title="실제 판매 결과">
@@ -76,12 +79,7 @@ export function ResultSection({ v }: { v: ItemView }) {
               ) : null}
             </div>
           ) : null}
-          <form action={deleteSaleResultAction}>
-            <input type="hidden" name="itemId" value={item.id} />
-            <ConfirmSubmit message="판매 결과 기록을 삭제할까요?" className="btn-danger px-2 py-1 text-xs">
-              결과 기록 삭제
-            </ConfirmSubmit>
-          </form>
+          <SaleResultRemovalForm key={revision} itemId={item.id} expectedResult={revision} />
         </div>
       ) : (
         <p className="mb-3 text-sm text-stone-600">
@@ -89,7 +87,10 @@ export function ResultSection({ v }: { v: ItemView }) {
         </p>
       )}
       <SaleResultForm
+        key={item.id}
         itemId={item.id}
+        expectedResult={revision}
+        acceptedOffers={result ? [] : acceptedOffers}
         initial={
           result
             ? {
@@ -106,9 +107,8 @@ export function ResultSection({ v }: { v: ItemView }) {
               }
             : {
                 soldDate: today,
-                // 받기로 한 제안이 있으면 그 금액과 판매처를 미리 채운다(고칠 수 있다).
-                channel: acceptedOffer?.channel || (item.chosenChannel ?? ""),
-                ...(acceptedOffer ? { amount: String(acceptedOffer.amount) } : {}),
+                channel: onlyOffer?.channel ?? (acceptedOffers.length === 0 ? item.chosenChannel ?? "" : ""),
+                amount: onlyOffer ? String(onlyOffer.amount) : "",
               }
         }
       />

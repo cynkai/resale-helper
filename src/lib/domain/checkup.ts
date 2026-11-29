@@ -2,22 +2,14 @@
 // 금액을 평가하거나 예측하지 않는다. 날짜와 저장된 사실만 본다.
 
 import { breakEvenDirectSale } from "./break-even";
-import { daysBetween, isQuoteExpired, OLD_DATA_DAYS } from "./compare";
+import { classifyRecord, daysBetween, isQuoteExpired, type ComparableItem, type ComparableRecord } from "./compare";
 import { computeNet, type CostInputs } from "./net";
 import { summarizePosted, type PostedPoint } from "./posted-price";
 import { basisIssues, primaryScenario, type BasisIssue } from "./scenario";
 import type { Currency, PriceType, SaleMethod } from "./types";
 
-export type CheckupPrice = {
-  id: number;
-  priceType: PriceType;
-  amountMinor: number;
-  currency: Currency;
-  sourceName: string;
-  checkedDate: string;
-  quoteValidUntil: string | null;
-  includedInComparison: boolean;
-};
+export type CheckupPrice = ComparableRecord & { sourceName: string };
+type OldPrice = Pick<CheckupPrice, "id" | "priceType" | "amountMinor" | "currency" | "sourceName" | "checkedDate">;
 
 export type CheckupScenario = {
   method: SaleMethod;
@@ -35,7 +27,7 @@ export type CheckupFinding =
   /** 유효기간이 남은 매입 견적(며칠 남았는지만 알려 준다. "임박" 기준은 두지 않는다) */
   | { kind: "QUOTE_VALID"; priceId: number; sourceName: string; amountMinor: number; currency: Currency; validUntil: string; daysLeft: number }
   /** 비교에 포함된 자료 중 확인한 지 오래된 것 */
-  | { kind: "OLD_DATA"; count: number; oldestCheckedDate: string; oldestDays: number }
+  | { kind: "OLD_DATA"; records: OldPrice[] }
   /** 저장한 계산의 기준 자료에 문제가 있음 */
   | { kind: "BASIS_ISSUE"; method: SaleMethod; channel: string; issues: BasisIssue[] }
   /** 답하지 않은 제안이 있음(며칠 지났는지만 알려 준다. "빨리 답하라"는 기준은 두지 않는다) */
@@ -45,7 +37,13 @@ export type CheckupFinding =
 
 export type CheckupOffer = { status: string; receivedDate: string };
 
-export type CheckupInput = { prices: CheckupPrice[]; scenarios: CheckupScenario[]; offers?: CheckupOffer[]; posted?: PostedPoint[] };
+export type CheckupInput = {
+  item: ComparableItem;
+  prices: CheckupPrice[];
+  scenarios: CheckupScenario[];
+  offers?: CheckupOffer[];
+  posted?: PostedPoint[];
+};
 
 function costsOf(sc: CheckupScenario): CostInputs | null {
   const { feeMode, feeAmount, feeRateBp, shipping, packing, transport } = sc;
@@ -83,12 +81,15 @@ export function checkupItem(input: CheckupInput, today: string): CheckupFinding[
     if (isQuoteExpired(p, today)) out.push({ kind: "QUOTE_EXPIRED", ...base, daysAgo: daysBetween(p.quoteValidUntil!, today) });
     else out.push({ kind: "QUOTE_VALID", ...base, daysLeft: daysBetween(today, p.quoteValidUntil!) });
   }
-  // 외화 자료는 원화 비교에서 원래 빠지므로 세지 않는다.
-  const old = input.prices.filter((p) => p.includedInComparison && p.currency === "KRW" && daysBetween(p.checkedDate, today) > OLD_DATA_DAYS);
-  if (old.length > 0) {
-    const oldest = old.reduce((a, b) => (a.checkedDate <= b.checkedDate ? a : b));
-    out.push({ kind: "OLD_DATA", count: old.length, oldestCheckedDate: oldest.checkedDate, oldestDays: daysBetween(oldest.checkedDate, today) });
-  }
+  // 전체 기간의 가격 비교에 포함되는 자료만 점검한다.
+  const old = input.prices
+    .filter((price) => {
+      const { eligible, warnings } = classifyRecord(input.item, price, today, null);
+      return eligible && warnings.includes("OLD_DATA");
+    })
+    .sort((a, b) => a.checkedDate.localeCompare(b.checkedDate) || a.id - b.id)
+    .map(({ id, priceType, amountMinor, currency, sourceName, checkedDate }) => ({ id, priceType, amountMinor, currency, sourceName, checkedDate }));
+  if (old.length > 0) out.push({ kind: "OLD_DATA", records: old });
   for (const sc of input.scenarios) {
     const basis = sc.basisPriceRecordId !== null ? input.prices.find((p) => p.id === sc.basisPriceRecordId) : undefined;
     const issues = basisIssues(sc, basis, today);
@@ -115,6 +116,12 @@ export function needsAttention(findings: CheckupFinding[]): boolean {
 
 export function countFindings(all: CheckupFinding[][]): Record<CheckupFinding["kind"], number> {
   const c = { QUOTE_EXPIRED: 0, QUOTE_VALID: 0, OLD_DATA: 0, BASIS_ISSUE: 0, OPEN_OFFERS: 0, POSTED_BELOW_BREAK_EVEN: 0 };
-  for (const list of all) for (const f of list) c[f.kind] += f.kind === "OLD_DATA" || f.kind === "OPEN_OFFERS" ? f.count : 1;
+  for (const list of all) {
+    for (const f of list) {
+      if (f.kind === "OLD_DATA") c.OLD_DATA += f.records.length;
+      else if (f.kind === "OPEN_OFFERS") c.OPEN_OFFERS += f.count;
+      else c[f.kind]++;
+    }
+  }
   return c;
 }

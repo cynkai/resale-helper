@@ -3,6 +3,7 @@ import { breakEvenFor, checkupItem, countFindings, needsAttention, type CheckupP
 import { OLD_DATA_DAYS } from "@/lib/domain/compare";
 
 const TODAY = "2026-11-14";
+const item = { identifier: "HAC-001", condition: "GOOD" } as const;
 const price = (over: Partial<CheckupPrice> = {}): CheckupPrice => ({
   id: 1,
   priceType: "ASKING",
@@ -10,6 +11,10 @@ const price = (over: Partial<CheckupPrice> = {}): CheckupPrice => ({
   currency: "KRW",
   sourceName: "가상장터",
   checkedDate: TODAY,
+  productIdentifier: item.identifier,
+  condition: item.condition,
+  bundleType: "SINGLE",
+  componentsMatch: "UNKNOWN",
   quoteValidUntil: null,
   includedInComparison: true,
   ...over,
@@ -24,12 +29,13 @@ const scenario = (over: Partial<CheckupScenario> = {}): CheckupScenario => ({
 
 describe("자료 점검", () => {
   it("최근에 확인한 자료만 있으면 알릴 것이 없다", () => {
-    expect(checkupItem({ prices: [price()], scenarios: [scenario()] }, TODAY)).toEqual([]);
+    expect(checkupItem({ item, prices: [price()], scenarios: [scenario()] }, TODAY)).toEqual([]);
   });
 
   it("견적은 유효기간이 지났는지와 며칠 남았는지를 날짜로만 알려 준다", () => {
     const f = checkupItem(
       {
+        item,
         prices: [
           price({ id: 1, priceType: "BUYBACK_QUOTE", amountMinor: 7000, quoteValidUntil: "2026-11-10" }),
           price({ id: 2, priceType: "BUYBACK_QUOTE", amountMinor: 8000, quoteValidUntil: "2026-11-14" }),
@@ -48,27 +54,45 @@ describe("자료 점검", () => {
     ]);
   });
 
-  it(`확인한 지 ${OLD_DATA_DAYS}일을 넘은 자료는 비교에 포함된 것만 센다`, () => {
+  it(`확인한 지 ${OLD_DATA_DAYS}일을 넘은 자료 중 전체 기간 비교에 포함되는 것만 오래된 순으로 보여 준다`, () => {
     const f = checkupItem(
       {
+        item,
         prices: [
           price({ id: 1, checkedDate: "2026-08-16" }), // 90일 전 → 아직 아님
           price({ id: 2, checkedDate: "2026-08-15" }), // 91일 전
-          price({ id: 3, checkedDate: "2026-05-01" }),
-          price({ id: 4, checkedDate: "2025-01-01", includedInComparison: false }), // 직접 뺀 자료는 세지 않는다
-          price({ id: 5, checkedDate: "2025-01-01", currency: "USD" }), // 외화 자료는 원화 비교에 없으므로 세지 않는다
+          price({ id: 4, checkedDate: "2026-05-01", productIdentifier: null, condition: null }), // 식별·상태 미확인 자료도 포함
+          price({ id: 3, checkedDate: "2026-05-01", priceType: "SOLD_LISTING", amountMinor: 9500, sourceName: "다른 장터" }), // 180일 밖에서도 포함
+          price({ id: 5, checkedDate: "2025-01-01", includedInComparison: false }),
+          price({ id: 6, checkedDate: "2025-01-01", currency: "USD" }),
+          price({ id: 7, checkedDate: "2025-01-01", productIdentifier: "HEG-001" }),
+          price({ id: 8, checkedDate: "2025-01-01", condition: "POOR" }),
+          price({ id: 9, checkedDate: "2025-01-01", bundleType: "BUNDLE" }),
+          price({ id: 10, checkedDate: "2025-01-01", componentsMatch: "NO" }),
+          price({ id: 11, checkedDate: "2025-01-01", priceType: "BUYBACK_QUOTE", quoteValidUntil: "2025-02-01" }),
         ],
         scenarios: [],
       },
       TODAY,
     );
-    expect(f).toEqual([{ kind: "OLD_DATA", count: 2, oldestCheckedDate: "2026-05-01", oldestDays: 197 }]);
+    expect(f).toEqual([
+      expect.objectContaining({ kind: "QUOTE_EXPIRED", priceId: 11 }),
+      {
+        kind: "OLD_DATA",
+        records: [
+          { id: 3, priceType: "SOLD_LISTING", amountMinor: 9500, currency: "KRW", sourceName: "다른 장터", checkedDate: "2026-05-01" },
+          { id: 4, priceType: "ASKING", amountMinor: 10000, currency: "KRW", sourceName: "가상장터", checkedDate: "2026-05-01" },
+          { id: 2, priceType: "ASKING", amountMinor: 10000, currency: "KRW", sourceName: "가상장터", checkedDate: "2026-08-15" },
+        ],
+      },
+    ]);
   });
 
   it("기준 자료가 지워지거나 금액이 바뀌거나 만료된 계산을 알려 준다", () => {
     const prices = [price({ id: 9, priceType: "BUYBACK_QUOTE", amountMinor: 6500, quoteValidUntil: "2026-11-01" })];
     const f = checkupItem(
       {
+        item,
         prices,
         scenarios: [
           scenario({ method: "BUYBACK", saleAmount: 7000, basisPriceRecordId: 9, basisPriceType: "BUYBACK_QUOTE" }),
@@ -84,25 +108,26 @@ describe("자료 점검", () => {
   });
 
   it("유효기간이 남은 견적만 있으면 '확인 필요'가 아니고, 건수는 종류별로 센다", () => {
-    const valid = checkupItem({ prices: [price({ priceType: "BUYBACK_QUOTE", quoteValidUntil: "2026-12-01" })], scenarios: [] }, TODAY);
+    const valid = checkupItem({ item, prices: [price({ priceType: "BUYBACK_QUOTE", quoteValidUntil: "2026-12-01" })], scenarios: [] }, TODAY);
     expect(needsAttention(valid)).toBe(false);
-    const old = checkupItem({ prices: [price({ id: 1, checkedDate: "2026-01-01" }), price({ id: 2, checkedDate: "2026-02-01" })], scenarios: [] }, TODAY);
+    const old = checkupItem({ item, prices: [price({ id: 1, checkedDate: "2026-01-01" }), price({ id: 2, checkedDate: "2026-02-01" })], scenarios: [] }, TODAY);
     expect(needsAttention(old)).toBe(true);
     expect(countFindings([valid, old])).toEqual({ QUOTE_EXPIRED: 0, QUOTE_VALID: 1, OLD_DATA: 2, BASIS_ISSUE: 0, OPEN_OFFERS: 0, POSTED_BELOW_BREAK_EVEN: 0 });
   });
 
   it("외화 견적은 통화를 함께 알려 준다(원화로 바꿔 보이지 않게)", () => {
-    const f = checkupItem({ prices: [price({ priceType: "BUYBACK_QUOTE", amountMinor: 5000, currency: "USD", quoteValidUntil: "2026-11-01" })], scenarios: [] }, TODAY);
+    const f = checkupItem({ item, prices: [price({ priceType: "BUYBACK_QUOTE", amountMinor: 5000, currency: "USD", quoteValidUntil: "2026-11-01" })], scenarios: [] }, TODAY);
     expect(f[0]).toMatchObject({ kind: "QUOTE_EXPIRED", amountMinor: 5000, currency: "USD" });
   });
   it("금액을 평가하는 내용은 없다", () => {
-    const f = checkupItem({ prices: [price({ checkedDate: "2026-01-01" })], scenarios: [] }, TODAY);
+    const f = checkupItem({ item, prices: [price({ checkedDate: "2026-01-01" })], scenarios: [] }, TODAY);
     expect(JSON.stringify(f)).not.toMatch(/cheap|expensive|싸|비싸|recommend/i);
   });
 
   it("답하지 않은 제안이 있으면 건수와 가장 오래된 날짜를 알려 준다(답한 제안은 세지 않는다)", () => {
     const f = checkupItem(
       {
+        item,
         prices: [],
         scenarios: [],
         offers: [
@@ -116,7 +141,7 @@ describe("자료 점검", () => {
     expect(f).toEqual([{ kind: "OPEN_OFFERS", count: 2, oldestReceivedDate: "2026-11-05", oldestDays: 6 }]);
     expect(needsAttention(f)).toBe(true);
     expect(countFindings([f]).OPEN_OFFERS).toBe(2);
-    expect(checkupItem({ prices: [], scenarios: [], offers: [{ status: "ACCEPTED", receivedDate: "2026-11-05" }] }, "2026-11-11")).toEqual([]);
+    expect(checkupItem({ item, prices: [], scenarios: [], offers: [{ status: "ACCEPTED", receivedDate: "2026-11-05" }] }, "2026-11-11")).toEqual([]);
   });
 });
 
@@ -140,16 +165,16 @@ describe("올린 가격이 손익분기보다 낮음", () => {
   });
 
   it("지금(가장 최근) 올린 가격이 손익분기보다 낮을 때만 알린다", () => {
-    const below = checkupItem({ prices: [quote], scenarios: [buyback, direct], posted: [posted(24000, 1, "2026-11-01"), posted(17000, 2)] }, TODAY);
+    const below = checkupItem({ item, prices: [quote], scenarios: [buyback, direct], posted: [posted(24000, 1, "2026-11-01"), posted(17000, 2)] }, TODAY);
     expect(below).toContainEqual({ kind: "POSTED_BELOW_BREAK_EVEN", posted: 17000, breakEven: 18000 });
     expect(needsAttention(below)).toBe(true);
     expect(countFindings([below]).POSTED_BELOW_BREAK_EVEN).toBe(1);
     // 같거나 높으면 알리지 않는다(처음에 낮았다가 올린 경우 포함)
     for (const list of [[posted(18000)], [posted(17000, 1, "2026-11-01"), posted(19000, 2)]]) {
-      expect(checkupItem({ prices: [quote], scenarios: [buyback, direct], posted: list }, TODAY).some((f) => f.kind === "POSTED_BELOW_BREAK_EVEN")).toBe(false);
+      expect(checkupItem({ item, prices: [quote], scenarios: [buyback, direct], posted: list }, TODAY).some((f) => f.kind === "POSTED_BELOW_BREAK_EVEN")).toBe(false);
     }
     // 올린 가격이 없거나 손익분기를 구할 수 없으면 알리지 않는다
-    expect(checkupItem({ prices: [quote], scenarios: [buyback, direct] }, TODAY).some((f) => f.kind === "POSTED_BELOW_BREAK_EVEN")).toBe(false);
-    expect(checkupItem({ prices: [quote], scenarios: [buyback, { ...direct, shipping: null }], posted: [posted(100)] }, TODAY).some((f) => f.kind === "POSTED_BELOW_BREAK_EVEN")).toBe(false);
+    expect(checkupItem({ item, prices: [quote], scenarios: [buyback, direct] }, TODAY).some((f) => f.kind === "POSTED_BELOW_BREAK_EVEN")).toBe(false);
+    expect(checkupItem({ item, prices: [quote], scenarios: [buyback, { ...direct, shipping: null }], posted: [posted(100)] }, TODAY).some((f) => f.kind === "POSTED_BELOW_BREAK_EVEN")).toBe(false);
   });
 });

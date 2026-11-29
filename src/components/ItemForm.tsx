@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveItemAction, type FormState } from "@/app/actions";
+import { IsbnScanner } from "./IsbnScanner";
 import { Field } from "./ui";
+import { lookupDeviceModel } from "@/lib/domain/model-lookup";
 import {
   CATEGORIES,
   CATEGORY_LABEL,
@@ -40,14 +42,20 @@ export function ItemForm({ initial, itemId, hasSaleResult = false }: { initial: 
   useEffect(() => () => lookupRequest.current?.abort(), []);
   const e = state.errors ?? {};
   const isBook = v.category === "BOOK";
+  const deviceModel = v.category === "CONSOLE" || v.category === "ELECTRONICS"
+    ? lookupDeviceModel(v.category, v.identifier ?? "")
+    : undefined;
   const set = (k: string) => (ev: { target: { value: string } }) => {
+    updateField(k, ev.target.value);
+  };
+
+  function updateField(k: string, value: string) {
     if (k === "identifier" || k === "category") {
       lookupRequest.current?.abort();
       setLookup({ kind: "idle" });
     }
-    const value = ev.target.value;
     setV((p) => ({ ...p, [k]: value }));
-  };
+  }
 
   async function runLookup() {
     lookupRequest.current?.abort();
@@ -160,15 +168,34 @@ export function ItemForm({ initial, itemId, hasSaleResult = false }: { initial: 
               </button>
             </div>
           </Field>
+          <IsbnScanner onApply={(isbn) => updateField("identifier", isbn)} />
           <div aria-live="polite">
             {lookup.kind === "info" ? <p className="notice mt-2">{lookup.text}</p> : null}
             {lookup.kind === "error" ? <p className="warn mt-2">{lookup.text}</p> : null}
           </div>
         </div>
       ) : (
-        <Field label="모델명" name="identifier" error={e.identifier} hint="기기 뒷면이나 설정 화면에 적힌 모델명">
-          {input("identifier", { placeholder: "예: HAC-001" })}
-        </Field>
+        <div>
+          <Field label="모델명" name="identifier" error={e.identifier} hint="기기 뒷면이나 설정에 적힌 모델 번호로 지원 제품의 이름을 확인할 수 있습니다.">
+            {input("identifier", { placeholder: v.category === "ELECTRONICS" ? "예: A3090" : "예: HAC-001" })}
+          </Field>
+          <div aria-live="polite">
+            {deviceModel ? <p className="notice mt-2">{deviceModel.name} · {deviceModel.code}</p> : null}
+          </div>
+          {deviceModel && (v.identifier !== deviceModel.code || !v.name?.trim()) ? (
+            <button
+              type="button"
+              className="btn mt-2"
+              onClick={() => setV((current) => ({
+                ...current,
+                identifier: deviceModel.code,
+                name: current.name?.trim() ? current.name : deviceModel.name,
+              }))}
+            >
+              모델 정보 적용
+            </button>
+          ) : null}
+        </div>
       )}
 
       <Field label={isBook ? "제목" : "이름"} name="name" error={e.name} required>

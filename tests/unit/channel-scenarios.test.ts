@@ -34,6 +34,7 @@ import {
 import { listFullExportSources } from "@/lib/db/repo";
 import type { ValidItemInput } from "@/lib/domain/item-input";
 import { chosenScenario, isChoiceOutdated, needsPrimary, primaryScenario, scenarioLabel } from "@/lib/domain/scenario";
+import { buildTimeline } from "@/lib/domain/timeline";
 import { reasonText, triageAlternatives, triageItem } from "@/lib/domain/triage";
 
 const TODAY = "2026-11-17";
@@ -207,6 +208,8 @@ describe("선택한 판매처", () => {
     expect(review.plannedChannel).toBe("");
     expect(review.expectedMinutes).toBe(0);
     expect(review.item.chosenEstimate?.costs).toEqual({ fee: 0, shipping: 3000, packing: 0, transport: 0 });
+    const events = buildTimeline({ item: review.item, result: review.result, prices: [], history: new Map(), posted: [], offers: [] });
+    expect(events.find((e) => e.kind === "CHOSEN")?.text).toBe("개인에게 직접 판매로 정함 (당시 금액 10,000원)");
     const exported = buildFullExport({ demo: false, exportedDate: TODAY, sources: listFullExportSources(db, false) });
     expect(exported.items[0]?.saleResult?.review.minutesDiff).toBe(20);
   });
@@ -225,6 +228,8 @@ describe("선택한 판매처", () => {
     const it1 = getItem(db, false, id)!;
     expect(it1.chosenChannel).toBe("가 장터");
     expect(isChoiceOutdated(it1, chosenScenario(it1, listScenarios(db, id)))).toBe(false);
+    const events = buildTimeline({ item: it1, result: undefined, prices: [], history: new Map(), posted: [], offers: [] });
+    expect(events.find((e) => e.kind === "CHOSEN")?.text).toBe("개인에게 직접 판매 · 가로 정함 (당시 금액 10,000원)");
   });
 
   it("옛 선택(chosen_channel이 null)의 이름 없는 계산에 이름을 붙여도 선택이 따라간다", () => {
@@ -399,6 +404,8 @@ describe("판매한 달", () => {
   });
   it("주소로 받은 달은 형식을 확인한다", () => {
     for (const ok of ["2026-01", "2026-12"]) expect(isMonthKey(ok)).toBe(true);
-    for (const bad of [undefined, "", "2026-13", "2026-1", "2026-00", "2026-11-01", "../x"]) expect(isMonthKey(bad)).toBe(false);
+    for (const bad of [undefined, "", "2026-13", "2026-1", "2026-00", "2026-11-01", "../x", "2026-11\n", ["2026-11"]]) {
+      expect(isMonthKey(bad)).toBe(false);
+    }
   });
 });
