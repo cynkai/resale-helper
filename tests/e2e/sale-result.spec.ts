@@ -59,6 +59,10 @@ test("거래 취소 후 판매 목록으로 돌아가고 이전 탭의 수정으
   await openListedItem(page, "거래 취소 시험용 게임기");
   const itemUrl = page.url();
   const itemId = new URL(itemUrl).pathname.split("/").pop();
+  const beforeFirstSale = await context.newPage();
+  await beforeFirstSale.goto(itemUrl);
+  await beforeFirstSale.locator("#result-channel").fill("이전 판매 초안");
+  await beforeFirstSale.locator("#result-amount").fill("15000");
   await page.locator("#result-channel").fill("직거래");
   await page.locator("#result-amount").fill("17000");
   await page.getByRole("button", { name: "판매 결과 저장" }).click();
@@ -80,6 +84,12 @@ test("거래 취소 후 판매 목록으로 돌아가고 이전 탭의 수정으
   await page.goto("/triage");
   await expect(page.getByTestId(`triage-${itemId}`)).toBeVisible();
 
+  await beforeFirstSale.getByRole("button", { name: "판매 결과 저장" }).click();
+  await expect(beforeFirstSale.locator("#result")).toContainText("다른 화면에서 판매 결과가 바뀌었습니다");
+  await expect(beforeFirstSale.locator("#result-amount")).toHaveValue("15000");
+  await expect(beforeFirstSale.getByRole("button", { name: "판매 결과 저장" })).toBeDisabled();
+  await beforeFirstSale.close();
+
   await unrefreshed.getByRole("button", { name: "판매 결과 저장" }).click();
   await expect(unrefreshed.locator("#result")).toContainText("다른 화면에서 판매 결과가 바뀌었습니다");
   await expect(unrefreshed.locator("#result-memo")).toHaveValue("판매 시각 정정");
@@ -99,4 +109,11 @@ test("거래 취소 후 판매 목록으로 돌아가고 이전 탭의 수정으
   await expect(stale.getByTestId("result-summary")).toHaveCount(0);
   await page.goto("/?status=LISTED");
   await expect(page.getByRole("link", { name: /거래 취소 시험용 게임기/ })).toBeVisible();
+  await page.goto(itemUrl);
+  await page.locator("#result-channel").fill("취소 후 새 거래");
+  await page.locator("#result-amount").fill("18000");
+  await page.getByRole("button", { name: "판매 결과 저장" }).click();
+  await expect(page.getByTestId("result-summary")).toContainText("18,000원");
+  await page.reload();
+  await expect(page.locator("#result-channel")).toHaveValue("취소 후 새 거래");
 });

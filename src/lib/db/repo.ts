@@ -784,8 +784,8 @@ export function getSaleResult(db: Db, itemId: number) {
 }
 
 /** 초 단위로 같은 시간에 수정돼도 다른 내용이면 이전 화면의 저장을 막는다. */
-export function saleResultRevision(result: ReturnType<typeof getSaleResult>): string {
-  if (!result) return "unrecorded";
+export function saleResultRevision(result: ReturnType<typeof getSaleResult>, generation = 0): string {
+  if (!result) return generation === 0 ? "unrecorded" : `unrecorded:${generation}`;
   return createHash("sha256").update(JSON.stringify(result)).digest("hex");
 }
 
@@ -806,8 +806,9 @@ export function upsertSaleResult(
     transportActual: input.transportActual ?? null,
   };
   return db.transaction((tx): { ok: true; revision: string } | SaleResultFailure => {
-    if (!getItem(tx, isDemo, itemId)) return { ok: false, reason: "ITEM_MISSING" };
-    if (expectedRevision !== undefined && saleResultRevision(getSaleResult(tx, itemId)) !== expectedRevision) {
+    const item = getItem(tx, isDemo, itemId);
+    if (!item) return { ok: false, reason: "ITEM_MISSING" };
+    if (expectedRevision !== undefined && saleResultRevision(getSaleResult(tx, itemId), item.saleResultGeneration) !== expectedRevision) {
       return { ok: false, reason: "RESULT_CHANGED" };
     }
     const saved = tx.insert(saleResults)
@@ -919,7 +920,7 @@ export function deleteSaleResult(
 
     tx.delete(saleResults).where(eq(saleResults.id, result.id)).run();
     tx.update(items)
-      .set({ status: statusAfter, updatedAt: now })
+      .set({ status: statusAfter, saleResultGeneration: sql`${items.saleResultGeneration} + 1`, updatedAt: now })
       .where(and(eq(items.id, itemId), live(isDemo)))
       .run();
     return { ok: true };

@@ -11,7 +11,7 @@ import type { ItemView } from "../view";
 
 export function ResultSection({ v }: { v: ItemView }) {
   const { item, today, result, resultCostDiffs, acceptedOffers } = v;
-  const revision = saleResultRevision(result);
+  const revision = saleResultRevision(result, item.saleResultGeneration);
   const onlyOffer = acceptedOffers.length === 1 ? acceptedOffers[0] : undefined;
 
   return (

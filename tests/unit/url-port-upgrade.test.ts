@@ -10,6 +10,7 @@ import { openDb } from "@/lib/db/client";
 import { getItem, importPrices, listPricesForDedup } from "@/lib/db/repo";
 import { planCsvImport } from "@/lib/domain/csv";
 import { normalizeUrl } from "@/lib/domain/url";
+import migrationJournal from "../../drizzle/meta/_journal.json";
 
 let directory: string;
 beforeEach(() => { directory = fs.mkdtempSync(path.join(os.tmpdir(), "resale-port-upgrade-")); });
@@ -65,7 +66,7 @@ it("restores a legacy backup and repairs only port keys before CSV duplicate che
   const legacy = legacyFixture();
   const before = legacy.db.prepare<[], { id: number; normalized_url: string | null }>("SELECT * FROM price_records ORDER BY id").all();
   const history = legacy.db.prepare("SELECT * FROM price_history").all();
-  const items = legacy.db.prepare("SELECT * FROM items ORDER BY id").all();
+  const items = legacy.db.prepare<[], Record<string, unknown>>("SELECT * FROM items ORDER BY id").all();
   legacy.db.close();
   const originalBytes = fs.readFileSync(legacy.file);
   const restored = path.join(directory, "restored.db");
@@ -81,7 +82,9 @@ it("restores a legacy backup and repairs only port keys before CSV duplicate che
       before.map(row => ({ ...row, normalized_url: expectedKeys.get(row.id) ?? row.normalized_url })),
     );
     expect(current.sqlite.prepare("SELECT * FROM price_history").all()).toEqual(history);
-    expect(current.sqlite.prepare("SELECT * FROM items ORDER BY id").all()).toEqual(items);
+    expect(current.sqlite.prepare("SELECT * FROM items ORDER BY id").all()).toEqual(
+      items.map(row => ({ ...row, sale_result_generation: 0 })),
+    );
     expect(current.sqlite.pragma("integrity_check", { simple: true })).toBe("ok");
     expect(current.sqlite.pragma("foreign_key_check")).toEqual([]);
     const item = getItem(current.db, false, 1);
@@ -110,7 +113,7 @@ it("restores a legacy backup and repairs only port keys before CSV duplicate che
   const reopened = openDb(restored);
   try {
     expect(reopened.sqlite.prepare<[], number>("SELECT count(*) FROM price_records").pluck().get()).toBe(14);
-    expect(reopened.sqlite.prepare<[], number>("SELECT count(*) FROM __drizzle_migrations").pluck().get()).toBe(20);
+    expect(reopened.sqlite.prepare<[], number>("SELECT count(*) FROM __drizzle_migrations").pluck().get()).toBe(migrationJournal.entries.length);
   } finally {
     reopened.close();
   }

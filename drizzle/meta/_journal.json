@@ -141,6 +141,13 @@
       "when": 1795996800000,
       "tag": "0019_listing_url_ports",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1795996800001,
+      "tag": "0020_sale_result_generation",
+      "breakpoints": true
     }
   ]
 }
