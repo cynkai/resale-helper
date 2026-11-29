@@ -51,7 +51,7 @@ test("판단·카테고리를 함께 고르면 현재 조건의 CSV가 화면 �
   await filters.getByRole("link", { name: /^판단 보류 \d+$/ }).click();
   await filters.getByRole("link", { name: "도서", exact: true }).click();
   const filtered = page.getByRole("link", { name: "현재 조건으로 CSV 받기" });
-  await expect(filtered).toHaveAttribute("href", "/api/export/triage?verdict=UNDECIDED&category=BOOK");
+  await expect(filtered).toHaveAttribute("href", "/api/export/triage?verdict=UNDECIDED&category=BOOK&mode=real");
   const visible = await names.allTextContents();
   expect(visible.filter(name => books.includes(name))).toEqual(books);
   expect(visible).not.toContain(consoleName);
@@ -63,7 +63,7 @@ test("판단·카테고리를 함께 고르면 현재 조건의 CSV가 화면 �
   expect(selection.names).toEqual(visible);
   expect(selection.rows.every(row => row[selection.headers.indexOf("is_demo")] === "false")).toBe(true);
   const full = page.getByRole("link", { name: "전체 배분 CSV 받기" });
-  await expect(full).toHaveAttribute("href", "/api/export/triage");
+  await expect(full).toHaveAttribute("href", "/api/export/triage?mode=real");
   expect((await downloadCsv(page, full)).names).toEqual(allNames);
   await filters.getByRole("link", { name: "모두 보기" }).click();
   await expect(filtered).toHaveCount(0);
@@ -138,11 +138,53 @@ test("판매 결과 CSV는 달별 화면과 날짜순이 같고 판매 기록이
   const filters = page.getByRole("navigation", { name: "판매한 달로 보기" });
   await expect(filters.getByRole("link", { name: "2020-03 0" })).toHaveAttribute("aria-current", "true");
   await expect(names).toHaveCount(0);
-  await expect(byMonth).toHaveAttribute("href", "/api/export/results?month=2020-03");
+  await expect(byMonth).toHaveAttribute("href", "/api/export/results?month=2020-03&mode=real");
   const empty = await downloadCsv(page, byMonth);
   expect(empty.headers).toEqual(month.headers);
   expect(empty.rows).toEqual([]);
   await filters.getByRole("link", { name: /^전체 \d+$/ }).click();
-  await expect(byMonth).toHaveAttribute("href", "/api/export/results");
+  await expect(byMonth).toHaveAttribute("href", "/api/export/results?mode=real");
   expect(await names.allTextContents()).toEqual(expect.arrayContaining([newer, older]));
+});
+
+test("다른 탭에서 모드를 바꾸면 배분·판매 결과 CSV를 받기 전에 같은 조건의 보고서를 다시 확인한다", async ({ page, context }) => {
+  const sale = "보고서 모드 확인용 판매 기록";
+  await registerItem(page, "CONSOLE", sale);
+  await page.locator("#result-channel").fill("직거래");
+  await page.locator("#result-soldDate").fill("2011-07-04");
+  await page.locator("#result-amount").fill("13000");
+  await page.getByRole("button", { name: "판매 결과 저장" }).click();
+  await expect(page.getByTestId("result-summary")).toBeVisible();
+
+  await page.goto("/triage?verdict=UNDECIDED&category=BOOK");
+  const otherTab = await context.newPage();
+  await otherTab.goto("/");
+  await otherTab.getByRole("button", { name: /데모 보기/ }).click();
+  await expect(otherTab.getByRole("heading", { name: "내 물건 (데모)" })).toBeVisible();
+  const files: string[] = [];
+  page.on("download", download => files.push(download.suggestedFilename()));
+  const selected = page.getByRole("link", { name: "현재 조건으로 CSV 받기" });
+  await selected.click();
+  await expect(page.getByRole("alert").filter({ hasText: "사용 모드가 바뀌어" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "물건 배분 (데모)" })).toBeVisible();
+  expect(files).toEqual([]);
+  const shown = page.locator("tr[data-testid^='triage-']").getByRole("link");
+  await expect(selected).toHaveAttribute("href", "/api/export/triage?verdict=UNDECIDED&category=BOOK&mode=demo");
+  const demo = await downloadCsv(page, selected);
+  expect(demo.names).toContain("(데모) 가상 전공서: 자료구조 입문");
+  expect(demo.names).toEqual(await shown.allTextContents());
+
+  await page.goto("/results?month=2011-07");
+  await expect(page.getByRole("heading", { name: "판매 결과 돌아보기 (데모)" })).toBeVisible();
+  await otherTab.getByRole("button", { name: "실제 사용으로 돌아가기" }).click();
+  await expect(otherTab.getByRole("heading", { name: "내 물건", exact: true })).toBeVisible();
+  const monthly = page.getByRole("link", { name: "이 기록을 CSV로 받기" });
+  await monthly.click();
+  await expect(page.getByRole("alert").filter({ hasText: "사용 모드가 바뀌어" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "판매 결과 돌아보기", exact: true })).toBeVisible();
+  expect(files).toEqual([demo.filename]);
+  await expect(monthly).toHaveAttribute("href", "/api/export/results?month=2011-07&mode=real");
+  const real = await downloadCsv(page, monthly);
+  expect(real.names).toEqual([sale]);
+  expect(real.rows[0]?.[real.headers.indexOf("is_demo")]).toBe("false");
 });

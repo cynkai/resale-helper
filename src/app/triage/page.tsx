@@ -23,6 +23,7 @@ import {
 import { filterTriageRows, readTriageFilters, triageFilterQuery } from "@/lib/domain/triage-filters";
 import { CATEGORIES, CATEGORY_LABEL, DISCLAIMER, ITEM_STATUS_LABEL, SALE_METHOD_LABEL, type Category, type SaleMethod } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
+import { reportCsvHref } from "@/lib/report-export";
 import { todayYmd } from "@/lib/today";
 
 export const metadata: Metadata = { title: "물건 배분" };
@@ -44,7 +45,9 @@ function signed(n: number): string {
 }
 
 export default async function TriagePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { filters } = readTriageFilters(await searchParams);
+  const sp = await searchParams;
+  const { filters } = readTriageFilters(sp);
+  const exportModeChanged = sp.exportModeChanged === "1";
   const { verdict: verdictFilter, category: categoryFilter } = filters;
   const filterQuery = triageFilterQuery(filters);
   const demo = await isDemoMode();
@@ -86,6 +89,9 @@ export default async function TriagePage({ searchParams }: { searchParams: Promi
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">물건 배분{demo ? " (데모)" : ""}</h1>
+      {exportModeChanged ? (
+        <p className="warn" role="alert">사용 모드가 바뀌어 현재 모드의 물건 배분을 표시했습니다. 내용을 확인한 뒤 CSV를 다시 받아 주세요.</p>
+      ) : null}
       <p className="notice">
         아직 팔지 않은 물건마다, 직접 팔면 업체보다 더 받는 돈을 업체에 넘길 때보다 더 드는 시간으로 나눠 내 시간당 가치와 비교합니다. 금액과 소요시간,
         시간당 가치는 모두 내가 입력하거나 어림한 값이며 앱이 예측하지 않습니다. 물건마다 기준이 달라 금액을 합친 총액은 보여 주지 않습니다.
@@ -95,15 +101,15 @@ export default async function TriagePage({ searchParams }: { searchParams: Promi
         <TimeValueForm initial={timeValue} />
       </section>
 
-      {rows.length > 0 || filterQuery ? (
+      {rows.length > 0 || filterQuery || exportModeChanged ? (
         <p className="text-sm">
-          <a href="/api/export/triage" className="underline" download>
+          <a href={reportCsvHref("triage", demo)} className="underline">
             전체 배분 CSV 받기
           </a>{" "}
           {filterQuery ? (
             <>
               <span aria-hidden="true">· </span>
-              <a href={`/api/export/triage?${filterQuery}`} className="underline" download>현재 조건으로 CSV 받기</a>{" "}
+              <a href={reportCsvHref("triage", demo, filterQuery)} className="underline">현재 조건으로 CSV 받기</a>{" "}
             </>
           ) : null}
           <span className="text-stone-600">— 물건별 값만 담고 합계는 없습니다.</span>
