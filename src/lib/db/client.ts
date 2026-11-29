@@ -17,8 +17,23 @@ export function openDb(file: string): { db: Db; sqlite: Database.Database; close
   const sqlite = new Database(file);
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
+  // 0019는 기존 키의 나머지 부분을 다시 정규화하지 않고 빠진 포트만 복구한다.
+  sqlite.function("restore_url_port_0019", { deterministic: true, directOnly: true }, (sourceUrl: unknown, normalized: unknown) => {
+    if (typeof normalized !== "string") return null;
+    if (typeof sourceUrl !== "string") return normalized;
+    const url = URL.parse(sourceUrl);
+    if (!url || (url.protocol !== "http:" && url.protocol !== "https:") || !url.port || url.username || url.password) return normalized;
+    const host = url.hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+    if (normalized !== host && !normalized.startsWith(`${host}/`) && !normalized.startsWith(`${host}?`)) return normalized;
+    return `${host}:${url.port}${normalized.slice(host.length)}`;
+  });
   const db = drizzle(sqlite, { schema });
-  migrate(db, { migrationsFolder: path.resolve(/*turbopackIgnore: true*/ process.cwd(), "drizzle") });
+  try {
+    migrate(db, { migrationsFolder: path.resolve(/*turbopackIgnore: true*/ process.cwd(), "drizzle") });
+  } catch (error) {
+    sqlite.close();
+    throw error;
+  }
   return { db, sqlite, close: () => sqlite.close() };
 }
 

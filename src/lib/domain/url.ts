@@ -27,7 +27,7 @@ export function normalizeUrl(raw: string): { ok: true; url: string; normalized: 
   const params = [...u.searchParams.entries()].filter(([k]) => !TRACKING_PARAMS.test(k));
   params.sort(([a], [b]) => a.localeCompare(b));
   const query = params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&");
-  const host = u.hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+  const host = u.host.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
   const path = u.pathname.replace(/\/+$/, "");
   return { ok: true, url: s, normalized: `${host}${path}${query ? `?${query}` : ""}` };
 }
