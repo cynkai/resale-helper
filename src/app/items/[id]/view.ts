@@ -126,7 +126,9 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
   const offerCounts = countOfferStatuses(offers.map((o) => o.status));
   // 제안을 받았을 때 비교할 업체 실수령액: 업체 기준 계산이 완전하고 기준 자료 문제가 없을 때만.
   const offerBuybackNet = byMethod("BUYBACK") && issuesByMethod.BUYBACK.length === 0 ? (nets.BUYBACK?.net ?? null) : null;
-  const acceptedOffer = offers.find((o) => o.status === "ACCEPTED");
+  const acceptedOffers = offers
+    .filter((offer) => offer.status === "ACCEPTED")
+    .map(({ id, amount, channel, receivedDate }) => ({ id, amount, channel, receivedDate }));
   const timeline = buildTimeline({ item, prices, history, posted, offers, result });
 
   const usable = prices.filter((p) => p.currency === "KRW" && !isQuoteExpired(p, today));
@@ -194,7 +196,7 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
     offers,
     offerCounts,
     offerBuybackNet,
-    acceptedOffer,
+    acceptedOffers,
     timeline,
     usable,
     optionLabel,
