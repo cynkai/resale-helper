@@ -7,7 +7,7 @@ import { checkupItem, countFindings, needsAttention, type CheckupFinding } from 
 import { OLD_DATA_DAYS } from "@/lib/domain/compare";
 import { formatMoney } from "@/lib/domain/money";
 import { BASIS_ISSUE_LABEL, scenarioLabel } from "@/lib/domain/scenario";
-import { CATEGORY_LABEL, DISCLAIMER, SALE_METHOD_LABEL } from "@/lib/domain/types";
+import { CATEGORY_LABEL, DISCLAIMER, PRICE_TYPE_INFO, SALE_METHOD_LABEL } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
 
@@ -47,10 +47,22 @@ function findingLine(f: CheckupFinding, itemId: number) {
       );
     case "OLD_DATA":
       return (
-        <>
-          <strong>오래된 자료</strong> — 비교에 포함된 자료 {f.count}건이 확인한 지 {OLD_DATA_DAYS}일을 넘었습니다(가장 오래된 것: {f.oldestCheckedDate},{" "}
-          {f.oldestDays}일 전). <a href={`${itemHref}#prices`} className="underline">가격 자료 보기</a>
-        </>
+        <details>
+          <summary className="cursor-pointer">
+            <strong>오래된 자료 {f.records.length}건</strong> · 가장 오래된 확인일 {f.records[0]!.checkedDate}
+          </summary>
+          <p className="mt-1">전체 기간의 비교 자료 중 확인한 지 {OLD_DATA_DAYS}일이 넘은 항목입니다.</p>
+          <ul className="mt-1 space-y-1">
+            {f.records.map((record) => (
+              <li key={record.id}>
+                <time dateTime={record.checkedDate}>{record.checkedDate}</time> 확인 · {PRICE_TYPE_INFO[record.priceType].label} ·{" "}
+                <a href={`${itemHref}?days=all#price-${record.id}`} className="underline">
+                  {record.sourceName} {formatMoney(record.amountMinor, record.currency)}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
       );
     case "OPEN_OFFERS":
       return (
