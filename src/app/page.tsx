@@ -5,9 +5,10 @@ import { bulkItemsAction, enterDemoAction } from "@/app/actions";
 import { ConfirmSubmit, SelectAllToggle } from "@/components/client-bits";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
-import { listCheckupSources, listItems, countTrashedItems, countTrashedPrices, ITEM_SORT_LABEL, ITEM_SORTS } from "@/lib/db/repo";
+import { inventoryFilterParams, inventoryRows, parseInventoryFilter } from "@/lib/db/inventory";
+import { listCheckupSources, countTrashedItems, countTrashedPrices, ITEM_SORT_LABEL, ITEM_SORTS } from "@/lib/db/repo";
 import { checkupItem, needsAttention } from "@/lib/domain/checkup";
-import { countNextSteps, NEXT_STEP_CODES, NEXT_STEP_LABEL, nextStep, nextStepHref, type NextStepCode } from "@/lib/domain/next-step";
+import { countNextSteps, itemDetailHref, NEXT_STEP_CODES, NEXT_STEP_LABEL, nextStepHref, type NextStepCode } from "@/lib/domain/next-step";
 import {
   CATEGORIES,
   CATEGORY_LABEL,
@@ -24,48 +25,37 @@ export const metadata: Metadata = { title: { absolute: "내 물건 · 얼마에 
 
 export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = Object.fromEntries(Object.entries(await searchParams).map(([key, value]) => [key, Array.isArray(value) ? value[0] : value] as const));
-  const q = sp.q?.trim() ?? "";
-  const category = CATEGORIES.find((c) => c === sp.category);
-  const status = ITEM_STATUSES.find((s) => s === sp.status);
+  const filter = parseInventoryFilter(sp);
+  const { q, category, status, sort, step } = filter;
   const demo = await isDemoMode();
-  const step = NEXT_STEP_CODES.find((code) => code === sp.step);
   const db = getDb();
-  const sort = ITEM_SORTS.find((key) => key === sp.sort) ?? "updated";
-  const all = listItems(db, demo, { q, category, status, sort }).map((r) => ({
-    ...r,
-    step: nextStep({ status: r.item.status, priceCount: r.priceCount, scenarioCount: r.scenarioCount, chosenMethod: r.item.chosenMethod, hasResult: r.resultCount > 0 }),
-  }));
+  const { all, rows } = inventoryRows(db, demo, filter);
   // 할 일별 건수는 할 일 필터를 걸기 전(다른 조건만 적용한) 목록으로 센다.
   const stepCounts = countNextSteps(all.map((r) => r.step));
-  const rows = step ? all.filter((r) => r.step === step) : all;
-  const filtered = Boolean(q || category || status || step || sort !== "updated");
   // 자료 점검에서 "확인 필요"로 나오는 물건 수(검색 조건과 무관, 현재 모드 전체).
   const today = todayYmd();
   const attention = listCheckupSources(db, demo).filter((s) => needsAttention(checkupItem(s, today))).length;
   const trashCount = countTrashedItems(db, demo);
   const trashPriceCount = countTrashedPrices(db, demo);
   // 한꺼번에 바꾼 뒤 같은 목록으로 돌아오기 위한 지금의 검색 조건.
-  const listQuery = (() => {
-    const p = new URLSearchParams();
-    if (q) p.set("q", q);
-    if (category) p.set("category", category);
-    if (status) p.set("status", status);
-    if (sort !== "updated") p.set("sort", sort);
-    if (step) p.set("step", step);
-    return p.toString();
-  })();
+  const listQuery = inventoryFilterParams(filter).toString();
+  const filtered = listQuery !== "";
+  const exportHref = `/api/export/items?scope=visible&mode=${demo ? "demo" : "real"}${listQuery ? `&${listQuery}` : ""}`;
+  const exportModeChanged = sp.exportModeChanged === "1";
   const BULK_DONE_LABEL: Record<string, string> = { LISTED: "판매 중으로 표시했습니다", OWNED: "보유 중으로 되돌렸습니다", TRASH: "휴지통으로 옮겼습니다" };
   const bulkDone = sp.bulk && Object.hasOwn(BULK_DONE_LABEL, sp.bulk) && /^\d+$/.test(sp.done ?? "") ? { op: sp.bulk, done: Number(sp.done), skipped: Number(sp.skipped ?? 0) } : null;
   const stepHref = (code?: NextStepCode) => {
-    const p = new URLSearchParams(listQuery);
-    p.delete("step");
-    if (code) p.set("step", code);
-    const qs = p.toString();
+    const qs = inventoryFilterParams({ ...filter, step: code }).toString();
     return qs ? `/?${qs}` : "/";
   };
 
   return (
     <div className="inventory space-y-4">
+      {exportModeChanged ? (
+        <p className="warn" role="alert" data-testid="inventory-export-mode-changed">
+          사용 모드가 바뀌어 CSV를 받지 않았습니다. 현재 목록을 확인하고 다시 받아 주세요.
+        </p>
+      ) : null}
       {bulkDone ? (
         <p className="notice" role="status" data-testid="bulk-items-notice">
           물건 {bulkDone.done}개를 {BULK_DONE_LABEL[bulkDone.op]}.
@@ -101,6 +91,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           ) : null}
           <Link href="/triage" className="btn">어디로 넘길까 (배분)</Link>
           <Link href="/items/import" className="btn">CSV로 한꺼번에 등록</Link>
+          {rows.length > 0 || filtered || exportModeChanged ? (
+            <a href={exportHref} className="btn">현재 목록 CSV 받기</a>
+          ) : null}
           {trashCount + trashPriceCount > 0 ? (
             <Link href="/trash" className="btn" data-testid="trash-link">
               휴지통{" "}
@@ -220,7 +213,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           {rows.map(({ item, priceCount, step, openOfferCount }) => {
             return (
             <li key={item.id} className="card min-w-0 p-0">
-              <Link href={`/items/${item.id}`} className="block rounded-t-lg p-4 hover:bg-stone-50">
+              <Link href={itemDetailHref(item.id, listQuery)} className="block rounded-t-lg p-4 hover:bg-stone-50">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="wrap-anywhere font-semibold">{item.name}</p>
@@ -243,7 +236,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
                 </p>
               </Link>
               <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-stone-200 px-4">
-                <Link href={nextStepHref(item.id, step)} className="inline-flex min-h-11 items-center gap-1 text-sm text-teal-900 underline-offset-4 hover:underline" data-testid={`next-step-${item.id}`}>
+                <Link href={nextStepHref(item.id, step, listQuery)} className="inline-flex min-h-11 items-center gap-1 text-sm text-teal-900 underline-offset-4 hover:underline" data-testid={`next-step-${item.id}`}>
                   <span className="text-stone-600">{step === "DONE" ? "완료: " : "다음: "}</span>
                   <span className="font-medium">{NEXT_STEP_LABEL[step]}</span>
                 </Link>

@@ -6,7 +6,9 @@ import { deleteItemAction, duplicateItemAction, setItemStatusAction } from "@/ap
 import { ConfirmSubmit } from "@/components/client-bits";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
-import { adjacentItems, getItem } from "@/lib/db/repo";
+import { inventoryNavigation } from "@/lib/db/inventory";
+import { getItem } from "@/lib/db/repo";
+import { itemDetailHref } from "@/lib/domain/next-step";
 import { CATEGORY_LABEL, ITEM_STATUS_LABEL } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
@@ -30,7 +32,7 @@ export default async function ItemPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<Record<string, string | undefined>>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -38,25 +40,25 @@ export default async function ItemPage({
   const demo = await isDemoMode();
   const item = /^\d+$/.test(id) ? getItem(db, demo, Number(id)) : undefined;
   if (!item) notFound();
-  const v = loadItemView(db, demo, item, sp, todayYmd());
-  const { prev, next } = adjacentItems(db, demo, item.id);
+  const { prev, next, listQuery } = inventoryNavigation(db, demo, item.id, sp.list);
+  const v = loadItemView(db, demo, item, sp, todayYmd(), listQuery);
 
   return (
     <div className="space-y-4">
-      <nav aria-label="다른 물건으로" className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="item-nav">
-        <Link href="/" className="underline">
-          ← 내 물건
+      <nav aria-label={listQuery ? "보던 목록의 물건" : "다른 물건으로"} className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="item-nav">
+        <Link href={listQuery ? `/?${listQuery}` : "/"} className="underline">
+          {listQuery ? "← 보던 목록" : "← 내 물건"}
         </Link>
         <span className="flex flex-wrap gap-3">
           {prev ? (
-            <Link href={`/items/${prev.id}`} className="underline" title={prev.name}>
+            <Link href={itemDetailHref(prev.id, listQuery)} className="underline" title={prev.name}>
               ‹ 이전 물건
             </Link>
           ) : (
             <span className="text-stone-500">‹ 이전 물건</span>
           )}
           {next ? (
-            <Link href={`/items/${next.id}`} className="underline" title={next.name}>
+            <Link href={itemDetailHref(next.id, listQuery)} className="underline" title={next.name}>
               다음 물건 ›
             </Link>
           ) : (
