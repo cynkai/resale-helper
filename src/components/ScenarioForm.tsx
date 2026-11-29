@@ -2,10 +2,11 @@
 
 import { useActionState, useState } from "react";
 import { saveScenarioAction, type FormState } from "@/app/actions";
+import { formatMoney } from "@/lib/domain/money";
 import { Field } from "./ui";
 import type { SaleMethod } from "@/lib/domain/types";
 
-export type BasisOption = { id: number; label: string; amount: number };
+export type BasisOption = { id: number; label: string; amount: number; revision: string };
 /** 비용 칸만 베껴 올 수 있는 다른 계산. 금액과 판매처 이름은 베끼지 않는다. */
 export type CopyOption = { id: number; label: string; values: Record<string, string> };
 
@@ -42,12 +43,25 @@ export function ScenarioForm({
   const v = copied && copied.at === state ? { ...base, ...copied.values } : base;
   const e = state.errors ?? {};
   const p = `${method.toLowerCase()}${idSuffix}`; // 한 화면에 폼이 여러 개라서 id 충돌을 피한다
-  const [basis, setBasis] = useState(v.basisPriceRecordId ?? "");
+  const [basisChoice, setBasisChoice] = useState({ id: v.basisPriceRecordId ?? "", revision: v.basisRevision ?? "", confirmed: v.basisConfirmed === "1" });
+  const [seen, setSeen] = useState(state);
+  if (seen !== state) {
+    setSeen(state);
+    if (state.ok && basisChoice.confirmed) setBasisChoice({ ...basisChoice, confirmed: false });
+  }
   const [amount, setAmount] = useState(v.saleAmount ?? "");
   const [channel, setChannel] = useState(v.channel ?? "");
   const [feeMode, setFeeMode] = useState(v.feeMode ?? "AMOUNT");
+  const { id: basis, revision: reviewedRevision } = basisChoice;
   const chosen = basisOptions.find((o) => String(o.id) === basis);
+  const unavailable = basis !== "" && !chosen;
+  const needsReview = chosen && reviewedRevision !== chosen.revision;
   const key = JSON.stringify(state.values ?? {}) + (copied && copied.at === state ? `#${copied.n}` : "");
+
+  function applyBasis(option: BasisOption) {
+    setBasisChoice({ id: String(option.id), revision: option.revision, confirmed: true });
+    setAmount(String(option.amount));
+  }
 
   const money = (name: string, label: string, hint?: string) => (
     <Field label={label} name={`${p}-${name}`} error={e[name]} hint={hint}>
@@ -68,6 +82,9 @@ export function ScenarioForm({
     <form action={action} className="space-y-3" noValidate key={key}>
       <input type="hidden" name="itemId" value={itemId} />
       <input type="hidden" name="method" value={method} />
+      <input type="hidden" name="basisPriceRecordId" value={basis} />
+      <input type="hidden" name="basisRevision" value={reviewedRevision} />
+      <input type="hidden" name="basisConfirmed" value={basisChoice.confirmed ? "1" : ""} />
       {scenarioId !== undefined ? <input type="hidden" name="scenarioId" value={scenarioId} /> : null}
 
       <Field
@@ -128,16 +145,20 @@ export function ScenarioForm({
       <Field label="기준 금액 고르기" name={`${p}-basis`} error={e.basisPriceRecordId}>
         <select
           id={`${p}-basis`}
-          name="basisPriceRecordId"
           className="input"
           value={basis}
+          disabled={pending}
           onChange={(ev) => {
-            setBasis(ev.target.value);
             const o = basisOptions.find((x) => String(x.id) === ev.target.value);
-            if (o) setAmount(String(o.amount));
+            if (o) applyBasis(o);
+            else if (ev.target.value === "" && basis !== "") {
+              setBasisChoice({ id: "", revision: "", confirmed: true });
+              setAmount("");
+            }
           }}
         >
           <option value="">예상 금액을 직접 입력</option>
+          {unavailable ? <option value={basis} disabled>이전 기준 자료 (사용할 수 없음)</option> : null}
           {basisOptions.map((o) => (
             <option key={o.id} value={o.id}>
               {o.label}
@@ -145,13 +166,22 @@ export function ScenarioForm({
           ))}
         </select>
       </Field>
+      {unavailable ? (
+        <p className="warn text-sm">저장된 금액을 유지했습니다. 다른 기준 자료를 고르거나 예상 금액을 직접 입력해 주세요.</p>
+      ) : null}
+      {needsReview ? (
+        <div className="notice space-y-2 text-sm">
+          <p>이전에 고른 금액 {formatMoney(Number(amount))} · 현재 기준 자료 {formatMoney(chosen.amount)}</p>
+          <button type="button" className="btn" disabled={pending} onClick={() => applyBasis(chosen)}>최신 기준 금액 적용</button>
+        </div>
+      ) : null}
 
       <Field
         label={method === "BUYBACK" ? "매입 금액 (원)" : "예상 판매금액 (원)"}
         name={`${p}-saleAmount`}
         error={e.saleAmount}
         required
-        hint={chosen ? "선택한 가격 자료의 금액을 사용합니다." : "내가 정한 예상 금액입니다. 이 금액에 팔린다는 보장은 없습니다."}
+        hint={basis !== "" ? "선택한 가격 자료의 금액을 사용합니다." : "내가 정한 예상 금액입니다. 이 금액에 팔린다는 보장은 없습니다."}
       >
         <input
           id={`${p}-saleAmount`}
@@ -159,7 +189,7 @@ export function ScenarioForm({
           className="input read-only:bg-stone-100"
           inputMode="numeric"
           value={amount}
-          readOnly={Boolean(chosen)}
+          readOnly={basis !== "" || pending}
           onChange={(ev) => setAmount(ev.target.value)}
           aria-invalid={e.saleAmount ? true : undefined}
           aria-describedby={e.saleAmount ? `${p}-saleAmount-error` : undefined}

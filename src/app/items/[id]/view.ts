@@ -9,12 +9,11 @@ import { positionAmong, postedDeltas, summarizePosted } from "@/lib/domain/poste
 import { buildTimeline } from "@/lib/domain/timeline";
 import { COST_KEYS, costItemDiffs } from "@/lib/domain/review";
 import { countOfferStatuses } from "@/lib/domain/offer";
-import type { PriceRecord } from "@/lib/db/schema";
-import { buildComparison, isQuoteExpired, PRICE_SORTS, type PriceSort } from "@/lib/domain/compare";
+import { buildComparison, PRICE_SORTS, type PriceSort } from "@/lib/domain/compare";
 import { buildListingDraft } from "@/lib/domain/listing";
 import { formatMoney } from "@/lib/domain/money";
 import { computeNet, netDifference, type NetResult } from "@/lib/domain/net";
-import { basisIssues, chosenScenario, isChoiceOutdated, needsPrimary, primaryScenario, scenarioLabel, usableBasisType, type BasisIssue, listingScenario } from "@/lib/domain/scenario";
+import { basisIssues, basisOptionIssue, basisRevision, chosenScenario, isChoiceOutdated, needsPrimary, primaryScenario, scenarioLabel, type BasisIssue, listingScenario } from "@/lib/domain/scenario";
 import { MIN_SAMPLES_FOR_SUMMARY, PRICE_TYPE_INFO, SALE_METHOD_LABEL, SALE_METHODS, type SaleMethod } from "@/lib/domain/types";
 import type { Db } from "@/lib/db/client";
 import type { Item } from "@/lib/db/schema";
@@ -129,16 +128,17 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
   const acceptedOffer = offers.find((o) => o.status === "ACCEPTED");
   const timeline = buildTimeline({ item, prices, history, posted, offers, result });
 
-  const usable = prices.filter((p) => p.currency === "KRW" && !isQuoteExpired(p, today));
-  const optionLabel = (p: PriceRecord) =>
-    `[${PRICE_TYPE_INFO[p.priceType].label}] ${p.sourceName} ${formatMoney(p.amountMinor)} (확인 ${p.checkedDate})`;
+  const optionsFor = (method: SaleMethod): BasisOption[] => prices
+    .filter((price) => basisOptionIssue(method, price, today) === null)
+    .map((price) => ({
+      id: price.id,
+      label: `[${PRICE_TYPE_INFO[price.priceType].label}] ${price.sourceName} ${formatMoney(price.amountMinor)} (확인 ${price.checkedDate})`,
+      amount: price.amountMinor,
+      revision: basisRevision(price.priceType, price.amountMinor),
+    }));
   const basisOptions: Record<SaleMethod, BasisOption[]> = {
-    BUYBACK: usable
-      .filter((p) => usableBasisType("BUYBACK", p.priceType))
-      .map((p) => ({ id: p.id, label: optionLabel(p), amount: p.amountMinor })),
-    DIRECT: usable
-      .filter((p) => usableBasisType("DIRECT", p.priceType))
-      .map((p) => ({ id: p.id, label: optionLabel(p), amount: p.amountMinor })),
+    BUYBACK: optionsFor("BUYBACK"),
+    DIRECT: optionsFor("DIRECT"),
   };
 
   // 판매글 금액: 개인 판매 계산을 골랐으면 그 계산, 아니면 개인 판매의 기준 계산.
@@ -196,8 +196,6 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
     offerBuybackNet,
     acceptedOffer,
     timeline,
-    usable,
-    optionLabel,
     basisOptions,
     direct,
     draft,

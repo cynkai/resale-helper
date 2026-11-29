@@ -7,9 +7,9 @@ import { getDb, getSqlite, resolveDbPath } from "@/lib/db/client";
 import { createSnapshot, deleteSnapshot } from "@/lib/db/snapshots";
 import { checkDbHealth, type HealthReport } from "@/lib/db/health";
 import { clearImportEvents } from "@/lib/import/events";
+import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
 import { seedDemo } from "@/lib/db/demo-seed";
 import * as repo from "@/lib/db/repo";
-import { isQuoteExpired } from "@/lib/domain/compare";
 import { MAX_CSV_BYTES, planCsvImport, type CsvRowError } from "@/lib/domain/csv";
 import { ITEM_FIELDS, validateItemInput, type ItemInputRaw } from "@/lib/domain/item-input";
 import { parseAmount, parsePercentToBp } from "@/lib/domain/money";
@@ -20,9 +20,9 @@ import { validateTemplateInput } from "@/lib/domain/listing-template";
 import { validatePostedPriceInput } from "@/lib/domain/posted-price";
 import { OFFER_STATUSES, validateOfferInput, type OfferStatus } from "@/lib/domain/offer";
 import { COST_KEYS, resolveActualCostTotal } from "@/lib/domain/review";
-import { CHANNEL_MAX, usableBasisType } from "@/lib/domain/scenario";
+import { CHANNEL_MAX } from "@/lib/domain/scenario";
 import { validateTimeValue } from "@/lib/domain/settings-input";
-import { SALE_METHODS, type PriceType, type SaleMethod } from "@/lib/domain/types";
+import { SALE_METHODS, type SaleMethod } from "@/lib/domain/types";
 import { generateImportToken, isValidExtensionId } from "@/lib/import/access";
 import { isDemoMode, MODE_COOKIE } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
@@ -312,45 +312,21 @@ function optionalMinutes(raw: string, field: string, errors: Record<string, stri
 }
 
 export async function saveScenarioAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
+  const itemId = intId(s(fd, "itemId"));
+  if (itemId === null) return { message: "물건을 찾을 수 없습니다.", values: values(fd) };
   const method = s(fd, "method") as SaleMethod;
   if (!SALE_METHODS.includes(method)) return { message: "판매 방식이 올바르지 않습니다." };
   const errors: Record<string, string> = {};
-  const today = todayYmd();
-
-  // 판매처 이름은 구분용이다. 같은 방식 안에서 이름이 겹치면 저장하지 않는다(다른 계산을 덮어쓰지 않게).
-  const existing = repo.listScenarios(db, item.id).filter((x) => x.method === method);
   const idRaw = s(fd, "scenarioId");
-  const editing = idRaw === "" ? undefined : existing.find((x) => x.id === intId(idRaw));
-  if (idRaw !== "" && !editing) return { message: "고치려는 계산을 찾을 수 없습니다. 화면을 새로 고쳐 주세요.", values: values(fd) };
+  const scenarioId = intId(idRaw);
+  if (idRaw !== "" && scenarioId === null) return { message: "고치려는 계산을 찾을 수 없습니다. 화면을 새로 고쳐 주세요.", values: values(fd) };
   const channel = s(fd, "channel").trim();
   if (channel.length > CHANNEL_MAX) errors.channel = `${CHANNEL_MAX}자 이내로 입력해 주세요.`;
-  else if (existing.some((x) => x.channel === channel && x.id !== editing?.id)) {
-    errors.channel =
-      channel === ""
-        ? "이름 없는 계산이 이미 있습니다. 판매처 이름을 적어 구분해 주세요."
-        : "같은 이름의 계산이 이미 있습니다. 이름을 다르게 적거나 그 계산을 고쳐 주세요.";
-  }
 
   // 기준 금액: 가격 자료를 고르면 서버가 그 자료의 금액을 사용한다(화면에서 보낸 금액은 무시).
   let saleAmount = 0;
-  let basisPriceRecordId: number | null = null;
-  let basisPriceType: PriceType | null = null;
   const basisRaw = s(fd, "basisPriceRecordId");
-  if (basisRaw !== "") {
-    const rec = intId(basisRaw) !== null ? repo.getPrice(db, item.id, intId(basisRaw)!) : undefined;
-    if (!rec) errors.basisPriceRecordId = "선택한 가격 자료를 찾을 수 없습니다.";
-    else if (!usableBasisType(method, rec.priceType)) errors.basisPriceRecordId = "판매 방식에 맞는 가격 유형을 다시 선택해 주세요.";
-    else if (rec.currency !== "KRW") errors.basisPriceRecordId = "원화 자료만 기준 금액으로 쓸 수 있습니다.";
-    else if (isQuoteExpired(rec, today)) {
-      errors.basisPriceRecordId =
-        "유효기간이 지난 견적은 기준 금액으로 쓸 수 없습니다. 새 견적을 받거나 예상 금액을 직접 입력해 주세요.";
-    } else {
-      saleAmount = rec.amountMinor;
-      basisPriceRecordId = rec.id;
-      basisPriceType = rec.priceType;
-    }
-  } else {
+  if (basisRaw === "") {
     const a = parseAmount(s(fd, "saleAmount"), "KRW");
     if (!a.ok) errors.saleAmount = a.error;
     else if (a.minor <= 0) errors.saleAmount = "금액은 0보다 커야 합니다.";
@@ -378,22 +354,37 @@ export async function saveScenarioAction(_prev: FormState, fd: FormData): Promis
 
   if (Object.keys(errors).length > 0) return { errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
 
-  const input: repo.ScenarioInput = {
-    saleAmount,
-    basisPriceRecordId,
-    basisPriceType,
-    feeMode,
-    feeAmount,
-    feeRateBp,
-    shipping,
-    packing,
-    transport,
-    expectedMinutes,
-    memo,
-  };
-  if (editing) repo.updateScenario(db, item.id, editing.id, channel, input);
-  else repo.upsertScenario(db, item.id, method, input, channel);
-  revalidatePath(`/items/${item.id}`);
+  const isDemo = await isDemoMode();
+  const confirmed = s(fd, "basisConfirmed") === "1";
+  let result: ReturnType<typeof saveScenarioWithBasis>;
+  try {
+    result = saveScenarioWithBasis(getDb(), { itemId, isDemo, method, scenarioId }, {
+      channel,
+      basis: basisRaw === ""
+        ? { kind: "manual", confirmed }
+        : { kind: "record", id: intId(basisRaw), revision: s(fd, "basisRevision"), confirmed },
+      saleAmount,
+      feeMode,
+      feeAmount,
+      feeRateBp,
+      shipping,
+      packing,
+      transport,
+      expectedMinutes,
+      memo,
+    }, todayYmd());
+  } catch {
+    return { message: "계산을 저장하지 못했습니다. 입력을 유지했으니 다시 시도해 주세요.", values: values(fd) };
+  }
+  if (!result.ok) {
+    if (result.refresh) revalidatePath(`/items/${itemId}`);
+    return {
+      errors: result.field ? { [result.field]: result.message } : undefined,
+      message: result.field ? "입력 내용을 확인해 주세요." : result.message,
+      values: values(fd),
+    };
+  }
+  revalidatePath(`/items/${itemId}`);
   revalidatePath("/triage");
   // 제출한 값을 그대로 돌려줘 저장 후에도 폼이 입력값을 유지하게 한다(React의 폼 자동 초기화 대비).
   return { ok: true, message: "저장했습니다.", values: values(fd) };

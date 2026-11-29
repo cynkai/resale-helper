@@ -5,7 +5,7 @@ import { vsPurchase } from "@/lib/domain/purchase";
 import type { CostScenario } from "@/lib/db/schema";
 import { bpToPercentString, formatMoney } from "@/lib/domain/money";
 import { COST_LABEL, type NetResult } from "@/lib/domain/net";
-import { BASIS_ISSUE_LABEL, type BasisIssue } from "@/lib/domain/scenario";
+import { BASIS_ISSUE_LABEL, UNAVAILABLE_BASIS, basisRevision, type BasisIssue } from "@/lib/domain/scenario";
 import { PRICE_TYPE_INFO, type TriState } from "@/lib/domain/types";
 
 export const WINDOWS = [
@@ -27,7 +27,8 @@ export function scenarioInitial(sc: CostScenario | undefined): Record<string, st
   const str = (n: number | null) => (n === null ? "" : String(n));
   return {
     channel: sc.channel,
-    basisPriceRecordId: str(sc.basisPriceRecordId),
+    basisPriceRecordId: sc.basisPriceRecordId === null && sc.basisPriceType ? UNAVAILABLE_BASIS : str(sc.basisPriceRecordId),
+    basisRevision: sc.basisPriceType ? basisRevision(sc.basisPriceType, sc.saleAmount) : "",
     saleAmount: String(sc.saleAmount),
     feeMode: sc.feeMode,
     feeAmount: str(sc.feeAmount),

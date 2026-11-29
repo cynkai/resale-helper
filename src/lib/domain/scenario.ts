@@ -36,6 +36,20 @@ export type BasisRecord = {
   quoteValidUntil: string | null;
 };
 
+export const UNAVAILABLE_BASIS = "unavailable";
+
+/** 폼에서 확인한 유형과 금액. 저장할 값은 현재 자료를 다시 읽어서 정한다. */
+export function basisRevision(priceType: PriceType, amountMinor: number): string {
+  return `${priceType}:${amountMinor}`;
+}
+
+export function basisOptionIssue(method: SaleMethod, basis: BasisRecord, today: string): BasisIssue | null {
+  if (!usableBasisType(method, basis.priceType)) return "BASIS_WRONG_METHOD";
+  if (basis.currency !== "KRW") return "BASIS_NOT_KRW";
+  if (isQuoteExpired(basis, today)) return "BASIS_EXPIRED";
+  return null;
+}
+
 export function basisIssues(sc: ScenarioBasis, basis: BasisRecord | undefined, today: string): BasisIssue[] {
   if (sc.basisPriceRecordId === null) {
     return sc.basisPriceType !== null ? ["BASIS_DELETED"] : [];
