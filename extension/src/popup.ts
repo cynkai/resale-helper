@@ -72,6 +72,7 @@ function fill(d: PreviewDraft): void {
     ? "페이지에 표시된 판매 상태에서 제안한 값입니다. 맞는지 확인해 주세요."
     : "판매 상태를 읽지 못했습니다. 페이지를 보고 직접 골라 주세요.";
   ($("amount") as HTMLInputElement).value = d.amount;
+  $<HTMLInputElement>("productIdentifier").value = "";
   ($("condition") as HTMLSelectElement).value = d.condition;
   ($("checkedDate") as HTMLInputElement).value = d.checkedDate;
   ($("checkedDate") as HTMLInputElement).max = d.checkedDate;
@@ -163,6 +164,7 @@ async function save(ev: Event): Promise<void> {
       toRecord({
         priceType: v("priceType"),
         amount: String(amount.minor),
+        productIdentifier: v("productIdentifier"),
         sourceName: v("sourceName"),
         sourceUrl: v("sourceUrl"),
         externalId: v("externalId"),
@@ -175,13 +177,14 @@ async function save(ev: Event): Promise<void> {
     if (revision !== itemRevision) return;
     if (row.ok) {
       $<HTMLInputElement>("confirm").checked = false;
-      say("저장했습니다. 앱의 물건 상세 화면에서 확인할 수 있습니다.", "ok");
+      const link = { href: `${APP_ORIGIN}/items/${picked.value}#price-${row.id}`, label: "앱에서 저장한 가격 자료 열기" };
+      say("저장했습니다.", "ok", link);
       // 같은 물건에 매물을 이어 담을 때 다시 찾지 않도록, 고른 물건의 번호와 이름만 기억한다.
       const label = picked.dataset.label ?? "";
       const last: LastItem = { id: Number(picked.value), label };
       const [remembered] = await Promise.allSettled([chrome.storage.local.set({ [LAST_ITEM_KEY]: last })]);
       if (remembered.status === "rejected" && revision === itemRevision) {
-        say("저장했습니다. 다만 지난번 물건을 기억하지 못했습니다. 다음에는 물건을 다시 찾아 주세요.", "ok");
+        say("저장했습니다. 다만 지난번 물건을 기억하지 못했습니다. 다음에는 물건을 다시 찾아 주세요.", "ok", link);
       }
     }
     else {

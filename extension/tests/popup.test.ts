@@ -174,8 +174,14 @@ it("같은 모델의 두 물건을 번호와 현재 상태로 구별하고 선�
   if (typeof body !== "string") throw new Error("저장 본문 누락");
   expect(JSON.parse(body)).toMatchObject({ itemId: 32, records: [{ amount: "1000" }] });
   expect(JSON.parse(body).records[0]).not.toHaveProperty("condition");
+  expect(JSON.parse(body).records[0]).not.toHaveProperty("product_identifier");
+  expect(document.querySelector<HTMLAnchorElement>("#message a")?.href).toBe("http://127.0.0.1:3000/items/32#price-75");
+  const model = document.querySelector<HTMLInputElement>("#productIdentifier");
+  if (!model) throw new Error("매물 모델 입력란 누락");
+  model.value = "이전 매물의 모델";
   button("readPage")?.click();
   await vi.waitFor(() => expect(document.querySelector("#items label")?.textContent).toBe("#32 · 내 게임기 (HEG-001) — 지난번에 고른 물건"));
+  expect(model.value).toBe("");
 });
 
 it("같은 물건 번호가 두 개면 어떤 결과도 선택하게 하지 않는다", async () => {
@@ -203,6 +209,7 @@ it.each([
   ["sourceName", "새 장터", "source_name", "새 장터"],
   ["checkedDate", "2026-01-01", "checked_date", "2026-01-01"],
   ["componentsMatch", "NO", "components_match", "NO"],
+  ["productIdentifier", " HEG-002 ", "product_identifier", "HEG-002"],
 ])("확인 뒤 %s을 수정하면 다시 대조한 값만 저장한다", async (id, updated, key, sent) => {
   // Given
   const confirmation = prepareSave();

@@ -65,6 +65,7 @@ export function buildDraft(r: ExtractResult, today: string): PreviewDraft {
 export function toRecord(d: {
   priceType: string;
   amount: string;
+  productIdentifier?: string;
   sourceName: string;
   sourceUrl: string;
   externalId: string;
@@ -82,6 +83,8 @@ export function toRecord(d: {
   };
   if (d.sourceUrl.trim()) rec.source_url = d.sourceUrl.trim();
   if (d.externalId.trim()) rec.external_id = d.externalId.trim();
+  const identifier = d.productIdentifier?.trim();
+  if (identifier) rec.product_identifier = identifier;
   if (d.condition) rec.condition = d.condition;
   if (d.componentsMatch === "YES" || d.componentsMatch === "NO") rec.components_match = d.componentsMatch;
   if (d.memo.trim()) rec.memo = d.memo.trim();
