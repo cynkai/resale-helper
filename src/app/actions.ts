@@ -170,7 +170,11 @@ export async function duplicateItemAction(fd: FormData): Promise<void> {
 // ---- 가격 자료 ----
 
 export async function savePriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
+  const db = getDb();
+  const itemId = intId(s(fd, "itemId"));
+  const isDemo = await isDemoMode();
+  const item = itemId === null ? undefined : repo.getItem(db, isDemo, itemId);
+  if (!item) return { values: values(fd), message: "물건을 찾을 수 없어 저장하지 않았습니다. 휴지통에서 물건을 되살린 뒤 다시 저장해 주세요. 완전히 삭제했다면 입력 내용을 복사해 새 물건의 자료로 등록해 주세요." };
   const raw: PriceInputRaw = {};
   for (const f of PRICE_FIELDS) raw[f] = s(fd, f);
   // 폼에서 온 자료는 항상 직접 입력(MANUAL)이다. 클라이언트가 보낸 경로 값은 믿지 않는다.
@@ -183,14 +187,21 @@ export async function savePriceAction(_prev: FormState, fd: FormData): Promise<F
       ? repo.updatePrice(db, item, priceId, result.value)
       : repo.insertPrice(db, item, result.value, "MANUAL");
   if (!saved.ok) {
-    return {
-      values: values(fd),
-      message: saved.reason === "CONFLICT"
-        ? "출처 ID와 원문 URL이 서로 다른 자료를 가리킵니다(휴지통 포함). 입력한 ID와 URL을 확인해 주세요."
-        : saved.inTrash
-        ? "같은 매물(출처 ID 또는 원문 URL이 같음)이 휴지통에 있습니다. 휴지통에서 되살리거나 완전히 지운 뒤 다시 넣어 주세요."
-        : "이미 등록된 매물입니다(출처 ID 또는 원문 URL이 같음). 가격이 바뀌었다면 기존 자료를 수정해 주세요.",
-    };
+    switch (saved.reason) {
+      case "NOT_FOUND":
+        return { values: values(fd), message: "가격 자료를 찾을 수 없어 저장하지 않았습니다. 휴지통에서 자료를 되살린 뒤 다시 저장해 주세요. 완전히 삭제했다면 입력 내용을 복사해 새 자료로 등록해 주세요." };
+      case "CONFLICT":
+        return { values: values(fd), message: "출처 ID와 원문 URL이 서로 다른 자료를 가리킵니다(휴지통 포함). 입력한 ID와 URL을 확인해 주세요." };
+      case "DUPLICATE":
+        return {
+          values: values(fd),
+          message: saved.inTrash
+            ? "같은 매물(출처 ID 또는 원문 URL이 같음)이 휴지통에 있습니다. 휴지통에서 되살리거나 완전히 지운 뒤 다시 넣어 주세요."
+            : "이미 등록된 매물입니다(출처 ID 또는 원문 URL이 같음). 가격이 바뀌었다면 기존 자료를 수정해 주세요.",
+        };
+      default:
+        return saved satisfies never;
+    }
   }
   revalidatePath(`/items/${item.id}`);
   // "저장하고 하나 더": 같은 출처의 매물을 연달아 넣을 때 유형·출처·통화만 이어 준다(금액과 매물 번호는 이어 주지 않는다).

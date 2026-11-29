@@ -60,7 +60,7 @@ export function toPriceInputRaw(record: unknown): { ok: true; raw: PriceInputRaw
 
 /**
  * 본문 { itemId, records }를 처리한다. 항상 실제 모드 물건에만 저장한다(데모 물건 ID는 404).
- * 일부 행이 실패해도 올바른 행은 저장하고, 행마다 결과를 돌려준다(CSV 가져오기와 같은 동작).
+ * 검증에서 거부된 행은 건너뛴다. DB 저장이 실패하면 이 요청에서 저장한 행을 모두 되돌린다.
  */
 export function importRecords(db: Db, body: unknown, route: "CLIP" | "EXTERNAL", today: string): ImportOutcome {
   if (!isPlainObject(body)) return { ok: false, status: 400, error: "본문은 { itemId, records } 형태의 JSON이어야 합니다." };
@@ -74,36 +74,28 @@ export function importRecords(db: Db, body: unknown, route: "CLIP" | "EXTERNAL",
   if (records.length > MAX_IMPORT_RECORDS) {
     return { ok: false, status: 413, error: `한 번에 ${MAX_IMPORT_RECORDS}건까지 보낼 수 있습니다.` };
   }
-  const item = getItem(db, false, itemId);
-  if (!item) return { ok: false, status: 404, error: "물건을 찾을 수 없습니다." };
+  return db.transaction((tx): ImportOutcome => {
+    const item = getItem(tx, false, itemId);
+    if (!item) return { ok: false, status: 404, error: "물건을 찾을 수 없습니다." };
 
-  const results: ImportRowResult[] = [];
-  records.forEach((record, index) => {
-    const conv = toPriceInputRaw(record);
-    if (!conv.ok) {
-      results.push({ index, ok: false, error: conv.error });
-      return;
-    }
-    // 경로는 서버가 정한 값만 쓴다. CLIP·EXTERNAL은 VERIFIED_SALE을 만들 수 없다(validatePriceInput에서 거부).
-    const v = validatePriceInput(conv.raw, { route, today });
-    if (!v.ok) {
-      results.push({ index, ok: false, error: Object.values(v.errors).join(" / ") });
-      return;
-    }
-    const saved = insertPrice(db, item, v.value, route);
-    if (!saved.ok) {
+    const results = records.map((record, index): ImportRowResult => {
+      const conv = toPriceInputRaw(record);
+      if (!conv.ok) return { index, ok: false, error: conv.error };
+      // 경로는 서버가 정한 값만 쓴다. CLIP·EXTERNAL의 VERIFIED_SALE은 입력 검증에서 거부한다.
+      const v = validatePriceInput(conv.raw, { route, today });
+      if (!v.ok) return { index, ok: false, error: Object.values(v.errors).join(" / ") };
+      const saved = insertPrice(tx, item, v.value, route);
+      if (saved.ok) return { index, ok: true, id: saved.id };
       if (saved.reason === "CONFLICT") {
-        results.push({ index, ok: false, error: "출처 ID와 원문 URL이 서로 다른 자료를 가리킵니다(휴지통 포함). 저장하지 않았습니다. 보낸 ID와 URL을 확인해 주세요." });
-        return;
+        return { index, ok: false, error: "출처 ID와 원문 URL이 서로 다른 자료를 가리킵니다(휴지통 포함). 저장하지 않았습니다. 보낸 ID와 URL을 확인해 주세요." };
       }
       if (saved.inTrash) {
         // 휴지통의 자료는 고칠 수 없으므로 수정 화면 번호(duplicateOf)를 주지 않는다.
-        results.push({ index, ok: false, error: "같은 매물이 앱의 휴지통에 있습니다. 저장하지 않았습니다. 앱의 휴지통에서 되살리거나 완전히 지운 뒤 다시 보내 주세요." });
-        return;
+        return { index, ok: false, error: "같은 매물이 앱의 휴지통에 있습니다. 저장하지 않았습니다. 앱의 휴지통에서 되살리거나 완전히 지운 뒤 다시 보내 주세요." };
       }
       const existing = saved.duplicate;
       const changed = existing.amountMinor !== v.value.amountMinor || existing.currency !== v.value.currency || existing.priceType !== v.value.priceType;
-      results.push({
+      return {
         index,
         ok: false,
         error:
@@ -112,11 +104,9 @@ export function importRecords(db: Db, body: unknown, route: "CLIP" | "EXTERNAL",
             : "이미 등록된 매물이고 가격·유형이 저장된 값과 같습니다. 저장하지 않았습니다. 다시 확인한 것이라면 앱에서 '오늘 다시 확인함'을 눌러 주세요.",
         duplicateOf: existing.id,
         changed,
-      });
-      return;
-    }
-    results.push({ index, ok: true, id: saved.id });
-  });
-  const imported = results.filter((r) => r.ok).length;
-  return { ok: true, results, imported, rejected: results.length - imported };
+      };
+    });
+    const imported = results.filter((r) => r.ok).length;
+    return { ok: true, results, imported, rejected: results.length - imported };
+  }, { behavior: "immediate" });
 }

@@ -32,7 +32,7 @@ curl -sS http://127.0.0.1:3000/api/import/prices \
 - 본문: `{ "itemId": <물건 번호>, "records": [ ... ] }`. 레코드의 필드는 CSV 열과 이름·의미가 같다(README의 "CSV 형식"). 값은 문자열 또는 숫자.
 - 매물 번호(`external_id`)와 상품 식별자(`product_identifier`)는 문자열을 권장한다. 앞자리 0이나 긴 번호를 그대로 보존할 수 있다. JSON에서 정확히 표현할 수 없는 큰 정수 ID는 해당 행에서 오류를 반환한다.
 - **CSV 열에 없는 필드가 하나라도 있으면 그 행을 거부한다.** 판매자 닉네임·연락처·프로필·위치 같은 정보는 받을 칸이 없다.
-- 응답: `{ "imported": n, "rejected": m, "results": [{ "index": 0, "ok": true, "id": 12 }, { "index": 1, "ok": false, "error": "..." }] }`. 일부 행이 실패해도 올바른 행은 저장한다.
+- 응답: `{ "imported": n, "rejected": m, "results": [{ "index": 0, "ok": true, "id": 12 }, { "index": 1, "ok": false, "error": "..." }] }`. 검증에서 거부된 행은 건너뛰고 올바른 행을 저장한다. 저장 중 DB 오류가 발생하면 해당 요청에서 추가한 행을 모두 되돌린다.
 - 한 번에 최대 100건, 본문 256KB. `Content-Type: application/json` 필수.
 - 저장 규칙은 다른 경로와 같다. 같은 검증(`price-input.ts`)과 같은 저장 함수(`insertPrice`)를 거친다.
   - `VERIFIED_SALE`은 만들 수 없다. 해당 행은 오류로 거부되고 다른 유형으로 바뀌지 않는다.

@@ -3,7 +3,9 @@
 export const APP_ORIGIN = "http://127.0.0.1:3000";
 
 export type AppItem = { id: number; name: string; identifier: string | null; category: string; condition: string; status: string };
-export type RowResult = { index: number; ok: boolean; id?: number; error?: string; duplicateOf?: number; changed?: boolean };
+export type RowResult =
+  | { readonly index: 0; readonly ok: true; readonly id: number }
+  | { readonly index: 0; readonly ok: false; readonly error: string; readonly duplicateOf?: number; readonly changed?: boolean };
 
 /** 이미 저장된 자료를 고치는 앱 화면 주소. 번호는 앱이 돌려준 정수만 쓴다. */
 export function editUrl(itemId: number, priceId: number): string | null {
@@ -12,6 +14,39 @@ export function editUrl(itemId: number, priceId: number): string | null {
 }
 
 export class AppError extends Error {}
+
+export class SaveOutcomeUnknown extends AppError {
+  readonly name = "SaveOutcomeUnknown";
+  constructor() {
+    super("저장 여부를 확인하지 못했습니다. 이미 저장되었을 수 있습니다. 앱에서 이 물건의 자료를 먼저 확인하고, 없을 때만 다시 확인 표시 후 저장해 주세요.");
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function parseImportResult(body: unknown): RowResult {
+  if (!isObject(body) || !Array.isArray(body.results) || body.results.length !== 1) throw new SaveOutcomeUnknown();
+  const row: unknown = body.results[0];
+  if (!isObject(row) || row.index !== 0) throw new SaveOutcomeUnknown();
+  if (row.ok === true && isId(row.id) && body.imported === 1 && body.rejected === 0) {
+    return { index: 0, ok: true, id: row.id };
+  }
+  if (row.ok === false && typeof row.error === "string" && row.error.trim() && body.imported === 0 && body.rejected === 1
+    && (row.duplicateOf === undefined || isId(row.duplicateOf))
+    && (row.changed === undefined || (typeof row.changed === "boolean" && isId(row.duplicateOf)))) {
+    return { index: 0, ok: false, error: row.error,
+      ...(row.duplicateOf === undefined ? {} : { duplicateOf: row.duplicateOf }),
+      ...(row.changed === undefined ? {} : { changed: row.changed }),
+    };
+  }
+  throw new SaveOutcomeUnknown();
+}
 
 async function call(path: string, token: string, init: RequestInit = {}): Promise<unknown> {
   let res: Response;
@@ -22,6 +57,7 @@ async function call(path: string, token: string, init: RequestInit = {}): Promis
       credentials: "omit",
     });
   } catch {
+    if (init.method === "POST") throw new SaveOutcomeUnknown();
     throw new AppError("앱에 연결하지 못했습니다. '얼마에 팔까'가 http://127.0.0.1:3000 에서 실행 중인지 확인해 주세요.");
   }
   let body: unknown = null;
@@ -31,6 +67,7 @@ async function call(path: string, token: string, init: RequestInit = {}): Promis
     // 본문이 JSON이 아니면 상태 코드만으로 안내한다.
   }
   if (!res.ok) {
+    if (init.method === "POST" && (res.status < 400 || res.status >= 500)) throw new SaveOutcomeUnknown();
     const msg = typeof body === "object" && body !== null && "error" in body ? String((body as { error: unknown }).error) : `요청이 거부되었습니다(${res.status}).`;
     throw new AppError(msg);
   }
@@ -43,12 +80,12 @@ export async function searchItems(token: string, q: string): Promise<AppItem[]> 
 }
 
 export async function importOne(token: string, itemId: number, record: Record<string, string>): Promise<RowResult> {
-  const body = (await call("/api/import/prices", token, {
+  const body = await call("/api/import/prices", token, {
     method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ itemId, records: [record] }),
-  })) as { results?: RowResult[] };
-  const row = body.results?.[0];
-  if (!row) throw new AppError("앱의 응답을 해석하지 못했습니다.");
-  return row;
+  });
+  return parseImportResult(body);
 }
