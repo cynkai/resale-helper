@@ -1181,7 +1181,7 @@ export function clearDemo(db: Db): void {
 export function listFullExportSources(db: Db, isDemo: boolean) {
   const its = db.select().from(items).where(live(isDemo)).orderBy(asc(items.id)).all();
   if (its.length === 0) return [];
-  const ids = its.map((i) => i.id);
+  const ids = db.select({ id: items.id }).from(items).where(live(isDemo));
   const prices = db
     .select()
     .from(priceRecords)
