@@ -35,6 +35,11 @@ export function inventoryFilterParams({ q, category, status, sort, step }: Inven
   return params;
 }
 
+export function inventoryListContext(list: string | string[] | undefined) {
+  const filter = parseInventoryFilter(new URLSearchParams(typeof list === "string" ? list : ""));
+  return { filter, listQuery: inventoryFilterParams(filter).toString() };
+}
+
 /** 할 일별 요약은 할 일 조건을 적용하기 전 항목을 쓴다. 화면과 CSV에는 그 조건까지 적용한 순서를 쓴다. */
 export function inventoryRows(db: Db, isDemo: boolean, filter: InventoryFilter) {
   const all = listItems(db, isDemo, filter).map((row) => ({
@@ -52,8 +57,7 @@ export function inventoryRows(db: Db, isDemo: boolean, filter: InventoryFilter) 
 
 /** 목록에서 열었으면 그 목록의 현재 순서를 따른다. 직접 연 물건은 등록 순서로 이동한다. */
 export function inventoryNavigation(db: Db, isDemo: boolean, itemId: number, list: string | string[] | undefined) {
-  const filter = parseInventoryFilter(new URLSearchParams(typeof list === "string" ? list : ""));
-  const listQuery = inventoryFilterParams(filter).toString();
+  const { filter, listQuery } = inventoryListContext(list);
   if (!listQuery) return { listQuery, ...adjacentItems(db, isDemo, itemId) };
 
   const { rows } = inventoryRows(db, isDemo, filter);

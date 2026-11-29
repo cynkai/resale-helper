@@ -9,11 +9,13 @@ import { validateBackup } from "@/lib/db/backup";
 import { checkDbHealth, type HealthReport } from "@/lib/db/health";
 import { clearImportEvents } from "@/lib/import/events";
 import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
+import { inventoryListContext } from "@/lib/db/inventory";
 import { seedDemo } from "@/lib/db/demo-seed";
 import * as repo from "@/lib/db/repo";
 import { processCsvImport, readCsvUpload, type CsvImportState } from "@/lib/db/csv-import";
 import { ITEM_FIELDS, validateItemInput, type ItemInputRaw } from "@/lib/domain/item-input";
 import { parseAmount, parsePercentToBp } from "@/lib/domain/money";
+import { itemDetailHref } from "@/lib/domain/next-step";
 import { isValidYmd, PRICE_FIELDS, validatePriceInput, type PriceInputRaw } from "@/lib/domain/price-input";
 import { validateCostPreset } from "@/lib/domain/cost-preset";
 import { validateTemplateInput } from "@/lib/domain/listing-template";
@@ -231,11 +233,13 @@ export async function savePriceAction(_prev: FormState, fd: FormData): Promise<F
   }
   revalidatePath(`/items/${item.id}`);
   // "저장하고 하나 더": 같은 출처의 매물을 연달아 넣을 때 유형·출처·통화만 이어 준다(금액과 매물 번호는 이어 주지 않는다).
+  const listQuery = priceId === null ? inventoryListContext(s(fd, "list")).listQuery : "";
   if (priceId === null && s(fd, "again") === "1") {
     const q = new URLSearchParams({ saved: "1", type: result.value.priceType, source: result.value.sourceName, currency: result.value.currency });
+    if (listQuery) q.set("list", listQuery);
     redirect(`/items/${item.id}/prices/new?${q.toString()}`);
   }
-  redirect(`/items/${item.id}#prices`);
+  redirect(`${itemDetailHref(item.id, listQuery)}#prices`);
 }
 
 export async function deletePriceAction(fd: FormData): Promise<void> {

@@ -38,7 +38,8 @@ export function itemDetailHref(itemId: number, listQuery = ""): string {
 
 export function nextStepHref(itemId: number, step: NextStepCode, listQuery = ""): string {
   const target = NEXT_STEP_TARGET[step];
-  return itemDetailHref(itemId, target.startsWith("#") ? listQuery : "") + target;
+  if (target.startsWith("#")) return itemDetailHref(itemId, listQuery) + target;
+  return `/items/${itemId}${target}${listQuery ? `?${new URLSearchParams({ list: listQuery })}` : ""}`;
 }
 
 export function nextStep(s: NextStepInput): NextStepCode {

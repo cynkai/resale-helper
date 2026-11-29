@@ -6,6 +6,7 @@ import { savePriceAction, type FormState } from "@/app/actions";
 import { EditConflictNotice } from "./EditConflictNotice";
 import { Field } from "./ui";
 import { suggestFromUrl } from "@/lib/domain/url-suggest";
+import { itemDetailHref } from "@/lib/domain/next-step";
 import {
   BUNDLE_LABEL,
   BUNDLE_TYPES,
@@ -25,6 +26,7 @@ export function PriceForm({
   editRevision,
   initial,
   sourceNames = [],
+  listQuery = "",
 }: {
   itemId: number;
   priceId?: number;
@@ -32,6 +34,7 @@ export function PriceForm({
   initial: Record<string, string>;
   /** 전에 쓴 출처 이름(제안만, 고르지 않아도 된다). */
   sourceNames?: string[];
+  listQuery?: string;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(savePriceAction, {});
   const [openedRevision] = useState(editRevision);
@@ -76,6 +79,7 @@ export function PriceForm({
   return (
     <form action={action} className="space-y-4" noValidate key={key}>
       <input type="hidden" name="itemId" value={itemId} />
+      {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}
       {priceId !== undefined ? (
         <>
           <input type="hidden" name="priceId" value={priceId} />
@@ -276,7 +280,7 @@ export function PriceForm({
             저장하고 하나 더 추가
           </button>
         ) : null}
-        <Link href={`/items/${itemId}#prices`} className="btn">
+        <Link href={`${itemDetailHref(itemId, listQuery)}#prices`} className="btn">
           취소
         </Link>
       </div>

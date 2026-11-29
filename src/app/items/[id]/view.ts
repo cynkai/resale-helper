@@ -154,6 +154,7 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
 
   return {
     item,
+    listQuery,
     pastSales,
     siblings,
     demo,

@@ -4,6 +4,7 @@ import { PriceActionFeedbackProvider, PriceActionForm } from "./price-action-for
 import { bulkPriceAction, deletePriceAction, recheckPriceAction, togglePriceAction } from "@/app/actions";
 import { ConfirmSubmit, CsvImportForm, SelectAllToggle } from "@/components/client-bits";
 import { convertToKrw, fxRateToPlain } from "@/lib/domain/fx";
+import { nextStepHref } from "@/lib/domain/next-step";
 import { Badge, PriceTypeBadge, Section } from "@/components/ui";
 import type { PriceRecord } from "@/lib/db/schema";
 import { daysBetween, EXCLUSION_LABEL, isQuoteExpired, PRICE_SORT_LABEL, PRICE_SORTS, sortForDisplay, WARNING_LABEL, type Classified } from "@/lib/domain/compare";
@@ -153,7 +154,7 @@ export function PricesSection({ v }: { v: ItemView }) {
       title="가격 자료와 비교"
       aside={
         <div className="flex flex-wrap gap-2">
-          <Link href={`/items/${item.id}/prices/new`} className="btn-primary">
+          <Link href={nextStepHref(item.id, "ADD_PRICES", v.listQuery)} className="btn-primary">
             가격 자료 추가
           </Link>
           {prices.length > 0 ? (
