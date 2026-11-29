@@ -2,7 +2,7 @@
 // 사용자가 입력한 비용으로 하는 산수일 뿐이며, 그 금액에 팔린다는 예측이 아니다. 시간은 반영하지 않는다.
 
 import { MAX_MINOR } from "./money";
-import { computeNet, type CostInputs } from "./net";
+import { computeNet, type CostInputs, type CostKey } from "./net";
 import { perHour } from "./triage";
 
 export type BreakEven =
@@ -12,10 +12,15 @@ export type BreakEven =
 
 export type DirectCosts = Omit<CostInputs, "saleAmount">;
 
+type DirectThreshold =
+  | { ok: true; saleAmount: number }
+  | { ok: false; reason: "DIRECT_COST_UNKNOWN"; missing: CostKey[] }
+  | { ok: false; reason: "UNREACHABLE" };
+
 /** 조건을 처음 만족하는 가장 낮은 판매금액. 조건은 판매금액이 오를수록 거짓→참으로만 바뀌어야 한다. */
-function lowestSaleAmount(direct: DirectCosts, satisfied: (net: number) => boolean): BreakEven {
+function lowestSaleAmount(direct: DirectCosts, satisfied: (net: number) => boolean): DirectThreshold {
   const initial = computeNet({ ...direct, saleAmount: 0 });
-  if (initial.net === null) return { ok: false, reason: "DIRECT_COST_UNKNOWN" };
+  if (initial.net === null) return { ok: false, reason: "DIRECT_COST_UNKNOWN", missing: initial.missing };
   // 판매금액이 1원 오를 때 수수료는 많아야 1원 오르므로 실수령액은 줄지 않는다.
   const netAt = (saleAmount: number) => computeNet({ ...direct, saleAmount }).netBeforeMissing;
   if (satisfied(initial.net)) return { ok: true, saleAmount: 0 };
@@ -30,9 +35,22 @@ function lowestSaleAmount(direct: DirectCosts, satisfied: (net: number) => boole
   return { ok: true, saleAmount: lo };
 }
 
+/** 입력한 목표 실수령액에 도달하는 최소 판매금액과, 그 판매금액에서 실제로 적용되는 수수료·실수령액. */
+export function saleForTargetNet(direct: DirectCosts, targetNet: number) {
+  const threshold = lowestSaleAmount(direct, (net) => net >= targetNet);
+  if (!threshold.ok) return threshold;
+  const result = computeNet({ ...direct, saleAmount: threshold.saleAmount });
+  // lowestSaleAmount가 판매금액을 반환했다면 모든 비용이 입력된 상태다.
+  return { ...threshold, fee: result.fee!, net: result.net! };
+}
+
+function asBreakEven(threshold: DirectThreshold): BreakEven {
+  return threshold.ok ? threshold : { ok: false, reason: threshold.reason };
+}
+
 export function breakEvenDirectSale(direct: DirectCosts, buybackNet: number | null): BreakEven {
   if (buybackNet === null) return { ok: false, reason: "BUYBACK_NET_UNKNOWN" };
-  return lowestSaleAmount(direct, (net) => net >= buybackNet);
+  return asBreakEven(lowestSaleAmount(direct, (net) => net >= buybackNet));
 }
 
 /**
@@ -48,5 +66,5 @@ export function directThresholdWithTime(
 ): BreakEven | null {
   if (extraMinutes === null || timeValuePerHour === null || extraMinutes <= 0) return null;
   if (buybackNet === null) return { ok: false, reason: "BUYBACK_NET_UNKNOWN" };
-  return lowestSaleAmount(direct, (net) => net - buybackNet > 0 && perHour(net - buybackNet, extraMinutes) >= timeValuePerHour);
+  return asBreakEven(lowestSaleAmount(direct, (net) => net - buybackNet > 0 && perHour(net - buybackNet, extraMinutes) >= timeValuePerHour));
 }
