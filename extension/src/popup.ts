@@ -1,5 +1,5 @@
 // 팝업. 모든 동작은 사용자의 클릭에서만 시작한다(백그라운드 스크립트·콘텐츠 스크립트 없음).
-import { AppError, editUrl, importOne, searchItems } from "./api";
+import { APP_ORIGIN, AppError, SaveOutcomeUnknown, editUrl, importOne, searchItems } from "./api";
 import type { ExtractResult } from "./parsers";
 import { buildDraft, parseLastItem, toRecord, type LastItem, type PreviewDraft } from "./suggest";
 
@@ -128,22 +128,25 @@ async function findItems(): Promise<void> {
 
 async function save(ev: Event): Promise<void> {
   ev.preventDefault();
-  const revision = itemRevision;
-  const token = await getToken();
-  if (revision !== itemRevision) return;
-  if (!token) return say("먼저 가져오기 토큰을 저장해 주세요.", "error");
-  const picked = document.querySelector<HTMLInputElement>('input[name="item"]:checked');
-  if (!picked) return say("연결할 물건을 골라 주세요.", "error");
-  const v = (id: string) => ($(id) as HTMLInputElement | HTMLSelectElement).value;
-  if (!v("priceType")) return say("가격 유형을 골라 주세요.", "error");
-  if (!/^\d{1,12}$/.test(v("amount").replace(/,/g, "").trim())) return say("가격을 숫자(원)로 입력해 주세요.", "error");
-  if (!v("sourceName").trim()) return say("출처 이름을 입력해 주세요.", "error");
-  if (!($("confirm") as HTMLInputElement).checked) return say("내용을 페이지와 대조해 확인했다고 표시해 주세요.", "error");
-
-  const button = $("save") as HTMLButtonElement;
+  const button = $<HTMLButtonElement>("save");
   if (button.disabled) return;
   button.disabled = true;
+  const panels = [$("setup"), $("read"), $("preview")];
+  for (const panel of panels) panel.inert = true;
+  const revision = itemRevision;
+  const picked = document.querySelector<HTMLInputElement>('input[name="item"]:checked');
   try {
+    const token = await getToken();
+    if (revision !== itemRevision) return;
+    if (!token) return say("먼저 가져오기 토큰을 저장해 주세요.", "error");
+    if (!picked) return say("연결할 물건을 골라 주세요.", "error");
+    const v = (id: string) => ($(id) as HTMLInputElement | HTMLSelectElement).value;
+    if (!v("priceType")) return say("가격 유형을 골라 주세요.", "error");
+    if (!/^\d{1,12}$/.test(v("amount").replace(/,/g, "").trim())) return say("가격을 숫자(원)로 입력해 주세요.", "error");
+    if (!v("sourceName").trim()) return say("출처 이름을 입력해 주세요.", "error");
+    if (!($("confirm") as HTMLInputElement).checked) return say("내용을 페이지와 대조해 확인했다고 표시해 주세요.", "error");
+
+    say("저장 중입니다. 결과가 나올 때까지 기다려 주세요.");
     const row = await importOne(
       token,
       Number(picked.value),
@@ -166,17 +169,26 @@ async function save(ev: Event): Promise<void> {
       // 같은 물건에 매물을 이어 담을 때 다시 찾지 않도록, 고른 물건의 번호와 이름만 기억한다.
       const label = (picked.parentElement?.textContent ?? "").replace(/ — 지난번에 고른 물건$/, "");
       const last: LastItem = { id: Number(picked.value), label };
-      await chrome.storage.local.set({ [LAST_ITEM_KEY]: last });
+      const [remembered] = await Promise.allSettled([chrome.storage.local.set({ [LAST_ITEM_KEY]: last })]);
+      if (remembered.status === "rejected" && revision === itemRevision) {
+        say("저장했습니다. 다만 지난번 물건을 기억하지 못했습니다. 다음에는 물건을 다시 찾아 주세요.", "ok");
+      }
     }
     else {
       const href = row.duplicateOf !== undefined ? editUrl(Number(picked.value), row.duplicateOf) : null;
-      say(row.error ?? "저장하지 못했습니다.", "error", href ? { href, label: "앱에서 그 자료 열기" } : undefined);
+      say(row.error, "error", href ? { href, label: "앱에서 그 자료 열기" } : undefined);
     }
   } catch (e) {
     if (revision !== itemRevision) return;
+    if (e instanceof SaveOutcomeUnknown && picked) {
+      $<HTMLInputElement>("confirm").checked = false;
+      say(e.message, "error", { href: `${APP_ORIGIN}/items/${Number(picked.value)}`, label: "앱에서 이 물건의 자료 확인" });
+      return;
+    }
     say(e instanceof AppError ? e.message : "저장하지 못했습니다.", "error");
   } finally {
     button.disabled = false;
+    for (const panel of panels) panel.inert = false;
   }
 }
 
