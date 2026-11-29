@@ -909,7 +909,8 @@ test("물건 CSV: 여러 물건을 한 번에 등록하고, 오류·중복 행�
   await page.goto("/?q=CSV 등록");
   await expect(page.getByRole("link", { name: /CSV 등록 게임기/ })).toHaveCount(1);
   await page.getByRole("link", { name: /CSV 등록 게임기/ }).click();
-  await expect(page).toHaveURL(/\/items\/\d+$/);
+  await expect(page).toHaveURL(url =>
+    /^\/items\/\d+$/.test(url.pathname) && new URLSearchParams(url.searchParams.get("list") ?? "").get("q") === "CSV 등록");
   await expect(page.getByRole("heading", { name: "CSV 등록 게임기" })).toBeVisible();
   await expect(page.locator("#prices").getByText("가격 자료 없음")).toBeVisible();
 
