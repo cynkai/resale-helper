@@ -25,6 +25,28 @@ function csvRow(id: string, url: string) {
 }
 
 describe("CSV 매물 식별 충돌", () => {
+  it("로컬 상대 경로로 열리는 원문 URL은 건너뛰고 절대 주소만 가져온다", () => {
+    // Given
+    const item = itemFixture();
+    const csv = [
+      HEADER,
+      csvRow("INVALID-1", "http:example.com/item/1"),
+      csvRow("INVALID-2", "http:/example.com/item/2"),
+      csvRow("VALID", "http://example.com/item/3"),
+    ].join("\n");
+
+    // When
+    const plan = planCsvImport(csv, TODAY, [], item);
+    const imported = importPrices(connection.db, item, plan.valid.map(({ value }) => value));
+
+    // Then
+    expect(plan.errors.map(({ line }) => line)).toEqual([2, 3]);
+    expect(imported).toBe(1);
+    expect(listPricesForDedup(connection.db, item.id)).toMatchObject([
+      { externalId: "VALID", sourceUrl: "http://example.com/item/3" },
+    ]);
+  });
+
   it.each([
     [false, false], [false, true], [true, false], [true, true],
   ] as const)("저장된 서로 다른 행과 충돌하면 건너뛰고 정상 행만 추가한다 (휴지통 %s, 역순 %s)", (trash, reverse) => {

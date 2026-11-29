@@ -7,7 +7,7 @@ import { buildListingDraft, charCount } from "@/lib/domain/listing";
 import { feeFromRate, formatMoney, MAX_MINOR, medianInt, parseAmount, parsePercentToBp } from "@/lib/domain/money";
 import { computeNet, netDifference } from "@/lib/domain/net";
 import { validatePriceInput } from "@/lib/domain/price-input";
-import { normalizeUrl } from "@/lib/domain/url";
+import { normalizeUrl, sourceUrlHref } from "@/lib/domain/url";
 import { countNextSteps, NEXT_STEP_CODES, NEXT_STEP_LABEL, nextStep } from "@/lib/domain/next-step";
 
 const TODAY = "2026-11-11";
@@ -137,6 +137,50 @@ describe("가격 입력 검증", () => {
 });
 
 describe("URL 정규화와 중복 판별", () => {
+  it.each(["http:example.com/item/1", "http:/example.com/item/1", "https:example.com/item/1"])("이전에 저장한 원문 주소의 링크는 로컬 앱 밖의 절대 주소로 연다: %s", (raw) => {
+    // Given
+    const record = { sourceUrl: raw };
+
+    // When
+    const href = sourceUrlHref(record.sourceUrl);
+
+    // Then
+    expect(href).toBe(new URL(raw).href);
+    expect(record.sourceUrl).toBe(raw);
+  });
+  it.each([null, "", "/items/1", "javascript:alert(1)", "https://user:secret@example.com/item/1"])("안전한 외부 주소로 해석할 수 없는 저장값은 링크로 쓰지 않는다: %s", (raw) => {
+    // Given / When
+    const href = sourceUrlHref(raw);
+
+    // Then
+    expect(href).toBeNull();
+  });
+  it.each([
+    "http:example.com/item/1",
+    "http:/example.com/item/1",
+    "https:example.com/item/1",
+    "https:/example.com/item/1",
+    "http:\\example.com/item/1",
+  ])("전체 주소가 아닌 원문 링크를 거부한다: %s", (raw) => {
+    // Given / When
+    const result = normalizeUrl(raw);
+
+    // Then
+    expect(result.ok).toBe(false);
+  });
+  it.each([
+    "http://example.com/item/1?a=1&b=2#detail",
+    "https://example.com/item/1?utm_source=csv&item=2",
+    "HTTPS://Example.COM/item/1",
+    "http://[::1]:8080/item/1",
+  ])("올바른 절대 주소의 원문을 유지한다: %s", (raw) => {
+    // Given / When
+    const result = normalizeUrl(raw);
+
+    // Then
+    expect(result).toMatchObject({ ok: true, url: raw });
+    expect(sourceUrlHref(raw)).toBe(new URL(raw).href);
+  });
   it("추적 파라미터·www·끝 슬래시·해시가 달라도 같은 매물 URL로 본다", () => {
     const a = normalizeUrl("https://www.example.com/item/123/?utm_source=x&b=2&a=1#top");
     const b = normalizeUrl("http://example.com/item/123?a=1&b=2");

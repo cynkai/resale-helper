@@ -10,6 +10,7 @@ import type { PriceRecord } from "@/lib/db/schema";
 import { daysBetween, EXCLUSION_LABEL, isQuoteExpired, PRICE_SORT_LABEL, PRICE_SORTS, sortForDisplay, WARNING_LABEL, type Classified } from "@/lib/domain/compare";
 import { CSV_COLUMNS } from "@/lib/domain/csv";
 import { formatMoney } from "@/lib/domain/money";
+import { sourceUrlHref } from "@/lib/domain/url";
 import { BUNDLE_LABEL, CONDITION_LABEL, DISCLAIMER, INPUT_ROUTE_LABEL, MIN_SAMPLES_FOR_SUMMARY, PRICE_TYPE_INFO, PRICE_TYPES } from "@/lib/domain/types";
 import { PriceStripFigure } from "./price-strip";
 import { WINDOWS } from "./shared";
@@ -19,6 +20,7 @@ export function PricesSection({ v }: { v: ItemView }) {
   const { item, today, windowParam, priceSort, hideExcluded, pricesHref, prices, history, comparison, pastSales, trashedPriceCount, priceStrip } = v;
   const priceRow = (c: Classified<PriceRecord>) => {
     const p = c.record;
+    const sourceHref = sourceUrlHref(p.sourceUrl);
     const revision = priceEditRevision(p);
     const age = daysBetween(p.checkedDate, today);
     const expired = isQuoteExpired(p, today);
@@ -54,8 +56,8 @@ export function PricesSection({ v }: { v: ItemView }) {
           ) : null}
         </td>
         <td className="px-2 py-2 align-top">
-          {p.sourceUrl ? (
-            <a href={p.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline">
+          {sourceHref ? (
+            <a href={sourceHref} target="_blank" rel="noopener noreferrer nofollow" className="underline">
               {p.sourceName}
             </a>
           ) : (
