@@ -235,6 +235,9 @@ export function listTrashedItems(db: Db, isDemo: boolean) {
       priceCount: sql<number>`(select count(*) from price_records p where p.item_id = "items"."id")`,
       scenarioCount: sql<number>`(select count(*) from cost_scenarios c where c.item_id = "items"."id")`,
       resultCount: sql<number>`(select count(*) from sale_results r where r.item_id = "items"."id")`,
+      historyCount: sql<number>`(select count(*) from price_history h join price_records p on p.id = h.price_record_id where p.item_id = "items"."id")`,
+      offerCount: sql<number>`(select count(*) from offers o where o.item_id = "items"."id")`,
+      postedCount: sql<number>`(select count(*) from posted_prices p where p.item_id = "items"."id")`,
     })
     .from(items)
     .where(trashed(isDemo))
@@ -254,14 +257,6 @@ export function restoreItem(db: Db, isDemo: boolean, id: number): void {
 /** 휴지통의 물건 하나를 완전히 지운다(딸린 자료도 함께). 살아 있는 물건은 지우지 않는다. */
 export function purgeItem(db: Db, isDemo: boolean, id: number): void {
   db.delete(items).where(and(eq(items.id, id), trashed(isDemo))).run();
-}
-
-/** 휴지통을 비운다. 지운 물건 수를 돌려준다. */
-export function emptyTrash(db: Db, isDemo: boolean): number {
-  return db.transaction((tx) => {
-    tx.delete(priceRecords).where(trashedPrice(isDemo)).run();
-    return tx.delete(items).where(trashed(isDemo)).returning({ id: items.id }).all().length;
-  });
 }
 
 /** 물건 여러 개를 한 번에 등록한다(전부 성공하거나 전부 실패). */
@@ -477,7 +472,11 @@ const trashedPrice = (isDemo: boolean) => and(eq(priceRecords.isDemo, isDemo), i
 /** 휴지통의 가격 자료(살아 있는 물건의 것만, 최근에 넣은 것부터). 물건째 휴지통에 간 자료는 물건과 함께 보인다. */
 export function listTrashedPrices(db: Db, isDemo: boolean) {
   return db
-    .select({ p: priceRecords, itemName: items.name })
+    .select({
+      p: priceRecords,
+      itemName: items.name,
+      historyCount: sql<number>`(select count(*) from price_history h where h.price_record_id = "price_records"."id")`,
+    })
     .from(priceRecords)
     .innerJoin(items, eq(items.id, priceRecords.itemId))
     .where(and(trashedPrice(isDemo), live(isDemo)))
@@ -509,6 +508,40 @@ export function restorePrice(db: Db, isDemo: boolean, id: number): number | null
 /** 휴지통의 가격 자료 하나를 완전히 지운다(그 자료를 기준으로 삼은 계산은 "기준 자료 삭제됨"으로 남는다). */
 export function purgePrice(db: Db, isDemo: boolean, id: number): void {
   db.delete(priceRecords).where(and(eq(priceRecords.id, id), trashedPrice(isDemo))).run();
+}
+
+function readTrashSnapshot(db: Db, isDemo: boolean) {
+  const rows = listTrashedItems(db, isDemo);
+  const prices = listTrashedPrices(db, isDemo);
+  const revision = createHash("sha256").update(JSON.stringify({
+    isDemo,
+    items: rows.map(({ item, ...counts }) => ({
+      id: item.id, deletedAt: item.deletedAt, name: item.name, category: item.category, identifier: item.identifier, ...counts,
+    })),
+    prices: prices.map(({ p, itemName, historyCount }) => ({
+      id: p.id, itemId: p.itemId, deletedAt: p.deletedAt, priceType: p.priceType, amount: p.amountMinor, currency: p.currency,
+      sourceName: p.sourceName, checkedDate: p.checkedDate, itemName, historyCount,
+    })),
+  })).digest("hex");
+  return { rows, prices, revision };
+}
+
+/** 화면 목록과 확인용 값은 같은 읽기 시점에 만든다. */
+export function reviewTrash(db: Db, isDemo: boolean) {
+  return db.transaction((tx) => readTrashSnapshot(tx, isDemo));
+}
+
+/** 확인한 모드와 목록이 최신일 때만 삭제한다. 바뀌었으면 기록을 건드리지 않고 null을 돌려준다. */
+export function emptyTrash(db: Db, isDemo: boolean, revision: string): number | null {
+  if (!/^[a-f0-9]{64}$/.test(revision)) return null;
+  return db.transaction((tx) => {
+    if (readTrashSnapshot(tx, isDemo).revision !== revision) return null;
+    const standalonePriceIds = tx.select({ id: priceRecords.id }).from(priceRecords)
+      .innerJoin(items, eq(items.id, priceRecords.itemId)).where(and(trashedPrice(isDemo), live(isDemo)));
+    tx.delete(priceRecords).where(inArray(priceRecords.id, standalonePriceIds)).run();
+    // 물건 전체를 지울 때는 딸린 가격·계산·판매 결과도 외래 키를 따라 함께 지워진다.
+    return tx.delete(items).where(trashed(isDemo)).run().changes;
+  }, { behavior: "immediate" });
 }
 
 export function importPrices(db: Db, item: Item, values: readonly CsvPrice[]): number {

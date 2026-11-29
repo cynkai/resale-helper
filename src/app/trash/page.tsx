@@ -4,7 +4,7 @@ import { emptyTrashAction, purgeItemAction, purgePriceAction, restoreItemAction,
 import { ConfirmSubmit } from "@/components/client-bits";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
-import { listTrashedItems, listTrashedPrices } from "@/lib/db/repo";
+import { reviewTrash } from "@/lib/db/repo";
 import { formatMoney } from "@/lib/domain/money";
 import { PriceTypeBadge } from "@/components/ui";
 import { utcToSeoulYmd } from "@/lib/domain/timeline";
@@ -13,11 +13,10 @@ import { isDemoMode } from "@/lib/mode";
 
 export const metadata: Metadata = { title: "휴지통" };
 
-export default async function TrashPage() {
+export default async function TrashPage({ searchParams }: { searchParams: Promise<{ changed?: string; failed?: string }> }) {
+  const { changed, failed } = await searchParams;
   const demo = await isDemoMode();
-  const db = getDb();
-  const rows = listTrashedItems(db, demo);
-  const prices = listTrashedPrices(db, demo);
+  const { rows, prices, revision } = reviewTrash(getDb(), demo);
   const total = rows.length + prices.length;
   return (
     <div className="space-y-4">
@@ -30,13 +29,22 @@ export default async function TrashPage() {
         계산, 기록이 모두 그대로 돌아오고, 가격 자료를 되살리면 이전 값 기록과 함께 돌아옵니다. 휴지통에 있는 매물과 같은 매물은 다시 넣을 수 없습니다. 자동으로
         비워지지 않으며, 완전히 지운 것은 되돌릴 수 없습니다.
       </p>
+      {changed === "1" ? (
+        <p className="warn" role="alert" data-testid="trash-changed">
+          휴지통의 내용이나 사용 모드가 바뀌었습니다. 아래 목록을 다시 확인한 뒤 비워 주세요.
+        </p>
+      ) : null}
+      {failed === "1" ? (
+        <p className="warn" role="alert">휴지통을 비우지 못했습니다. 아래 목록을 확인하고 다시 시도해 주세요.</p>
+      ) : null}
       {total === 0 ? (
         <div className="card py-10 text-center" data-testid="trash-empty">
           <p className="font-medium">휴지통이 비어 있습니다.</p>
         </div>
       ) : (
         <>
-          <form action={emptyTrashAction}>
+          <form action={emptyTrashAction} data-testid="empty-trash">
+            <input type="hidden" name="trashRevision" value={revision} />
             <ConfirmSubmit
               message={`휴지통의 ${[rows.length > 0 ? `물건 ${rows.length}개(딸린 자료 포함)` : null, prices.length > 0 ? `가격 자료 ${prices.length}건` : null].filter(Boolean).join("와 ")}을 모두 완전히 지웁니다. 되돌릴 수 없습니다. 계속할까요?`}
             >
@@ -45,7 +53,7 @@ export default async function TrashPage() {
           </form>
           {rows.length > 0 ? <h2 className="text-base font-semibold">물건</h2> : null}
           <ul className="space-y-2">
-            {rows.map(({ item, priceCount, scenarioCount, resultCount }) => (
+            {rows.map(({ item, priceCount, scenarioCount, resultCount, historyCount, offerCount, postedCount }) => (
               <li key={item.id} className="card" data-testid={`trashed-${item.id}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -55,6 +63,9 @@ export default async function TrashPage() {
                     </p>
                     <p className="mt-1 text-sm text-stone-700">
                       딸린 자료: 가격 자료 {priceCount}건, 계산 {scenarioCount}개, 판매 결과 {resultCount}건
+                      {historyCount > 0 ? `, 가격 변경 기록 ${historyCount}건` : ""}
+                      {offerCount > 0 ? `, 받은 제안 ${offerCount}건` : ""}
+                      {postedCount > 0 ? `, 올린 가격 ${postedCount}건` : ""}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -81,7 +92,7 @@ export default async function TrashPage() {
                 가격 자료
               </h2>
               <ul className="space-y-2">
-                {prices.map(({ p, itemName }) => (
+                {prices.map(({ p, itemName, historyCount }) => (
                   <li key={p.id} className="card" data-testid={`trashed-price-${p.id}`}>
                     <div className="flex flex-wrap items-center gap-2">
                       <PriceTypeBadge type={p.priceType} />
@@ -96,6 +107,7 @@ export default async function TrashPage() {
                         {itemName}
                       </Link>{" "}
                       · 삭제한 날 {utcToSeoulYmd(p.deletedAt) ?? "기록 없음"}
+                      {historyCount > 0 ? ` · 가격 변경 기록 ${historyCount}건` : ""}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <form action={restorePriceAction}>
