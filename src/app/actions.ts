@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { getDb, getSqlite, resolveDbPath } from "@/lib/db/client";
+import { getDb, getSqlite, resolveDbPath, type Db } from "@/lib/db/client";
 import { createSnapshot, deleteSnapshot, snapshotPath } from "@/lib/db/snapshots";
 import { validateBackup } from "@/lib/db/backup";
 import { checkDbHealth, type HealthReport } from "@/lib/db/health";
@@ -559,15 +559,29 @@ export async function deleteTemplateAction(fd: FormData): Promise<void> {
 
 // ---- 내 판매글에 올린 가격 ----
 
+async function saveDatedEntry(fd: FormData, insert: (tx: Db, itemId: number) => void): Promise<FormState | null> {
+  const db = getDb();
+  const isDemo = await isDemoMode();
+  const itemId = intId(s(fd, "itemId"));
+  const savedId = db.transaction((tx) => {
+    const item = itemId === null ? undefined : repo.getItem(tx, isDemo, itemId);
+    if (!item) return null;
+    insert(tx, item.id);
+    return item.id;
+  }, { behavior: "immediate" });
+  if (savedId === null) return { values: values(fd), message: "물건을 찾을 수 없어 저장하지 않았습니다. 입력값은 남아 있습니다. 사용 모드를 확인하거나 다른 탭의 휴지통에서 물건을 되살린 뒤 다시 저장해 주세요. 완전히 삭제했다면 입력 내용을 복사해 새 물건에 기록해 주세요." };
+  revalidatePath(`/items/${savedId}`);
+  return null;
+}
+
 export async function savePostedPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
   const r = validatePostedPriceInput(
     { postedDate: s(fd, "postedDate"), amount: s(fd, "amount"), channel: s(fd, "channel"), memo: s(fd, "memo") },
     todayYmd(),
   );
   if (!r.ok) return { errors: r.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
-  repo.insertPostedPrice(db, item.id, r.value);
-  revalidatePath(`/items/${item.id}`);
+  const failure = await saveDatedEntry(fd, (tx, itemId) => { repo.insertPostedPrice(tx, itemId, r.value); });
+  if (failure) return failure;
   revalidatePath("/results");
   return { ok: true, message: "기록했습니다." };
 }
@@ -584,14 +598,13 @@ export async function deletePostedPriceAction(fd: FormData): Promise<void> {
 // ---- 받은 제안 ----
 
 export async function saveOfferAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
   const r = validateOfferInput(
     { receivedDate: s(fd, "receivedDate"), amount: s(fd, "amount"), channel: s(fd, "channel"), memo: s(fd, "memo") },
     todayYmd(),
   );
   if (!r.ok) return { errors: r.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
-  repo.insertOffer(db, item.id, r.value);
-  revalidatePath(`/items/${item.id}`);
+  const failure = await saveDatedEntry(fd, (tx, itemId) => { repo.insertOffer(tx, itemId, r.value); });
+  if (failure) return failure;
   return { ok: true, message: "제안을 기록했습니다." };
 }
 
