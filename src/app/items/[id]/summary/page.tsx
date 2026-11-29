@@ -7,7 +7,7 @@ import { getItem, listPrices, listScenarios } from "@/lib/db/repo";
 import { isQuoteExpired } from "@/lib/domain/compare";
 import { formatMoney } from "@/lib/domain/money";
 import { computeNet } from "@/lib/domain/net";
-import { chosenScenario, scenarioLabel } from "@/lib/domain/scenario";
+import { BASIS_ISSUE_LABEL, basisIssues, chosenScenario, isChoiceOutdated, scenarioLabel } from "@/lib/domain/scenario";
 import { CATEGORY_LABEL, CONDITION_LABEL, PRICE_TYPE_INFO, SALE_METHOD_LABEL, type TriState } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
@@ -29,9 +29,11 @@ export default async function ItemSummaryPage({ params }: { params: Promise<{ id
   if (!item) notFound();
   const today = todayYmd();
   const prices = listPrices(db, item.id);
+  const pricesById = new Map(prices.map((price) => [price.id, price]));
   const quotes = prices.filter((p) => p.priceType === "BUYBACK_QUOTE").sort((a, b) => b.checkedDate.localeCompare(a.checkedDate) || b.id - a.id);
   const scenarios = listScenarios(db, item.id);
   const chosen = chosenScenario(item, scenarios);
+  const choiceOutdated = isChoiceOutdated(item, chosen);
   const facts: [string, string | null][] = [
     ["품목", CATEGORY_LABEL[item.category]],
     [item.category === "BOOK" ? "ISBN" : "모델명", item.identifier],
@@ -122,17 +124,32 @@ export default async function ItemSummaryPage({ params }: { params: Promise<{ id
         ) : (
           <ul className="space-y-1 text-sm">
             {scenarios.map((sc) => {
-              const net = computeNet(sc);
+              const basis = sc.basisPriceRecordId === null ? undefined : pricesById.get(sc.basisPriceRecordId);
+              const issues = basisIssues(sc, basis, today);
+              const net = computeNet(sc).net;
               return (
                 <li key={sc.id}>
-                  {scenarioLabel(SALE_METHOD_LABEL[sc.method], sc.channel)}: 금액 {formatMoney(sc.saleAmount)} → 예상 실수령액{" "}
-                  {net.complete ? formatMoney(net.net!) : "계산 불완전(모르는 비용 있음)"}
-                  {chosen?.id === sc.id ? " · 고른 방법" : ""}
+                  <strong>{scenarioLabel(SALE_METHOD_LABEL[sc.method], sc.channel)}</strong>
+                  {chosen?.id === sc.id ? (choiceOutdated ? " · 고른 뒤 계산이 바뀜" : " · 고른 방법") : ""}
+                  {issues.length > 0 ? (
+                    <p className="text-amber-900">
+                      저장 당시 기준 금액 {formatMoney(sc.saleAmount)} · 실수령액 재확인 필요.{" "}
+                      {issues.map((issue) => BASIS_ISSUE_LABEL[issue]).join(" ")}
+                    </p>
+                  ) : (
+                    <p>금액 {formatMoney(sc.saleAmount)} → 예상 실수령액 {net === null ? "계산 불완전(모르는 비용 있음)" : formatMoney(net)}</p>
+                  )}
                 </li>
               );
             })}
           </ul>
         )}
+        {item.chosenMethod && !chosen ? (
+          <p className="mt-2 text-sm">
+            선택 당시 방법은 {scenarioLabel(SALE_METHOD_LABEL[item.chosenMethod], item.chosenEstimate?.channel ?? item.chosenChannel ?? "")}입니다.
+            현재 이 계산을 찾을 수 없습니다.
+          </p>
+        ) : null}
         <p className="mt-2 text-xs text-stone-600">내가 입력한 금액과 비용으로 한 계산이며 실제로 받을 금액을 보장하지 않습니다.</p>
       </section>
     </div>
