@@ -599,7 +599,7 @@ test("물건 목록은 물건마다 다음에 할 일 한 가지를 보여 준�
   await page.goto("/");
   await expect(page.getByTestId(`next-step-${id}`)).toHaveText("다음: 가격 자료 넣기");
   await page.getByTestId(`next-step-${id}`).click();
-  await expect(page).toHaveURL(new RegExp(`/items/${id}/prices/new$`));
+  await expect(page).toHaveURL(url => url.pathname === `/items/${id}/prices/new` && url.searchParams.get("list") === "sort=updated");
   await page.goBack();
   // 할 일로 걸러 보기
   const filter = page.getByTestId("step-filter");
@@ -1477,7 +1477,7 @@ test("화면마다 브라우저 탭 제목이 다르다", async ({ page }) => {
     await page.goto(href);
     const name = (await page.locator("h1").textContent())!.trim();
     await expect(page).toHaveTitle(`${name} · 얼마에 팔까`);
-    await page.goto(`${href}/summary`);
+    await page.goto(`${new URL(href, page.url()).pathname}/summary`);
     await expect(page).toHaveTitle(`${name} 한 장 요약 · 얼마에 팔까`);
   }
   await page.goto("/items/999999");
@@ -1489,7 +1489,7 @@ test("인쇄: 데모 띠는 안내 문장만 남고, 머리말과 화면 조작 
   await page.getByRole("button", { name: /가상 데이터로 둘러보기/ }).click();
   await expect(page.getByText("데모 모드", { exact: true })).toBeVisible();
   const href = (await page.locator('a[href^="/items/"]').filter({ hasText: "(데모)" }).first().getAttribute("href"))!;
-  await page.goto(`${href}/summary`);
+  await page.goto(`${new URL(href, page.url()).pathname}/summary`);
   await page.emulateMedia({ media: "print" });
   await expect(page.getByText("데모 모드", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "데모 초기화" })).toBeHidden();

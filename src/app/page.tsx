@@ -5,7 +5,7 @@ import { bulkItemsAction, enterDemoAction } from "@/app/actions";
 import { ConfirmSubmit, SelectAllToggle } from "@/components/client-bits";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
-import { inventoryFilterParams, inventoryRows, parseInventoryFilter } from "@/lib/db/inventory";
+import { DEFAULT_INVENTORY_QUERY, inventoryFilterParams, inventoryRows, parseInventoryFilter } from "@/lib/db/inventory";
 import { listCheckupSources, countTrashedItems, countTrashedPrices, ITEM_SORT_LABEL, ITEM_SORTS } from "@/lib/db/repo";
 import { checkupItem, needsAttention } from "@/lib/domain/checkup";
 import { countNextSteps, itemDetailHref, NEXT_STEP_CODES, NEXT_STEP_LABEL, nextStepHref, type NextStepCode } from "@/lib/domain/next-step";
@@ -39,6 +39,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   const trashPriceCount = countTrashedPrices(db, demo);
   // 한꺼번에 바꾼 뒤 같은 목록으로 돌아오기 위한 지금의 검색 조건.
   const listQuery = inventoryFilterParams(filter).toString();
+  const detailListQuery = listQuery || DEFAULT_INVENTORY_QUERY;
   const filtered = listQuery !== "";
   const exportHref = `/api/export/items?scope=visible&mode=${demo ? "demo" : "real"}${listQuery ? `&${listQuery}` : ""}`;
   const exportModeChanged = sp.exportModeChanged === "1";
@@ -213,7 +214,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           {rows.map(({ item, priceCount, step, openOfferCount }) => {
             return (
             <li key={item.id} className="card min-w-0 p-0">
-              <Link href={itemDetailHref(item.id, listQuery)} className="block rounded-t-lg p-4 hover:bg-stone-50">
+              <Link href={itemDetailHref(item.id, detailListQuery)} className="block rounded-t-lg p-4 hover:bg-stone-50">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="wrap-anywhere font-semibold">{item.name}</p>
@@ -236,7 +237,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
                 </p>
               </Link>
               <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-stone-200 px-4">
-                <Link href={nextStepHref(item.id, step, listQuery)} className="inline-flex min-h-11 items-center gap-1 text-sm text-teal-900 underline-offset-4 hover:underline" data-testid={`next-step-${item.id}`}>
+                <Link href={nextStepHref(item.id, step, detailListQuery)} className="inline-flex min-h-11 items-center gap-1 text-sm text-teal-900 underline-offset-4 hover:underline" data-testid={`next-step-${item.id}`}>
                   <span className="text-stone-600">{step === "DONE" ? "완료: " : "다음: "}</span>
                   <span className="font-medium">{NEXT_STEP_LABEL[step]}</span>
                 </Link>

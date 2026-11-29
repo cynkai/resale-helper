@@ -95,7 +95,7 @@ test("검색한 목록 순서로 물건을 넘겨 보고 가격 표시 조건을
 
   await page.goto("/");
   await page.getByRole("link", { name: new RegExp(middle) }).click();
-  await expect(page).toHaveURL(/\/items\/\d+$/);
+  await expect(page).toHaveURL(url => /^\/items\/\d+$/.test(url.pathname) && url.searchParams.get("list") === "sort=updated");
   const itemPath = new URL(page.url()).pathname;
   await page.getByRole("link", { name: "가격 자료 추가" }).click();
   await page.locator("#amount").fill("12000");
