@@ -260,13 +260,13 @@ describe("이전·다음 물건", () => {
 });
 
 describe("같은 식별자로 전에 판 기록", () => {
-  it("카테고리와 식별자(대소문자·공백 무시)가 같은 다른 물건의 판매 결과만, 최근 것부터", () => {
+  it("카테고리와 모델 코드가 같은 다른 물건의 판매 결과만, 최근 것부터", () => {
     const now = createItem(db, false, { ...input("지금 게임기"), identifier: "abc 1" });
-    const a = createItem(db, false, { ...input("전에 판 게임기 1"), identifier: "ABC-1".replace("-", "") });
-    const b = createItem(db, false, { ...input("전에 판 게임기 2"), identifier: "ABC1" });
+    const a = createItem(db, false, { ...input("전에 판 게임기 1"), identifier: "ABC-1" });
+    const b = createItem(db, false, { ...input("전에 판 게임기 2"), identifier: "ABC_1" });
     const notSold = createItem(db, false, { ...input("안 판 게임기"), identifier: "ABC1" });
     const otherCat = createItem(db, false, { ...input("책"), category: "BOOK", identifier: "ABC1" });
-    const other = createItem(db, false, { ...input("다른 모델"), identifier: "XYZ" });
+    const other = createItem(db, false, { ...input("다른 모델"), identifier: "ABC-1(-01)" });
     const demo = createItem(db, true, { ...input("데모"), identifier: "ABC1" });
     const sell = (id: number, soldDate: string, amount: number, isDemo = false) =>
       upsertSaleResult(db, isDemo, id, { channel: "가 장터", soldDate, amount, costTotal: 1000, minutesSpent: null, memo: null });
@@ -307,6 +307,25 @@ describe("물건 검색", () => {
       expect(listItems(db, false, { q }).map((r) => r.item.id)).toEqual([book]);
       expect(listImportTargets(db, q).map((r) => r.id)).toEqual([book]);
     }
+  });
+
+  it("기기는 전체 모델 코드의 표기가 달라도 찾고, 다른 접미사는 같은 코드로 보지 않는다", () => {
+    const consoleId = createItem(db, false, { ...input("게임기"), identifier: "HAC-001" });
+    const revision = createItem(db, false, { ...input("개선판"), identifier: "HAC-001(-01)" });
+    const electronics = createItem(db, false, { ...input("휴대전화"), category: "ELECTRONICS", identifier: "SM-G991N" });
+    const book = createItem(db, false, { ...input("책"), category: "BOOK", identifier: "9780306406157" });
+    for (const [q, expected] of [
+      ["hac _ 001", [consoleId]],
+      ["hac_001(-01)", [revision]],
+      ["hac _ 00", []],
+      ["sm g991n", [electronics]],
+      ["9780306406157", [book]],
+      ["978_0306406157", []],
+    ] as const) {
+      expect(listItems(db, false, { q }).map((r) => r.item.id)).toEqual(expected);
+      expect(listImportTargets(db, q).map((r) => r.id)).toEqual(expected);
+    }
+    expect(listImportTargets(db, "hac001")[0]?.identifier).toBe("HAC-001");
   });
 
   it("이름·식별자·저자·출판사·구성품·하자·메모에서 찾고, %·_는 글자로만 본다", () => {
@@ -483,9 +502,10 @@ describe("물건 한꺼번에 다루기", () => {
 });
 
 describe("같은 식별자로 등록한 다른 물건", () => {
-  it("같은 카테고리·식별자(대소문자·공백 무시)의 아직 안 판 물건만, 자기 자신·휴지통·다른 모드는 빼고", () => {
+  it("같은 카테고리·모델 코드의 아직 안 판 물건만, 자기 자신·휴지통·다른 모드는 빼고", () => {
     const a = createItem(db, false, { ...input("가"), identifier: "AB-1" });
-    const b = createItem(db, false, { ...input("나"), identifier: "ab-1 " });
+    const b = createItem(db, false, { ...input("나"), identifier: "ab\t_1 " });
+    createItem(db, false, { ...input("다른 모델"), identifier: "AB-1(-01)" });
     const sold = fullItem("판 물건", true); // identifier ABC-1, 판매 결과 있음
     const other = createItem(db, false, { ...input("다른 카테고리"), category: "ELECTRONICS", identifier: "AB-1" });
     const trashed = createItem(db, false, { ...input("휴지통"), identifier: "AB-1" });
