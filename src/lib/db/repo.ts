@@ -28,13 +28,18 @@ import { isSameListing } from "../domain/compare";
 import { normalizeIsbn } from "../domain/isbn";
 import type { CsvPrice, ExportRow } from "../domain/csv";
 import type { ValidCostPreset } from "../domain/cost-preset";
-import type { ValidItemInput } from "../domain/item-input";
+import { ITEM_FIELDS, type ValidItemInput } from "../domain/item-input";
 import type { OfferStatus, ValidOfferInput } from "../domain/offer";
 import type { ValidPostedPriceInput } from "../domain/posted-price";
-import type { ValidPriceInput } from "../domain/price-input";
+import { PRICE_FIELDS, type ValidPriceInput } from "../domain/price-input";
 import type { Category, InputRoute, ItemStatus, PriceType, SaleMethod } from "../domain/types";
 
 const now = sql`(datetime('now'))`;
+
+/** 비교한 필드만 갱신해, 저장할 값에 DB 행 전체가 들어와도 다른 화면의 설정을 덮어쓰지 않는다. */
+function editFields<T, K extends keyof T>(row: T, fields: readonly K[]): Pick<T, K> {
+  return Object.fromEntries(fields.map((field) => [field, row[field]])) as Pick<T, K>;
+}
 
 /** 물건 번호별로 묶는다(물건마다 전체 배열을 다시 훑지 않도록). */
 function byItem<T extends { itemId: number }>(rows: T[]): Map<number, T[]> {
@@ -163,18 +168,31 @@ export function createItem(db: Db, isDemo: boolean, v: ValidItemInput): number {
   return r.id;
 }
 
-export function updateItem(db: Db, isDemo: boolean, id: number, v: ValidItemInput): void {
-  const hasResult = db.select({ id: saleResults.id }).from(saleResults).where(eq(saleResults.itemId, id));
-  db.update(items)
-    .set({
-      ...v,
-      status: sql`case when ${exists(hasResult)} then 'SOLD' else ${v.status} end`,
-      purchaseAmount: v.purchaseAmount ?? null,
-      purchaseDate: v.purchaseDate ?? null,
-      updatedAt: now,
-    })
-    .where(and(eq(items.id, id), live(isDemo)))
-    .run();
+/** 수정 폼의 대상과 그 폼이 덮어쓸 값만 비교한다. 휴지통에서 되살리거나 판매 방식을 선택해도 같은 내용이면 다시 저장할 수 있다. */
+export function itemEditRevision(item: Item): string {
+  return createHash("sha256").update(JSON.stringify(["item", item.isDemo, item.id, editFields(item, ITEM_FIELDS)])).digest("hex");
+}
+
+type UpdateItemResult = { ok: true } | { ok: false; reason: "NOT_FOUND" | "CHANGED" };
+
+export function updateItem(db: Db, isDemo: boolean, id: number, v: ValidItemInput, expectedRevision?: string): UpdateItemResult {
+  return db.transaction((tx): UpdateItemResult => {
+    const before = getItem(tx, isDemo, id);
+    if (!before) return { ok: false, reason: "NOT_FOUND" };
+    if (expectedRevision !== undefined && expectedRevision !== itemEditRevision(before)) return { ok: false, reason: "CHANGED" };
+    const hasResult = tx.select({ id: saleResults.id }).from(saleResults).where(eq(saleResults.itemId, id));
+    tx.update(items)
+      .set({
+        ...editFields(v, ITEM_FIELDS),
+        status: sql`case when ${exists(hasResult)} then 'SOLD' else ${v.status} end`,
+        purchaseAmount: v.purchaseAmount ?? null,
+        purchaseDate: v.purchaseDate ?? null,
+        updatedAt: now,
+      })
+      .where(and(eq(items.id, id), live(isDemo)))
+      .run();
+    return { ok: true };
+  }, { behavior: "immediate" });
 }
 
 /**
@@ -355,12 +373,26 @@ export function insertPrice(db: Db, item: Item, v: ValidPriceInput, route: Input
   return { ok: true, id: r.id };
 }
 
-export type UpdatePriceResult = SaveResult | { readonly ok: false; readonly reason: "NOT_FOUND" };
+export type UpdatePriceResult = SaveResult
+  | { readonly ok: false; readonly reason: "NOT_FOUND" }
+  | { readonly ok: false; readonly reason: "CHANGED" };
 
-export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput): UpdatePriceResult {
+const priceEditFields = PRICE_FIELDS.map((field) => {
+  if (field === "amount") return "amountMinor";
+  if (field === "fxRate") return "fxRateE4";
+  return field;
+});
+
+export function priceEditRevision(price: PriceRecord): string {
+  return createHash("sha256").update(JSON.stringify(["price", price.isDemo, price.itemId, price.id, editFields(price, priceEditFields)])).digest("hex");
+}
+
+export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput, expectedRevision?: string): UpdatePriceResult {
   return db.transaction((tx): UpdatePriceResult => {
+    if (!getItem(tx, item.isDemo, item.id)) return { ok: false, reason: "NOT_FOUND" };
     const before = getPrice(tx, item.id, id);
-    if (!before) return { ok: false, reason: "NOT_FOUND" };
+    if (!before || before.isDemo !== item.isDemo) return { ok: false, reason: "NOT_FOUND" };
+    if (expectedRevision !== undefined && expectedRevision !== priceEditRevision(before)) return { ok: false, reason: "CHANGED" };
     const dup = findDuplicate(tx, item.id, v, id);
     if (dup) return dup;
     // 금액·통화·확인일·유형 중 하나라도 바뀌면 바뀌기 전 값을 이력으로 남긴다.
@@ -378,7 +410,7 @@ export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput):
         .run();
     }
     tx.update(priceRecords)
-      .set({ ...v, updatedAt: now })
+      .set({ ...editFields(v, priceEditFields), normalizedUrl: v.normalizedUrl, updatedAt: now })
       .where(and(eq(priceRecords.id, id), eq(priceRecords.itemId, item.id), livePrice))
       .run();
     return { ok: true, id };
@@ -390,9 +422,9 @@ export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput):
  * 이미 오늘 확인한 자료이거나 확인일이 오늘보다 뒤면 아무것도 하지 않는다.
  */
 export function recheckPrice(db: Db, itemId: number, id: number, today: string): boolean {
-  const before = getPrice(db, itemId, id);
-  if (!before || before.checkedDate >= today) return false;
-  db.transaction((tx) => {
+  return db.transaction((tx) => {
+    const before = getPrice(tx, itemId, id);
+    if (!before || before.checkedDate >= today) return false;
     tx.insert(priceHistory)
       .values({
         priceRecordId: id,
@@ -406,13 +438,13 @@ export function recheckPrice(db: Db, itemId: number, id: number, today: string):
       .set({ checkedDate: today, updatedAt: now })
       .where(and(eq(priceRecords.id, id), eq(priceRecords.itemId, itemId), livePrice))
       .run();
-  });
-  return true;
+    return true;
+  }, { behavior: "immediate" });
 }
 
 /** 여러 자료를 한 번에 "오늘 다시 확인함"으로. 이미 오늘 확인한 자료는 건너뛴다. 바뀐 건수를 돌려준다. */
 export function recheckPrices(db: Db, itemId: number, ids: number[], today: string): number {
-  return db.transaction(() => ids.filter((id) => recheckPrice(db, itemId, id, today)).length);
+  return db.transaction((tx) => ids.filter((id) => recheckPrice(tx, itemId, id, today)).length, { behavior: "immediate" });
 }
 
 /** 물건의 가격 자료들에 남은 이전 값(가격 자료별, 오래된 것부터). */

@@ -68,11 +68,17 @@ export async function saveItemAction(_prev: FormState, fd: FormData): Promise<Fo
 
   const db = getDb();
   const isDemo = await isDemoMode();
-  const existingId = intId(s(fd, "id"));
+  const idRaw = s(fd, "id");
+  const editRevision = s(fd, "editRevision");
   let id: number;
-  if (existingId !== null) {
-    if (!repo.getItem(db, isDemo, existingId)) return { message: "물건을 찾을 수 없습니다.", values: values(fd) };
-    repo.updateItem(db, isDemo, existingId, result.value);
+  if (idRaw !== "" || editRevision !== "") {
+    const existingId = intId(idRaw);
+    const missing = "물건을 찾을 수 없어 저장하지 않았습니다. 현재 사용 모드나 휴지통을 확인해 주세요.";
+    if (existingId === null) return { message: missing, values: values(fd) };
+    const saved = repo.updateItem(db, isDemo, existingId, result.value, editRevision);
+    if (!saved.ok) return saved.reason === "CHANGED"
+      ? { stale: true, message: "다른 탭에서 물건 정보가 바뀌었습니다. 입력한 내용은 이 화면에 남아 있습니다.", values: values(fd) }
+      : { message: missing, values: values(fd) };
     id = existingId;
   } else {
     id = repo.createItem(db, isDemo, result.value);
@@ -184,22 +190,29 @@ export async function savePriceAction(_prev: FormState, fd: FormData): Promise<F
   const itemId = intId(s(fd, "itemId"));
   const isDemo = await isDemoMode();
   const item = itemId === null ? undefined : repo.getItem(db, isDemo, itemId);
-  if (!item) return { values: values(fd), message: "물건을 찾을 수 없어 저장하지 않았습니다. 휴지통에서 물건을 되살린 뒤 다시 저장해 주세요. 완전히 삭제했다면 입력 내용을 복사해 새 물건의 자료로 등록해 주세요." };
+  if (!item) return { values: values(fd), message: "물건을 찾을 수 없어 저장하지 않았습니다. 현재 사용 모드를 확인해 주세요. 휴지통에 있다면 물건을 되살린 뒤 다시 저장해 주세요. 완전히 삭제했다면 입력 내용을 복사해 새 물건의 자료로 등록해 주세요." };
   const raw: PriceInputRaw = {};
   for (const f of PRICE_FIELDS) raw[f] = s(fd, f);
   // 폼에서 온 자료는 항상 직접 입력(MANUAL)이다. 클라이언트가 보낸 경로 값은 믿지 않는다.
   const result = validatePriceInput(raw, { route: "MANUAL", today: todayYmd() });
   if (!result.ok) return { errors: result.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
 
-  const priceId = intId(s(fd, "priceId"));
+  const priceIdRaw = s(fd, "priceId");
+  const priceId = intId(priceIdRaw);
+  const editRevision = s(fd, "editRevision");
+  if (priceId === null && (priceIdRaw !== "" || editRevision !== "")) {
+    return { values: values(fd), message: "수정할 가격 자료를 찾을 수 없어 저장하지 않았습니다." };
+  }
   const saved =
     priceId !== null
-      ? repo.updatePrice(db, item, priceId, result.value)
+      ? repo.updatePrice(db, item, priceId, result.value, editRevision)
       : repo.insertPrice(db, item, result.value, "MANUAL");
   if (!saved.ok) {
     switch (saved.reason) {
       case "NOT_FOUND":
         return { values: values(fd), message: "가격 자료를 찾을 수 없어 저장하지 않았습니다. 휴지통에서 자료를 되살린 뒤 다시 저장해 주세요. 완전히 삭제했다면 입력 내용을 복사해 새 자료로 등록해 주세요." };
+      case "CHANGED":
+        return { stale: true, message: "다른 탭에서 가격 자료가 바뀌었습니다. 입력한 내용은 이 화면에 남아 있습니다.", values: values(fd) };
       case "CONFLICT":
         return { values: values(fd), message: "출처 ID와 원문 URL이 서로 다른 자료를 가리킵니다(휴지통 포함). 입력한 ID와 URL을 확인해 주세요." };
       case "DUPLICATE":
