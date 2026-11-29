@@ -20,7 +20,8 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
     command: `pnpm exec next start -H 127.0.0.1 -p ${PORT}`,
-    url: `http://127.0.0.1:${PORT}`,
+    // 홈을 미리 요청하면 globalSetup이 DB를 초기화하기 전에 서버가 이전 파일을 연다.
+    port: PORT,
     reuseExistingServer: false,
     timeout: 60_000,
     env: { DATABASE_PATH: "./data/e2e.db", RESALE_DISABLE_EXTERNAL: "1" },
