@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { savePriceAction, type FormState } from "@/app/actions";
+import { EditConflictNotice } from "./EditConflictNotice";
 import { Field } from "./ui";
 import { suggestFromUrl } from "@/lib/domain/url-suggest";
 import {
@@ -21,16 +22,19 @@ const MANUAL_TYPES: PriceType[] = ["ASKING", "SOLD_LISTING", "BUYBACK_QUOTE", "U
 export function PriceForm({
   itemId,
   priceId,
+  editRevision,
   initial,
   sourceNames = [],
 }: {
   itemId: number;
   priceId?: number;
+  editRevision?: string;
   initial: Record<string, string>;
   /** 전에 쓴 출처 이름(제안만, 고르지 않아도 된다). */
   sourceNames?: string[];
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(savePriceAction, {});
+  const [openedRevision] = useState(editRevision);
   const v = state.values ?? initial;
   const e = state.errors ?? {};
   const [type, setType] = useState(v.priceType ?? "ASKING");
@@ -72,8 +76,15 @@ export function PriceForm({
   return (
     <form action={action} className="space-y-4" noValidate key={key}>
       <input type="hidden" name="itemId" value={itemId} />
-      {priceId !== undefined ? <input type="hidden" name="priceId" value={priceId} /> : null}
-      {state.message ? (
+      {priceId !== undefined ? (
+        <>
+          <input type="hidden" name="priceId" value={priceId} />
+          <input type="hidden" name="editRevision" value={openedRevision ?? ""} />
+        </>
+      ) : null}
+      {state.stale && state.message && priceId !== undefined ? (
+        <EditConflictNotice message={state.message} href={`/items/${itemId}/prices/${priceId}/edit`} />
+      ) : state.message ? (
         <p role="alert" className="warn">
           {state.message}
         </p>
@@ -257,7 +268,7 @@ export function PriceForm({
       </Field>
 
       <div className="flex gap-2">
-        <button type="submit" className="btn-primary" disabled={pending}>
+        <button type="submit" className="btn-primary" disabled={pending || state.stale}>
           {pending ? "저장 중…" : "가격 자료 저장"}
         </button>
         {priceId === undefined ? (

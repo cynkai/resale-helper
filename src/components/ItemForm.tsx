@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveItemAction, type FormState } from "@/app/actions";
+import { EditConflictNotice } from "./EditConflictNotice";
 import { IsbnScanner } from "./IsbnScanner";
 import { Field } from "./ui";
 import { lookupDeviceModel } from "@/lib/domain/model-lookup";
@@ -27,8 +28,14 @@ const TRI_OPTIONS = [
   { value: "NO", label: "없음" },
 ];
 
-export function ItemForm({ initial, itemId, hasSaleResult = false }: { initial: Record<string, string>; itemId?: number; hasSaleResult?: boolean }) {
+export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false }: {
+  initial: Record<string, string>;
+  itemId?: number;
+  editRevision?: string;
+  hasSaleResult?: boolean;
+}) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveItemAction, {});
+  const [openedRevision] = useState(editRevision);
   const base = state.values ?? initial;
   // 제어 입력: 카테고리에 따라 보이는 항목이 달라지고, 서지정보 조회 결과로 값을 채워야 한다.
   const [v, setV] = useState<Record<string, string>>(base);
@@ -119,8 +126,15 @@ export function ItemForm({ initial, itemId, hasSaleResult = false }: { initial: 
 
   return (
     <form action={action} className="space-y-4" noValidate>
-      {itemId !== undefined ? <input type="hidden" name="id" value={itemId} /> : null}
-      {state.message ? (
+      {itemId !== undefined ? (
+        <>
+          <input type="hidden" name="id" value={itemId} />
+          <input type="hidden" name="editRevision" value={openedRevision ?? ""} />
+        </>
+      ) : null}
+      {state.stale && state.message && itemId !== undefined ? (
+        <EditConflictNotice message={state.message} href={`/items/${itemId}/edit`} />
+      ) : state.message ? (
         <p role="alert" className="warn">
           {state.message}
         </p>
@@ -303,7 +317,7 @@ export function ItemForm({ initial, itemId, hasSaleResult = false }: { initial: 
       </Field>
 
       <div className="flex gap-2">
-        <button type="submit" className="btn-primary" disabled={pending}>
+        <button type="submit" className="btn-primary" disabled={pending || state.stale}>
           {pending ? "저장 중…" : "저장"}
         </button>
         <Link href={itemId !== undefined ? `/items/${itemId}` : "/"} className="btn">

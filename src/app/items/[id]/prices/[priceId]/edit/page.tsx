@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PriceForm } from "@/components/PriceForm";
 import { getDb } from "@/lib/db/client";
-import { getItem, getPrice, listSourceNames } from "@/lib/db/repo";
+import { getItem, getPrice, listSourceNames, priceEditRevision } from "@/lib/db/repo";
 import { fxRateToPlain } from "@/lib/domain/fx";
 import { minorToPlain } from "@/lib/domain/money";
 import { isDemoMode } from "@/lib/mode";
@@ -32,7 +32,7 @@ export default async function EditPricePage({ params }: { params: Promise<{ id: 
         <p className="warn">검증된 체결가는 직접 수정할 수 없습니다. 저장하려면 다른 유형을 골라야 합니다.</p>
       ) : null}
       <div className="card">
-        <PriceForm itemId={item.id} priceId={price.id} initial={initial} sourceNames={listSourceNames(db, demo)} />
+        <PriceForm key={price.id} itemId={item.id} priceId={price.id} editRevision={priceEditRevision(price)} initial={initial} sourceNames={listSourceNames(db, demo)} />
       </div>
     </div>
   );
