@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
 import { TimeValueForm } from "@/components/client-bits";
+import { TriageFilters } from "@/components/TriageFilters";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
 import { breakEvenDirectSale, directThresholdWithTime } from "@/lib/domain/break-even";
@@ -13,7 +14,6 @@ import {
   basisTypeLabel,
   countVerdicts,
   reasonText,
-  TRIAGE_VERDICTS,
   triageAlternatives,
   triageReportRows,
   VERDICT_LABEL,
@@ -21,7 +21,7 @@ import {
   type TriageVerdict,
 } from "@/lib/domain/triage";
 import { filterTriageRows, readTriageFilters, triageFilterQuery } from "@/lib/domain/triage-filters";
-import { CATEGORIES, CATEGORY_LABEL, DISCLAIMER, ITEM_STATUS_LABEL, SALE_METHOD_LABEL, type Category, type SaleMethod } from "@/lib/domain/types";
+import { CATEGORIES, CATEGORY_LABEL, DISCLAIMER, ITEM_STATUS_LABEL, SALE_METHOD_LABEL, type SaleMethod } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
 import { reportCsvHref } from "@/lib/report-export";
 import { todayYmd } from "@/lib/today";
@@ -48,7 +48,7 @@ export default async function TriagePage({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const { filters } = readTriageFilters(sp);
   const exportModeChanged = sp.exportModeChanged === "1";
-  const { verdict: verdictFilter, category: categoryFilter } = filters;
+  const { category: categoryFilter } = filters;
   const filterQuery = triageFilterQuery(filters);
   const demo = await isDemoMode();
   const db = getDb();
@@ -76,15 +76,6 @@ export default async function TriagePage({ searchParams }: { searchParams: Promi
   const counts = countVerdicts(rows.map((r) => r.result));
   const shown = filterTriageRows(rows, filters);
   const categoriesPresent = CATEGORIES.filter((c) => c === categoryFilter || rows.some((r) => r.item.category === c));
-  const filterHref = (over: { verdict?: TriageVerdict | null; category?: Category | null }) => {
-    const qs = triageFilterQuery({
-      verdict: over.verdict === undefined ? verdictFilter : over.verdict ?? undefined,
-      category: over.category === undefined ? categoryFilter : over.category ?? undefined,
-    });
-    return qs ? `/triage?${qs}` : "/triage";
-  };
-  const pill = (active: boolean) =>
-    `rounded-full border px-3 py-1 ${active ? "border-teal-800 bg-teal-50 font-medium" : "border-stone-300 bg-white hover:bg-stone-100"}`;
 
   return (
     <div className="space-y-4">
@@ -138,38 +129,7 @@ export default async function TriagePage({ searchParams }: { searchParams: Promi
             )}
           </section>
 
-          <nav aria-label="배분 표 거르기" className="space-y-2 text-sm" data-testid="triage-filter">
-            <div className="flex flex-wrap gap-2">
-              <Link href={filterHref({ verdict: null })} aria-current={verdictFilter ? undefined : "true"} className={pill(!verdictFilter)}>
-                모든 판단
-              </Link>
-              {TRIAGE_VERDICTS.filter((v) => v === verdictFilter || counts[v] > 0).map((v) => (
-                <Link key={v} href={filterHref({ verdict: v })} aria-current={verdictFilter === v ? "true" : undefined} className={pill(verdictFilter === v)}>
-                  {VERDICT_LABEL[v]} {counts[v]}
-                </Link>
-              ))}
-            </div>
-            {categoriesPresent.length > 1 || categoryFilter ? (
-              <div className="flex flex-wrap gap-2">
-                <Link href={filterHref({ category: null })} aria-current={categoryFilter ? undefined : "true"} className={pill(!categoryFilter)}>
-                  모든 카테고리
-                </Link>
-                {categoriesPresent.map((c) => (
-                  <Link key={c} href={filterHref({ category: c })} aria-current={categoryFilter === c ? "true" : undefined} className={pill(categoryFilter === c)}>
-                    {CATEGORY_LABEL[c]}
-                  </Link>
-                ))}
-              </div>
-            ) : null}
-            {verdictFilter || categoryFilter ? (
-              <p className="text-stone-700" data-testid="triage-shown">
-                {rows.length}개 중 {shown.length}개를 보고 있습니다.{" "}
-                <Link href="/triage" className="underline">
-                  모두 보기
-                </Link>
-              </p>
-            ) : null}
-          </nav>
+          <TriageFilters filters={filters} counts={counts} categories={categoriesPresent} total={rows.length} shown={shown.length} />
 
           {shown.length === 0 ? (
             <p className="card text-sm text-stone-700">이 조건에 맞는 물건이 없습니다.</p>
