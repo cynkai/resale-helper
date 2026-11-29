@@ -25,6 +25,7 @@
     "ext:test": "pnpm --filter resale-helper-clipper test"
   },
   "dependencies": {
+    "@zxing/library": "0.21.3",
     "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6",

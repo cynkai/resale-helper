@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveItemAction, type FormState } from "@/app/actions";
+import { IsbnScanner } from "./IsbnScanner";
 import { Field } from "./ui";
 import {
   CATEGORIES,
@@ -41,13 +42,16 @@ export function ItemForm({ initial, itemId, hasSaleResult = false }: { initial: 
   const e = state.errors ?? {};
   const isBook = v.category === "BOOK";
   const set = (k: string) => (ev: { target: { value: string } }) => {
+    updateField(k, ev.target.value);
+  };
+
+  function updateField(k: string, value: string) {
     if (k === "identifier" || k === "category") {
       lookupRequest.current?.abort();
       setLookup({ kind: "idle" });
     }
-    const value = ev.target.value;
     setV((p) => ({ ...p, [k]: value }));
-  };
+  }
 
   async function runLookup() {
     lookupRequest.current?.abort();
@@ -160,6 +164,7 @@ export function ItemForm({ initial, itemId, hasSaleResult = false }: { initial: 
               </button>
             </div>
           </Field>
+          <IsbnScanner onApply={(isbn) => updateField("identifier", isbn)} />
           <div aria-live="polite">
             {lookup.kind === "info" ? <p className="notice mt-2">{lookup.text}</p> : null}
             {lookup.kind === "error" ? <p className="warn mt-2">{lookup.text}</p> : null}
