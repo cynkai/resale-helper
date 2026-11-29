@@ -66,13 +66,18 @@ export function cleanUrl(url: URL): string {
 
 const TRACKING_KEYS = new Set(["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "fbclid", "msclkid"]);
 
-/** 알려진 추적값 외의 쿼리는 매물 식별자일 수 있으므로 지운 주소를 대신 제안하지 않는다. */
-export function hasIdentityQuery(url: URL): boolean {
-  return Array.from(url.searchParams.keys()).some((key) => !TRACKING_KEYS.has(key));
-}
-
 export const QUERY_IDENTITY_NOTE =
   "주소의 쿼리를 지우면 다른 매물과 구분할 수 없어 주소와 상품 정보를 비웠습니다. 쿼리 값은 자동으로 가져오지 않습니다. 매물을 확인하고 필요한 값과 안전한 매물별 주소를 직접 입력해 주세요.";
+
+export const FRAGMENT_IDENTITY_NOTE =
+  "주소의 해시 경로를 지우면 다른 매물과 구분할 수 없어 주소와 상품 정보를 비웠습니다. 매물을 확인하고 필요한 값과 안전한 매물별 주소를 직접 입력해 주세요.";
+
+/** 쿼리나 해시 경로를 지우면 매물 식별자를 잃을 수 있는 이유. 일반 추적값·문서 앵커는 허용한다. */
+export function identityLossReason(url: URL): string | null {
+  if (Array.from(url.searchParams.keys()).some((key) => !TRACKING_KEYS.has(key))) return QUERY_IDENTITY_NOTE;
+  if (/^#!?\//.test(url.hash)) return FRAGMENT_IDENTITY_NOTE;
+  return null;
+}
 
 /** JSON-LD Product 하나에서 제목·가격·상태를 읽는다. seller 등 다른 항목은 건드리지 않는다. */
 export function readProduct(doc: Document, base: Pick<ClipResult, "sourceName" | "url" | "externalId">): ClipResult {
@@ -95,9 +100,10 @@ export function readProduct(doc: Document, base: Pick<ClipResult, "sourceName" |
     if (typeof address === "string" && address.trim()) {
       try {
         const linkedUrl = new URL(address, base.url);
-        if (base.externalId === null && hasIdentityQuery(linkedUrl)) {
+        const identityProblem = base.externalId === null ? identityLossReason(linkedUrl) : null;
+        if (identityProblem) {
           result.url = "";
-          result.problems.push(QUERY_IDENTITY_NOTE);
+          result.problems.push(identityProblem);
           return result;
         }
         matches = cleanUrl(linkedUrl).replace(/\/$/, "") === base.url.replace(/\/$/, "");
