@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { deletePostedPriceAction, setItemStatusAction } from "@/app/actions";
 import { ConfirmSubmit, CopyButton, PostedPriceForm } from "@/components/client-bits";
+import { ListingPriceNote } from "@/components/ListingPriceNote";
+import { RenderedTemplateBody } from "@/components/RenderedTemplateBody";
 import { Section } from "@/components/ui";
 import { renderTemplate } from "@/lib/domain/listing-template";
 import { charCount } from "@/lib/domain/listing";
@@ -9,13 +11,19 @@ import { signed } from "./shared";
 import type { ItemView } from "../view";
 
 export function ListingSection({ v }: { v: ItemView }) {
-  const { item, today, channelNames, breakEven, templates, posted, postedSummary, postedDelta, postedVsAsking, askingEligibleCount, direct, draft } = v;
+  const { item, today, channelNames, breakEven, templates, posted, postedSummary, postedDelta, postedVsAsking, askingEligibleCount, listingPrice, draft } = v;
 
   return (
     <Section id="listing" step={4} title="판매글 초안">
       <p className="text-sm text-stone-700">
         입력한 사실만으로 만든 초안입니다. 입력하지 않은 내용은 쓰지 않았으니 복사한 뒤 직접 다듬어 주세요. 판매처에 자동으로 등록되지 않습니다.
       </p>
+      <ListingPriceNote itemId={item.id} price={listingPrice} />
+      {listingPrice.kind === "missing" ? (
+        <p className="mt-2 text-sm text-stone-700">
+          판매글에 사용할 개인 판매금액이 정해지지 않았습니다. <Link href={`/items/${item.id}#net`} className="underline">실수령액 계산 확인</Link>
+        </p>
+      ) : null}
       {draft.missing.length > 0 ? (
         <p className="warn mt-2">
           초안에 빠진 내용: {draft.missing.join(", ")}.{" "}
@@ -136,21 +144,13 @@ export function ListingSection({ v }: { v: ItemView }) {
           ) : (
             <div className="mt-2 space-y-4">
               {templates.map((t) => {
-                const r = renderTemplate(t.body, item, direct?.saleAmount ?? null);
+                const r = renderTemplate(t.body, item, listingPrice.amount);
                 return (
                   <div key={t.id} data-testid={`rendered-template-${t.id}`}>
                     <p className="mb-1 text-sm font-medium">
                       {t.name} <span className="font-normal text-stone-600">({charCount(r.text)}자)</span>
                     </p>
-                    <pre className="whitespace-pre-wrap rounded-md border border-stone-300 bg-stone-50 px-3 py-2 font-sans text-sm">{r.text}</pre>
-                    {r.dropped.length > 0 ? (
-                      <p className="warn mt-1">
-                        값을 입력하지 않아 뺀 줄 {r.dropped.length}개: {[...new Set(r.dropped.flatMap((d) => d.missing))].map((n) => `{${n}}`).join(", ")}
-                      </p>
-                    ) : null}
-                    <div className="mt-2">
-                      <CopyButton text={r.text} label={`‘${t.name}’ 복사`} />
-                    </div>
+                    <RenderedTemplateBody rendered={r} stalePrice={listingPrice.kind === "stale"} copyLabel={`‘${t.name}’ 복사`} />
                   </div>
                 );
               })}
