@@ -3,8 +3,6 @@
 import { useActionState, useState } from "react";
 import {
   generateImportTokenAction,
-  importCsvAction,
-  importItemsCsvAction,
   saveExtensionIdAction,
   createSnapshotAction,
   checkDbHealthAction,
@@ -15,7 +13,6 @@ import {
   saveTemplateAction,
   saveSaleResultAction,
   saveTimeValueAction,
-  type CsvImportState,
   type FormState,
   type ImportTokenState,
 } from "@/app/actions";
@@ -87,40 +84,7 @@ export function ConfirmSubmit({
 }
 
 /** itemId가 있으면 그 물건의 가격 자료 CSV, 없으면 물건 목록 CSV를 가져온다. */
-export function CsvImportForm({ itemId }: { itemId?: number }) {
-  const [state, action, pending] = useActionState<CsvImportState, FormData>(itemId === undefined ? importItemsCsvAction : importCsvAction, {});
-  return (
-    <form action={action} className="space-y-2">
-      {itemId !== undefined ? <input type="hidden" name="itemId" value={itemId} /> : null}
-      <label htmlFor="csv-file" className="block text-sm font-medium">
-        CSV 파일
-      </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <input id="csv-file" type="file" name="file" accept=".csv,text/csv" className="max-w-full text-sm" required />
-        <button type="submit" className="btn" disabled={pending}>
-          {pending ? "가져오는 중…" : "가져오기"}
-        </button>
-      </div>
-      <div aria-live="polite" className="space-y-2">
-        {state.headerError ? (
-          <p role="alert" className="warn">
-            {state.headerError}
-          </p>
-        ) : null}
-        {state.message ? <p className="notice">{state.message}</p> : null}
-        {state.rowErrors && state.rowErrors.length > 0 ? (
-          <ul className="warn list-disc space-y-1 pl-6">
-            {state.rowErrors.map((r) => (
-              <li key={r.line}>
-                <strong>{r.line}행</strong>: {r.messages.join(" / ")}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-    </form>
-  );
-}
+export { CsvImportForm } from "./CsvImportForm";
 
 export function SaleResultForm({ itemId, initial }: { itemId: number; initial: Record<string, string> }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveSaleResultAction, {});

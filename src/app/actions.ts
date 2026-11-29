@@ -10,12 +10,11 @@ import { clearImportEvents } from "@/lib/import/events";
 import { seedDemo } from "@/lib/db/demo-seed";
 import * as repo from "@/lib/db/repo";
 import { isQuoteExpired } from "@/lib/domain/compare";
-import { MAX_CSV_BYTES, planCsvImport, type CsvRowError } from "@/lib/domain/csv";
+import { processCsvImport, readCsvUpload, type CsvImportState } from "@/lib/db/csv-import";
 import { ITEM_FIELDS, validateItemInput, type ItemInputRaw } from "@/lib/domain/item-input";
 import { parseAmount, parsePercentToBp } from "@/lib/domain/money";
 import { isValidYmd, PRICE_FIELDS, validatePriceInput, type PriceInputRaw } from "@/lib/domain/price-input";
 import { validateCostPreset } from "@/lib/domain/cost-preset";
-import { planItemsCsvImport } from "@/lib/domain/items-csv";
 import { validateTemplateInput } from "@/lib/domain/listing-template";
 import { validatePostedPriceInput } from "@/lib/domain/posted-price";
 import { OFFER_STATUSES, validateOfferInput, type OfferStatus } from "@/lib/domain/offer";
@@ -241,53 +240,27 @@ export async function bulkPriceAction(fd: FormData): Promise<void> {
   revalidatePath(`/items/${item.id}`);
 }
 
-export type CsvImportState = {
-  message?: string;
-  imported?: number;
-  headerError?: string;
-  rowErrors?: CsvRowError[];
-};
+export type { CsvImportState } from "@/lib/db/csv-import";
 
 export async function importCsvAction(_prev: CsvImportState, fd: FormData): Promise<CsvImportState> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
-  const file = fd.get("file");
-  if (!(file instanceof File) || file.size === 0) return { headerError: "CSV 파일을 선택해 주세요." };
-  if (file.size > MAX_CSV_BYTES) return { headerError: "파일이 너무 큽니다(최대 1MB)." };
-  const text = await file.text();
-  // 휴지통에 있는 자료와 같은 매물도 중복으로 건너뛴다.
-  const plan = planCsvImport(text, todayYmd(), repo.listPricesForDedup(db, item.id), item);
-  if (plan.headerError) return { headerError: plan.headerError };
-  const imported = plan.valid.length > 0 ? repo.importPrices(db, item, plan.valid.map((v) => v.value)) : 0;
-  revalidatePath(`/items/${item.id}`);
-  return {
-    imported,
-    rowErrors: plan.errors,
-    message:
-      plan.errors.length === 0
-        ? `${imported}건을 가져왔습니다.`
-        : `${imported}건을 가져왔고, ${plan.errors.length}건은 오류로 건너뛰었습니다.`,
-  };
+  const upload = await readCsvUpload(fd);
+  if ("headerError" in upload) return upload;
+  const itemId = intId(s(fd, "itemId"));
+  if (itemId === null) return { headerError: "가격 자료를 넣을 물건을 찾을 수 없습니다." };
+  const isDemo = await isDemoMode();
+  const result = processCsvImport(getDb(), { kind: "prices", itemId, isDemo }, upload, todayYmd());
+  if (result.imported) revalidatePath(`/items/${itemId}`);
+  return result;
 }
 
 /** 물건 목록 CSV 가져오기. 실제 사용 모드에서만 받는다(데모 자료와 섞이지 않게). */
 export async function importItemsCsvAction(_prev: CsvImportState, fd: FormData): Promise<CsvImportState> {
-  if (await isDemoMode()) return { headerError: "데모 모드에서는 물건을 가져올 수 없습니다. 실제 사용으로 돌아간 뒤 다시 해 주세요." };
-  const file = fd.get("file");
-  if (!(file instanceof File) || file.size === 0) return { headerError: "CSV 파일을 선택해 주세요." };
-  if (file.size > MAX_CSV_BYTES) return { headerError: "파일이 너무 큽니다(최대 1MB)." };
-  const db = getDb();
-  const plan = planItemsCsvImport(await file.text(), repo.listAllItems(db, false), todayYmd());
-  if (plan.headerError) return { headerError: plan.headerError };
-  const imported = repo.createItems(db, false, plan.valid.map((v) => v.value));
-  revalidatePath("/");
-  return {
-    imported,
-    rowErrors: plan.errors,
-    message:
-      plan.errors.length === 0
-        ? `물건 ${imported}개를 등록했습니다.`
-        : `물건 ${imported}개를 등록했고, ${plan.errors.length}행은 건너뛰었습니다.`,
-  };
+  const upload = await readCsvUpload(fd);
+  if ("headerError" in upload) return upload;
+  const isDemo = await isDemoMode();
+  const result = processCsvImport(getDb(), { kind: "items", isDemo }, upload, todayYmd());
+  if (result.imported) revalidatePath("/");
+  return result;
 }
 
 // ---- 비용 시나리오 ----
