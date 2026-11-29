@@ -29,6 +29,14 @@ export type ListingDraft = {
   missing: string[];
 };
 
+export type ListingDraftCopy = "title" | "full" | "compact";
+/** 숫자는 내 템플릿 번호다. 그 밖에는 기본 초안에서 고른 형식이다. */
+export type ListingCopyTarget = ListingDraftCopy | number;
+
+export function listingCopyText(draft: ListingDraft, target: ListingDraftCopy): string {
+  return target === "full" ? `${draft.title}\n\n${draft.body}` : draft[target];
+}
+
 export type ListingPrice =
   | { kind: "valid"; amount: number; changedSinceChoice: boolean }
   | { kind: "missing"; amount: null }

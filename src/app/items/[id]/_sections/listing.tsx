@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { deletePostedPriceAction, setItemStatusAction } from "@/app/actions";
-import { ConfirmSubmit, CopyButton, PostedPriceForm } from "@/components/client-bits";
+import { ConfirmSubmit, PostedPriceForm } from "@/components/client-bits";
+import { ListingCopyArea, ListingCopyButton } from "@/components/ListingCopy";
 import { ListingPriceNote } from "@/components/ListingPriceNote";
 import { RenderedTemplateBody } from "@/components/RenderedTemplateBody";
 import { Section } from "@/components/ui";
 import { renderTemplate } from "@/lib/domain/listing-template";
-import { charCount } from "@/lib/domain/listing";
+import { charCount, listingCopyText } from "@/lib/domain/listing";
 import { formatMoney } from "@/lib/domain/money";
 import { signed } from "./shared";
 import type { ItemView } from "../view";
@@ -33,7 +34,7 @@ export function ListingSection({ v }: { v: ItemView }) {
           하면 반영됩니다.
         </p>
       ) : null}
-      <div className="mt-3 space-y-3">
+      <ListingCopyArea>
         <div>
           <p className="mb-1 text-sm font-medium">
             제목 <span className="font-normal text-stone-600">({charCount(draft.title)}자)</span>
@@ -51,8 +52,8 @@ export function ListingSection({ v }: { v: ItemView }) {
           </pre>
         </div>
         <div className="flex flex-wrap gap-2">
-          <CopyButton text={draft.title} label="제목 복사" />
-          <CopyButton text={`${draft.title}\n\n${draft.body}`} label="제목+본문 복사" />
+          <ListingCopyButton itemId={item.id} target="title" text={listingCopyText(draft, "title")} label="제목 복사" />
+          <ListingCopyButton itemId={item.id} target="full" text={listingCopyText(draft, "full")} label="제목+본문 복사" />
         </div>
         <div>
           <p className="mb-1 text-sm font-medium">
@@ -66,7 +67,7 @@ export function ListingSection({ v }: { v: ItemView }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <CopyButton text={draft.compact} label="한 줄 본문 복사" />
+          <ListingCopyButton itemId={item.id} target="compact" text={listingCopyText(draft, "compact")} label="한 줄 본문 복사" />
         </div>
         <div className="border-t border-stone-200 pt-3" data-testid="posted-prices">
           <p className="text-sm font-medium">내 판매글에 올린 가격</p>
@@ -150,7 +151,12 @@ export function ListingSection({ v }: { v: ItemView }) {
                     <p className="mb-1 text-sm font-medium">
                       {t.name} <span className="font-normal text-stone-600">({charCount(r.text)}자)</span>
                     </p>
-                    <RenderedTemplateBody rendered={r} stalePrice={listingPrice.kind === "stale"} copyLabel={`‘${t.name}’ 복사`} />
+                    <RenderedTemplateBody rendered={r} stalePrice={listingPrice.kind === "stale"} />
+                    {r.text ? (
+                      <div className="mt-2">
+                        <ListingCopyButton itemId={item.id} target={t.id} text={r.text} label={`‘${t.name}’ 복사`} />
+                      </div>
+                    ) : null}
                   </div>
                 );
               })}
@@ -162,7 +168,7 @@ export function ListingSection({ v }: { v: ItemView }) {
             </div>
           )}
         </div>
-      </div>
+      </ListingCopyArea>
     </Section>
   );
 }
