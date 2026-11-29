@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { deleteTemplateAction } from "@/app/actions";
 import { ConfirmSubmit, TemplateForm } from "@/components/client-bits";
+import { ListingPriceNote } from "@/components/ListingPriceNote";
+import { RenderedTemplateBody } from "@/components/RenderedTemplateBody";
 import { Section } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
-import { getItem, listItems, listScenarios, listTemplates } from "@/lib/db/repo";
-import { charCount } from "@/lib/domain/listing";
+import { getItem, getPrice, listItems, listScenarios, listTemplates } from "@/lib/db/repo";
+import { charCount, resolveListingPrice } from "@/lib/domain/listing";
 import { renderTemplate, TEMPLATE_TOKENS } from "@/lib/domain/listing-template";
-import { listingScenario } from "@/lib/domain/scenario";
 import { isDemoMode } from "@/lib/mode";
+import { todayYmd } from "@/lib/today";
 
 export const metadata: Metadata = { title: "판매글 템플릿" };
 
@@ -20,7 +22,13 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
   const previewId = typeof previewParam === "string" && /^\d+$/.test(previewParam) ? Number(previewParam) : null;
   const previewItem = previewId !== null ? getItem(db, demo, previewId) : undefined;
   const preview = previewItem
-    ? { item: previewItem, price: listingScenario(previewItem, listScenarios(db, previewItem.id))?.saleAmount ?? null }
+    ? {
+        item: previewItem,
+        price: resolveListingPrice(previewItem, listScenarios(db, previewItem.id), (id) => {
+          const basis = getPrice(db, previewItem.id, id);
+          return basis?.isDemo === demo ? basis : undefined;
+        }, todayYmd()),
+      }
     : null;
   const choices = templates.length > 0 ? listItems(db, demo, { sort: "name" }).map((r) => r.item) : [];
   return (
@@ -76,6 +84,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
             </p>
           </form>
         ) : null}
+        {preview && templates.length > 0 ? <ListingPriceNote itemId={preview.item.id} price={preview.price} /> : null}
         {templates.length === 0 ? (
           <p className="text-sm text-stone-600">아직 만든 템플릿이 없습니다.</p>
         ) : (
@@ -85,19 +94,13 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
                 <TemplateForm templateId={t.id} initial={{ name: t.name, body: t.body }} />
                 {preview
                   ? (() => {
-                      const r = renderTemplate(t.body, preview.item, preview.price);
+                      const r = renderTemplate(t.body, preview.item, preview.price.amount);
                       return (
                         <div className="rounded-md border border-dashed border-stone-300 p-3" data-testid={`template-preview-${t.id}`}>
                           <p className="mb-1 text-sm font-medium">
                             미리보기: {preview.item.name} <span className="font-normal text-stone-600">({charCount(r.text)}자)</span>
                           </p>
-                          <pre className="whitespace-pre-wrap rounded-md border border-stone-300 bg-stone-50 px-3 py-2 font-sans text-sm">{r.text}</pre>
-                          {r.dropped.length > 0 ? (
-                            <p className="warn mt-1">
-                              값을 입력하지 않아 뺀 줄 {r.dropped.length}개:{" "}
-                              {[...new Set(r.dropped.flatMap((d) => d.missing))].map((n) => `{${n}}`).join(", ")}
-                            </p>
-                          ) : null}
+                          <RenderedTemplateBody rendered={r} stalePrice={preview.price.kind === "stale"} />
                         </div>
                       );
                     })()

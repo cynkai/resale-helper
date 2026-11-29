@@ -1,7 +1,8 @@
 // 판매글 초안(템플릿 방식). 사용자가 입력한 사실만 문장으로 옮기고, 입력하지 않은 내용은 만들어내지 않는다.
 
 import { formatMoney } from "./money";
-import { CATEGORY_LABEL, CONDITION_LABEL, type Category, type Condition, type TriState } from "./types";
+import { basisIssues, listingScenario, type BasisIssue, type BasisRecord, type ChosenSnapshot, type ScenarioBasis } from "./scenario";
+import { CATEGORY_LABEL, CONDITION_LABEL, type Category, type Condition, type SaleMethod, type TriState } from "./types";
 
 export type ListingItem = {
   category: Category;
@@ -27,6 +28,30 @@ export type ListingDraft = {
   compact: string;
   missing: string[];
 };
+
+export type ListingPrice =
+  | { kind: "valid"; amount: number; changedSinceChoice: boolean }
+  | { kind: "missing"; amount: null }
+  | { kind: "stale"; amount: null; issues: BasisIssue[] };
+
+type ListingScenario = ScenarioBasis & { method: SaleMethod; isPrimary: boolean; channel: string };
+
+/** 판매글은 선택 또는 기준 계산의 현재 금액을 쓴다. 문제가 생기면 그 금액을 빼고 다른 계산으로 바꾸지 않는다. */
+export function resolveListingPrice(
+  item: Pick<ChosenSnapshot, "chosenMethod" | "chosenChannel" | "chosenSaleAmount">,
+  scenarios: ListingScenario[],
+  liveBasisForItem: (id: number) => BasisRecord | undefined,
+  today: string,
+): ListingPrice {
+  const scenario = listingScenario(item, scenarios);
+  if (!scenario) return { kind: "missing", amount: null };
+  const basis = scenario.basisPriceRecordId === null ? undefined : liveBasisForItem(scenario.basisPriceRecordId);
+  const issues = basisIssues(scenario, basis, today);
+  if (issues.length > 0) return { kind: "stale", amount: null, issues };
+  const changedSinceChoice = item.chosenMethod === "DIRECT" && scenario.channel === (item.chosenChannel ?? "")
+    && item.chosenSaleAmount !== null && scenario.saleAmount !== item.chosenSaleAmount;
+  return { kind: "valid", amount: scenario.saleAmount, changedSinceChoice };
+}
 
 /** 글자 수(공백·줄바꿈 포함, 유니코드 문자 단위). 판매처의 글자 수 제한은 앱이 알지 못하므로 숫자만 보여 준다. */
 export function charCount(text: string): number {
@@ -80,7 +105,6 @@ export function buildListingDraft(item: ListingItem, askingPrice: number | null)
   if (item.category === "BOOK" && item.components) lines.push(`구성품: ${item.components}`);
 
   if (askingPrice !== null) lines.push(`희망 가격: ${formatMoney(askingPrice)}`);
-  else missing.push("희망 가격(개인 판매 예상 금액을 저장하면 들어갑니다)");
 
   return { title: title.trim(), body: lines.join("\n"), compact: lines.join(" / "), missing };
 }

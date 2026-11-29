@@ -10,10 +10,10 @@ import { buildTimeline } from "@/lib/domain/timeline";
 import { COST_KEYS, costItemDiffs } from "@/lib/domain/review";
 import { countOfferStatuses } from "@/lib/domain/offer";
 import { buildComparison, PRICE_SORTS, type PriceSort } from "@/lib/domain/compare";
-import { buildListingDraft } from "@/lib/domain/listing";
+import { buildListingDraft, resolveListingPrice } from "@/lib/domain/listing";
 import { formatMoney } from "@/lib/domain/money";
 import { computeNet, netDifference, type NetResult } from "@/lib/domain/net";
-import { basisIssues, basisOptionIssue, basisRevision, chosenScenario, isChoiceOutdated, needsPrimary, primaryScenario, scenarioLabel, type BasisIssue, listingScenario } from "@/lib/domain/scenario";
+import { basisIssues, basisOptionIssue, basisRevision, chosenScenario, isChoiceOutdated, needsPrimary, primaryScenario, scenarioLabel, type BasisIssue } from "@/lib/domain/scenario";
 import { MIN_SAMPLES_FOR_SUMMARY, PRICE_TYPE_INFO, SALE_METHOD_LABEL, SALE_METHODS, type SaleMethod } from "@/lib/domain/types";
 import type { Db } from "@/lib/db/client";
 import type { Item } from "@/lib/db/schema";
@@ -143,9 +143,8 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
     DIRECT: optionsFor("DIRECT"),
   };
 
-  // 판매글 금액: 개인 판매 계산을 골랐으면 그 계산, 아니면 개인 판매의 기준 계산.
-  const direct = listingScenario(item, scenarios);
-  const draft = buildListingDraft(item, direct?.saleAmount ?? null);
+  const listingPrice = resolveListingPrice(item, scenarios, (id) => prices.find((p) => p.id === id && p.isDemo === demo), today);
+  const draft = buildListingDraft(item, listingPrice.amount);
 
   // 같은 ISBN·모델명의 물건을 전에 판 내 기록(보여 주기만, 비교에는 넣지 않는다).
   const pastSales = listPastSalesForSameIdentifier(db, demo, item);
@@ -199,7 +198,7 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
     acceptedOffers,
     timeline,
     basisOptions,
-    direct,
+    listingPrice,
     draft,
   };
 }
