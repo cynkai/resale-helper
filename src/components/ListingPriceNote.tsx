@@ -2,12 +2,12 @@ import Link from "next/link";
 import type { ListingPrice } from "@/lib/domain/listing";
 import { BASIS_ISSUE_LABEL } from "@/lib/domain/scenario";
 
-export function ListingPriceNote({ itemId, price }: { itemId: number; price: ListingPrice }) {
+export function ListingPriceNote({ price, calculationHref }: { price: ListingPrice; calculationHref: string }) {
   if (price.kind === "stale") {
     return (
       <p className="warn mt-2" data-testid="listing-price-warning">
         판매글에 가격을 넣지 않았습니다. {price.issues.map((issue) => BASIS_ISSUE_LABEL[issue]).join(" ")}{" "}
-        <Link href={`/items/${itemId}#net`} className="underline">실수령액 계산 확인</Link>
+        <Link href={calculationHref} className="underline">실수령액 계산 확인</Link>
       </p>
     );
   }

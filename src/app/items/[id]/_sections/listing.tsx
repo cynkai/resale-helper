@@ -19,10 +19,10 @@ export function ListingSection({ v }: { v: ItemView }) {
       <p className="text-sm text-stone-700">
         입력한 사실만으로 만든 초안입니다. 입력하지 않은 내용은 쓰지 않았으니 복사한 뒤 직접 다듬어 주세요. 판매처에 자동으로 등록되지 않습니다.
       </p>
-      <ListingPriceNote itemId={item.id} price={listingPrice} />
+      <ListingPriceNote price={listingPrice} calculationHref="#net" />
       {listingPrice.kind === "missing" ? (
         <p className="mt-2 text-sm text-stone-700">
-          판매글에 사용할 개인 판매금액이 정해지지 않았습니다. <Link href={`/items/${item.id}#net`} className="underline">실수령액 계산 확인</Link>
+          판매글에 사용할 개인 판매금액이 정해지지 않았습니다. <a href="#net" className="underline">실수령액 계산 확인</a>
         </p>
       ) : null}
       {draft.missing.length > 0 ? (

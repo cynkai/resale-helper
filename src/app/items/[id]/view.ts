@@ -23,8 +23,8 @@ import { scenarioInitial, WINDOWS } from "./_sections/shared";
  * 물건 화면이 보여 줄 값을 한 번에 계산한다(조회와 순수 계산만, 화면 조각은 _sections에 있다).
  * 구역 컴포넌트는 여기서 만든 값만 받아 그린다.
  */
-export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<string, string | undefined>, today: string) {
-  const windowParam = WINDOWS.some((w) => w.value === sp.days) ? sp.days! : "180";
+export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<string, string | string[] | undefined>, today: string, listQuery: string) {
+  const windowParam = WINDOWS.find((w) => w.value === sp.days)?.value ?? "180";
   const windowDays = windowParam === "all" ? null : Number(windowParam);
   // 가격 자료 목록의 보기 순서와 제외 자료 숨김. 보기만 바꾸며 요약·비교에는 영향이 없다.
   const priceSort: PriceSort = PRICE_SORTS.includes(sp.sort as PriceSort) ? (sp.sort as PriceSort) : "default";
@@ -34,6 +34,7 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
     const sort = over.sort ?? priceSort;
     const hide = over.hide ?? hideExcluded;
     const q = new URLSearchParams();
+    if (listQuery) q.set("list", listQuery);
     if (days !== "180") q.set("days", days);
     if (sort !== "default") q.set("sort", sort);
     if (hide) q.set("hide", "excluded");

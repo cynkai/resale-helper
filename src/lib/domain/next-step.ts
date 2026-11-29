@@ -32,8 +32,13 @@ const NEXT_STEP_TARGET: Record<NextStepCode, string> = {
   DONE: "#result",
 };
 
-export function nextStepHref(itemId: number, step: NextStepCode): string {
-  return `/items/${itemId}${NEXT_STEP_TARGET[step]}`;
+export function itemDetailHref(itemId: number, listQuery = ""): string {
+  return listQuery ? `/items/${itemId}?${new URLSearchParams({ list: listQuery })}` : `/items/${itemId}`;
+}
+
+export function nextStepHref(itemId: number, step: NextStepCode, listQuery = ""): string {
+  const target = NEXT_STEP_TARGET[step];
+  return itemDetailHref(itemId, target.startsWith("#") ? listQuery : "") + target;
 }
 
 export function nextStep(s: NextStepInput): NextStepCode {

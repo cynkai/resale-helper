@@ -79,7 +79,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
             </p>
           </form>
         ) : null}
-        {preview && templates.length > 0 ? <ListingPriceNote itemId={preview.item.id} price={preview.price} /> : null}
+        {preview && templates.length > 0 ? <ListingPriceNote price={preview.price} calculationHref={`/items/${preview.item.id}#net`} /> : null}
         {templates.length === 0 ? (
           <p className="text-sm text-stone-600">아직 만든 템플릿이 없습니다.</p>
         ) : (
