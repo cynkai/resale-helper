@@ -40,6 +40,7 @@ import {
   purgeItem,
   recheckPrices,
   restoreItem,
+  reviewTrash,
   setItemStatus,
   setPricesIncluded,
   trashItem,
@@ -163,7 +164,7 @@ describe("휴지통", () => {
     expect(getItem(db, false, live)).toBeDefined();
     purgeItem(db, true, gone); // 다른 모드로는 지울 수 없다
     expect(countTrashedItems(db, false)).toBe(1);
-    expect(emptyTrash(db, false)).toBe(1);
+    expect(emptyTrash(db, false, reviewTrash(db, false).revision)).toBe(1);
     expect(listPrices(db, gone)).toHaveLength(0); // 딸린 자료도 함께 지워진다
     expect(listPrices(db, live)).toHaveLength(1);
     expect(countTrashedItems(db, true)).toBe(1); // 데모 휴지통은 그대로
@@ -175,6 +176,68 @@ describe("휴지통", () => {
     expect(planItemsCsvImport(csv, listAllItems(db, false)).valid).toHaveLength(0);
     trashItem(db, false, id);
     expect(planItemsCsvImport(csv, listAllItems(db, false)).valid).toHaveLength(1);
+  });
+
+  it("데모 휴지통 확인으로 실제 휴지통을 비울 수 없다", () => {
+    const real = createItem(db, false, input("실제 기기"));
+    const demo = createItem(db, true, input("데모 기기"));
+    trashItem(db, false, real);
+    trashItem(db, true, demo);
+    const demoRevision = reviewTrash(db, true).revision;
+    expect(emptyTrash(db, false, demoRevision)).toBeNull();
+    expect(countTrashedItems(db, false)).toBe(1);
+    expect(emptyTrash(db, true, demoRevision)).toBe(1);
+    expect(countTrashedItems(db, false)).toBe(1);
+    expect(countTrashedItems(db, true)).toBe(0);
+  });
+
+  it("건수가 같아도 확인 후 다른 물건이나 자료가 들어오면 새 확인을 받는다", () => {
+    const first = createItem(db, false, input("처음 넣은 기기"));
+    const second = createItem(db, false, input("새로 넣은 기기"));
+    const active = fullItem("가격 자료가 있는 물건", false);
+    const [price] = listPrices(db, active);
+    trashItem(db, false, first);
+    deletePrices(db, active, [price!.id]);
+    const original = reviewTrash(db, false);
+
+    restoreItem(db, false, first);
+    trashItem(db, false, second);
+    expect(emptyTrash(db, false, original.revision)).toBeNull();
+    const current = reviewTrash(db, false);
+    expect(current.rows.map(({ item }) => item.id)).toEqual([second]);
+    expect(current.prices.map(({ p }) => p.id)).toEqual([price!.id]);
+    expect(emptyTrash(db, false, current.revision)).toBe(1);
+    expect(getItem(db, false, first)).toBeDefined();
+    expect(getItem(db, false, active)).toBeDefined();
+    expect(reviewTrash(db, false)).toMatchObject({ rows: [], prices: [] });
+  });
+
+  it("겉보기 물건 수가 같아도 함께 지워질 자료가 바뀌면 중단한다", () => {
+    const id = fullItem("딸린 자료가 있는 게임기", true);
+    const [price] = listPrices(db, id);
+    recheckPrices(db, id, [price!.id], "2026-11-20");
+    trashItem(db, false, id);
+    const original = reviewTrash(db, false);
+    expect(original.rows[0]).toMatchObject({ priceCount: 1, scenarioCount: 1, resultCount: 1, historyCount: 1, offerCount: 1, postedCount: 1 });
+
+    insertOffer(db, id, { receivedDate: TODAY, amount: 12000, channel: "", memo: null });
+    expect(emptyTrash(db, false, original.revision)).toBeNull();
+    expect(reviewTrash(db, false).rows[0]).toMatchObject({ item: { id }, offerCount: 2 });
+  });
+
+  it("물건 삭제가 실패하면 먼저 지운 가격 자료도 되돌린다", () => {
+    const active = fullItem("가격 자료가 있는 물건", false);
+    const [price] = listPrices(db, active);
+    const gone = fullItem("지울 물건", false);
+    recheckPrices(db, active, [price!.id], "2026-11-20");
+    deletePrices(db, active, [price!.id]);
+    trashItem(db, false, gone);
+    const original = reviewTrash(db, false);
+    expect(original.prices[0]).toMatchObject({ historyCount: 1 });
+    db.run(sql`create trigger fail_empty_items before delete on items begin select raise(abort, 'test'); end`);
+
+    expect(() => emptyTrash(db, false, original.revision)).toThrow();
+    expect(reviewTrash(db, false).revision).toBe(original.revision);
   });
 });
 
@@ -446,7 +509,7 @@ describe("가격 자료 휴지통", () => {
     const pa2 = insertPrice(db, getItem(db, false, a)!, priceInput("e-a2"), "MANUAL");
     if (!pa2.ok) throw new Error("insert");
     deletePrices(db, a, [pa2.id]);
-    expect(emptyTrash(db, false)).toBe(1);
+    expect(emptyTrash(db, false, reviewTrash(db, false).revision)).toBe(1);
     expect(countTrashedPrices(db, false)).toBe(0);
     expect(listPricesAll(a)).toEqual([]);
   });

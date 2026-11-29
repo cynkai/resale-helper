@@ -106,9 +106,18 @@ export async function purgeItemAction(fd: FormData): Promise<void> {
   revalidatePath("/trash");
 }
 
-export async function emptyTrashAction(): Promise<void> {
-  repo.emptyTrash(getDb(), await isDemoMode());
+export async function emptyTrashAction(fd: FormData): Promise<void> {
+  const isDemo = await isDemoMode();
+  let removed: number | null;
+  try {
+    removed = repo.emptyTrash(getDb(), isDemo, s(fd, "trashRevision"));
+  } catch {
+    redirect("/trash?failed=1");
+  }
   revalidatePath("/trash");
+  if (removed === null) redirect("/trash?changed=1");
+  revalidatePath("/");
+  redirect("/trash");
 }
 
 export async function restorePriceAction(fd: FormData): Promise<void> {
