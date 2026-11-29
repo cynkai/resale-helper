@@ -4,7 +4,7 @@
 
 import { formatMoney } from "./money";
 import { OFFER_STATUS_LABEL, type OfferStatus } from "./offer";
-import { scenarioLabel } from "./scenario";
+import { scenarioLabel, type ChosenEstimate } from "./scenario";
 import { PRICE_TYPE_INFO, SALE_METHOD_LABEL, type Currency, type PriceType, type SaleMethod } from "./types";
 
 export type TimelineKind = "PURCHASED" | "REGISTERED" | "PRICE_CHECKED" | "PRICE_PREVIOUS" | "POSTED" | "OFFER" | "CHOSEN" | "SOLD";
@@ -50,6 +50,7 @@ export type TimelineInput = {
     purchaseDate?: string | null;
     chosenMethod: SaleMethod | null;
     chosenChannel?: string | null;
+    chosenEstimate?: Pick<ChosenEstimate, "channel"> | null;
     chosenSaleAmount: number | null;
     chosenAt: string | null;
   };
@@ -103,10 +104,11 @@ export function buildTimeline(input: TimelineInput): TimelineEvent[] {
   }
   const chosenDate = utcToSeoulYmd(input.item.chosenAt);
   if (input.item.chosenMethod && chosenDate) {
+    const channel = input.item.chosenEstimate?.channel ?? input.item.chosenChannel ?? "";
     ev.push({
       date: chosenDate,
       kind: "CHOSEN",
-      text: `${scenarioLabel(SALE_METHOD_LABEL[input.item.chosenMethod], input.item.chosenChannel ?? "")}로 정함${
+      text: `${scenarioLabel(SALE_METHOD_LABEL[input.item.chosenMethod], channel)}로 정함${
         input.item.chosenSaleAmount !== null ? ` (당시 금액 ${formatMoney(input.item.chosenSaleAmount)})` : ""
       }`,
       key: "chosen",
