@@ -255,7 +255,7 @@ describe("기록 한눈에 보기", () => {
 
   it("저장된 기록을 날짜순(최신이 위)으로 늘어놓고, 줄마다 무엇의 금액인지 적는다", () => {
     const tl = buildTimeline({
-      item: { createdAt: "2026-10-31 16:00:00", chosenMethod: "DIRECT", chosenChannel: "가 장터", chosenSaleAmount: 24000, chosenAt: "2026-11-05 01:00:00" },
+      item: { createdAt: "2026-10-31 16:00:00", chosenMethod: "DIRECT", chosenChannel: "가 장터", chosenEstimate: null, chosenSaleAmount: 24000, chosenAt: "2026-11-05 01:00:00" },
       prices: [{ id: 1, priceType: "ASKING", amountMinor: 20000, currency: "KRW", sourceName: "나 장터", checkedDate: "2026-11-10" }],
       history: new Map([[1, [{ id: 7, priceType: "ASKING", amountMinor: 22000, currency: "KRW", checkedDate: "2026-11-02" }]]]),
       posted: [
