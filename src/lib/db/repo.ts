@@ -906,12 +906,27 @@ export function insertOffer(db: Db, itemId: number, v: ValidOfferInput): number 
   return db.insert(offers).values({ ...v, itemId }).returning({ id: offers.id }).get().id;
 }
 
-export function setOfferStatus(db: Db, itemId: number, id: number, status: OfferStatus): void {
-  db.update(offers).set({ status, updatedAt: now }).where(and(eq(offers.id, id), eq(offers.itemId, itemId))).run();
+type OfferStateExpectation = {
+  readonly id: number;
+  readonly itemId: number;
+  readonly expectedStatus: OfferStatus;
+};
+
+function matchingOffer(db: Db, isDemo: boolean, expected: OfferStateExpectation) {
+  return and(
+    eq(offers.id, expected.id),
+    eq(offers.itemId, expected.itemId),
+    eq(offers.status, expected.expectedStatus),
+    inArray(offers.itemId, db.select({ id: items.id }).from(items).where(and(eq(items.id, expected.itemId), live(isDemo)))),
+  );
 }
 
-export function deleteOffer(db: Db, itemId: number, id: number): void {
-  db.delete(offers).where(and(eq(offers.id, id), eq(offers.itemId, itemId))).run();
+export function setOfferStatus(db: Db, isDemo: boolean, change: OfferStateExpectation & { readonly status: OfferStatus }): boolean {
+  return db.update(offers).set({ status: change.status, updatedAt: now }).where(matchingOffer(db, isDemo, change)).run().changes === 1;
+}
+
+export function deleteOffer(db: Db, isDemo: boolean, expected: OfferStateExpectation): boolean {
+  return db.delete(offers).where(matchingOffer(db, isDemo, expected)).run().changes === 1;
 }
 
 // ---- 내 판매글에 올린 가격 ----

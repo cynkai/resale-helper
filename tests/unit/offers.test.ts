@@ -168,11 +168,50 @@ describe("받은 제안 저장", () => {
     const late = insertOffer(db, mine, { receivedDate: "2026-11-15", amount: 17000, channel: "가", memo: "직거래 희망" });
     const theirs = insertOffer(db, other, { receivedDate: "2026-11-12", amount: 9000, channel: "", memo: null });
     expect(listOffers(db, mine).map((o) => o.amount)).toEqual([17000, 15000]);
-    setOfferStatus(db, mine, late, "ACCEPTED");
-    setOfferStatus(db, mine, theirs, "ACCEPTED");
-    deleteOffer(db, mine, theirs);
+    expect(setOfferStatus(db, false, { itemId: mine, id: late, status: "ACCEPTED", expectedStatus: "OPEN" })).toBe(true);
+    expect(setOfferStatus(db, false, { itemId: mine, id: theirs, status: "ACCEPTED", expectedStatus: "OPEN" })).toBe(false);
+    expect(deleteOffer(db, false, { itemId: mine, id: theirs, expectedStatus: "OPEN" })).toBe(false);
     expect(listOffers(db, mine)[0]).toMatchObject({ status: "ACCEPTED", channel: "가", memo: "직거래 희망" });
     expect(listOffers(db, other)).toMatchObject([{ status: "OPEN", amount: 9000 }]);
+  });
+
+  it.each(["status", "delete"] as const)("오래된 화면의 %s 요청은 다른 탭의 결정을 보존한다", (operation) => {
+    const itemId = createItem(db, false, item("게임기"));
+    const id = insertOffer(db, itemId, { receivedDate: TODAY, amount: 17000, channel: "가", memo: null });
+    setOfferStatus(db, false, { itemId, id, status: "ACCEPTED", expectedStatus: "OPEN" });
+    const before = listOffers(db, itemId);
+
+    const changed = operation === "status"
+      ? setOfferStatus(db, false, { itemId, id, status: "DECLINED", expectedStatus: "OPEN" })
+      : deleteOffer(db, false, { itemId, id, expectedStatus: "OPEN" });
+
+    expect(changed).toBe(false);
+    expect(listOffers(db, itemId)).toEqual(before);
+    expect(before[0]?.status).toBe("ACCEPTED");
+  });
+
+  it.each(["status", "delete"] as const)("휴지통 또는 다른 모드의 제안은 %s 요청으로 변경하지 않는다", (operation) => {
+    const active = createItem(db, false, item("게임기"));
+    const trashed = createItem(db, false, item("휴지통 게임기"));
+    const activeId = insertOffer(db, active, { receivedDate: TODAY, amount: 17000, channel: "", memo: null });
+    const trashedId = insertOffer(db, trashed, { receivedDate: TODAY, amount: 18000, channel: "", memo: null });
+    trashItem(db, false, trashed);
+    for (const [itemId, id, isDemo] of [[active, activeId, true], [trashed, trashedId, false]] as const) {
+      const changed = operation === "status"
+        ? setOfferStatus(db, isDemo, { itemId, id, status: "ACCEPTED", expectedStatus: "OPEN" })
+        : deleteOffer(db, isDemo, { itemId, id, expectedStatus: "OPEN" });
+      expect(changed).toBe(false);
+      expect(listOffers(db, itemId)).toMatchObject([{ id, status: "OPEN" }]);
+    }
+  });
+
+  it("최신 상태로 확인한 삭제만 성공하고 이미 삭제된 제안은 변경할 수 없다", () => {
+    const itemId = createItem(db, false, item("게임기"));
+    const id = insertOffer(db, itemId, { receivedDate: TODAY, amount: 17000, channel: "가", memo: null });
+    expect(deleteOffer(db, false, { itemId, id, expectedStatus: "OPEN" })).toBe(true);
+    expect(setOfferStatus(db, false, { itemId, id, status: "ACCEPTED", expectedStatus: "OPEN" })).toBe(false);
+    expect(deleteOffer(db, false, { itemId, id, expectedStatus: "OPEN" })).toBe(false);
+    expect(listOffers(db, itemId)).toEqual([]);
   });
 
   it("제안은 가격 자료가 아니다: 가격 목록·비교에 나타나지 않고, 물건을 지우면 함께 지워진다", () => {

@@ -18,7 +18,7 @@ import { isValidYmd, PRICE_FIELDS, validatePriceInput, type PriceInputRaw } from
 import { validateCostPreset } from "@/lib/domain/cost-preset";
 import { validateTemplateInput } from "@/lib/domain/listing-template";
 import { validatePostedPriceInput } from "@/lib/domain/posted-price";
-import { OFFER_STATUSES, validateOfferInput, type OfferStatus } from "@/lib/domain/offer";
+import { OFFER_STATUSES, validateOfferInput } from "@/lib/domain/offer";
 import { COST_KEYS, resolveActualCostTotal } from "@/lib/domain/review";
 import { CHANNEL_MAX } from "@/lib/domain/scenario";
 import { validateTimeValue } from "@/lib/domain/settings-input";
@@ -608,21 +608,33 @@ export async function saveOfferAction(_prev: FormState, fd: FormData): Promise<F
   return { ok: true, message: "제안을 기록했습니다." };
 }
 
-export async function setOfferStatusAction(fd: FormData): Promise<void> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
+export async function setOfferStatusAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const itemId = intId(s(fd, "itemId"));
   const id = intId(s(fd, "offerId"));
-  const status = s(fd, "status") as OfferStatus;
-  if (id === null || !OFFER_STATUSES.includes(status)) return;
-  repo.setOfferStatus(db, item.id, id, status);
-  revalidatePath(`/items/${item.id}`);
+  const status = OFFER_STATUSES.find((value) => value === s(fd, "status"));
+  const expectedStatus = OFFER_STATUSES.find((value) => value === s(fd, "expectedStatus"));
+  if (itemId === null || id === null || !status || !expectedStatus) {
+    return { stale: true, message: "제안 정보를 확인할 수 없어 변경하지 않았습니다. 최신 제안을 불러와 주세요." };
+  }
+  const changed = repo.setOfferStatus(getDb(), await isDemoMode(), { itemId, id, status, expectedStatus });
+  if (!changed) return { stale: true, message: "제안 상태가 바뀌었거나 기록을 찾을 수 없어 변경하지 않았습니다. 최신 제안을 확인해 주세요." };
+  revalidatePath(`/items/${itemId}`);
+  revalidatePath("/");
+  return { ok: true };
 }
 
-export async function deleteOfferAction(fd: FormData): Promise<void> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
+export async function deleteOfferAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const itemId = intId(s(fd, "itemId"));
   const id = intId(s(fd, "offerId"));
-  if (id === null) return;
-  repo.deleteOffer(db, item.id, id);
-  revalidatePath(`/items/${item.id}`);
+  const expectedStatus = OFFER_STATUSES.find((value) => value === s(fd, "expectedStatus"));
+  if (itemId === null || id === null || !expectedStatus) {
+    return { stale: true, message: "제안 정보를 확인할 수 없어 삭제하지 않았습니다. 최신 제안을 불러와 주세요." };
+  }
+  const changed = repo.deleteOffer(getDb(), await isDemoMode(), { itemId, id, expectedStatus });
+  if (!changed) return { stale: true, message: "제안 상태가 바뀌었거나 기록을 찾을 수 없어 삭제하지 않았습니다. 최신 제안을 확인해 주세요." };
+  revalidatePath(`/items/${itemId}`);
+  revalidatePath("/");
+  return { ok: true };
 }
 
 // ---- 배분: 시간당 가치 ----

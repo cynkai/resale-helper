@@ -1,5 +1,5 @@
-import { deleteOfferAction, setOfferStatusAction } from "@/app/actions";
-import { ConfirmSubmit, OfferForm } from "@/components/client-bits";
+import { OfferActions } from "@/components/OfferActions";
+import { OfferForm } from "@/components/client-bits";
 import { Badge, Section } from "@/components/ui";
 import { evaluateOffer, OFFER_STATUS_LABEL, OFFER_STATUSES, pickOfferScenario } from "@/lib/domain/offer";
 import { formatMoney } from "@/lib/domain/money";
@@ -77,25 +77,7 @@ export function OffersSection({ v }: { v: ItemView }) {
                     </p>
                   )}
                   {o.memo ? <p className="whitespace-pre-wrap text-stone-700">메모: {o.memo}</p> : null}
-                  <div className="flex flex-wrap gap-2">
-                    {OFFER_STATUSES.filter((st) => st !== o.status).map((st) => (
-                      <form key={st} action={setOfferStatusAction}>
-                        <input type="hidden" name="itemId" value={item.id} />
-                        <input type="hidden" name="offerId" value={o.id} />
-                        <input type="hidden" name="status" value={st} />
-                        <button type="submit" className="btn px-2 py-0.5 text-xs">
-                          {st === "OPEN" ? "답하지 않음으로 되돌리기" : `${OFFER_STATUS_LABEL[st]}으로 표시`}
-                        </button>
-                      </form>
-                    ))}
-                    <form action={deleteOfferAction}>
-                      <input type="hidden" name="itemId" value={item.id} />
-                      <input type="hidden" name="offerId" value={o.id} />
-                      <ConfirmSubmit message="이 제안 기록을 지울까요?" className="btn-danger px-2 py-0.5 text-xs">
-                        지우기
-                      </ConfirmSubmit>
-                    </form>
-                  </div>
+                  <OfferActions key={`${o.id}-${o.status}`} itemId={item.id} offerId={o.id} status={o.status} />
                 </li>
               );
             })}
