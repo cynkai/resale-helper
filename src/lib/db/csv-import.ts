@@ -1,0 +1,128 @@
+import { createHash } from "node:crypto";
+import { MAX_CSV_BYTES, planCsvImport, type CsvPlan, type CsvRowError } from "@/lib/domain/csv";
+import { planItemsCsvImport } from "@/lib/domain/items-csv";
+import { formatMoney } from "@/lib/domain/money";
+import { CATEGORY_LABEL, CONDITION_LABEL, ITEM_STATUS_LABEL, PRICE_TYPE_INFO } from "@/lib/domain/types";
+import type { Db } from "./client";
+import { createItems, getItem, importPrices, listAllItems, listPricesForDedup } from "./repo";
+
+type CsvPreviewRow = { line: number; label: string; detail: string };
+
+export type CsvImportState = {
+  message?: string;
+  imported?: number;
+  headerError?: string;
+  rowErrors?: CsvRowError[];
+  preview?: { fingerprint: string; count: number; rows: CsvPreviewRow[] };
+};
+
+type CsvUpload = {
+  text: string;
+  fileHash: string;
+  intent: "direct" | "preview" | "confirm";
+  fingerprint: string | null;
+};
+
+type CsvTarget = { kind: "items"; isDemo: boolean } | { kind: "prices"; isDemo: boolean; itemId: number };
+type CsvScope = CsvTarget & { name?: string };
+
+const FILE_CHANGED = "파일이나 등록된 자료가 바뀌었습니다. 새로 검사한 내용을 확인해 주세요.";
+const SAVE_FAILED = "CSV를 저장하지 못했습니다. 새로 등록된 행은 없습니다. 선택한 파일로 다시 시도해 주세요.";
+
+export async function readCsvUpload(fd: FormData): Promise<CsvUpload | { headerError: string }> {
+  const intent = fd.get("intent") ?? "direct";
+  if (intent !== "direct" && intent !== "preview" && intent !== "confirm") {
+    return { headerError: "CSV 파일을 다시 확인해 주세요." };
+  }
+  const file = fd.get("file");
+  if (!(file instanceof File) || file.size === 0) return { headerError: "CSV 파일을 선택해 주세요." };
+  if (file.size > MAX_CSV_BYTES) return { headerError: "파일이 너무 큽니다(최대 1MB)." };
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const fingerprint = fd.get("fingerprint");
+    return {
+      text: new TextDecoder().decode(bytes),
+      fileHash: createHash("sha256").update(bytes).digest("hex"),
+      intent,
+      fingerprint: typeof fingerprint === "string" ? fingerprint : null,
+    };
+  } catch {
+    return { headerError: "CSV 파일을 읽지 못했습니다. 파일을 다시 선택해 주세요." };
+  }
+}
+
+function finishImport<Value>(
+  upload: CsvUpload,
+  scope: CsvScope,
+  plan: CsvPlan<Value>,
+  summarize: (value: Value) => Omit<CsvPreviewRow, "line">,
+  save: (values: Value[]) => number,
+): CsvImportState {
+  if (plan.headerError) return { headerError: plan.headerError };
+  const rowErrors = plan.errors;
+  const fingerprint = upload.intent === "direct"
+    ? null
+    : createHash("sha256").update(JSON.stringify({ file: upload.fileHash, scope, plan })).digest("hex");
+  const review = (): CsvImportState => ({
+    rowErrors,
+    preview: {
+      fingerprint: fingerprint!,
+      count: plan.valid.length,
+      rows: plan.valid.map(({ line, value }) => ({ line, ...summarize(value) })),
+    },
+  });
+  if (upload.intent === "preview") return review();
+  if (upload.intent === "confirm" && fingerprint !== upload.fingerprint) return { ...review(), message: FILE_CHANGED };
+
+  let imported: number;
+  try {
+    // 각 저장 함수는 같은 연결의 저장점으로 보호된다. 한 행이라도 쓰지 못하면 전체를 되돌린다.
+    imported = plan.valid.length > 0 ? save(plan.valid.map(({ value }) => value)) : 0;
+  } catch {
+    return { ...(upload.intent === "confirm" ? review() : {}), headerError: SAVE_FAILED };
+  }
+  const message = scope.kind === "items"
+    ? rowErrors.length === 0
+      ? `물건 ${imported}개를 등록했습니다.`
+      : `물건 ${imported}개를 등록했고, ${rowErrors.length}행은 건너뛰었습니다.`
+    : rowErrors.length === 0
+      ? `${imported}건을 가져왔습니다.`
+      : `${imported}건을 가져왔고, ${rowErrors.length}건은 오류로 건너뛰었습니다.`;
+  return { imported, rowErrors, message };
+}
+
+/** 검토는 읽기만 한다. 가져오기는 대상·중복 검사를 쓰기와 한 트랜잭션에 둔다. */
+export function processCsvImport(db: Db, target: CsvTarget, upload: CsvUpload, today: string): CsvImportState {
+  if (target.kind === "items" && target.isDemo) {
+    return { headerError: "데모 모드에서는 물건을 가져올 수 없습니다. 실제 사용으로 돌아간 뒤 다시 해 주세요." };
+  }
+  try {
+    return db.transaction((tx) => {
+      if (target.kind === "items") {
+        const plan = planItemsCsvImport(upload.text, listAllItems(tx, false), today);
+        return finishImport(upload, target, plan, (value) => ({
+          label: value.name,
+          detail: [CATEGORY_LABEL[value.category], CONDITION_LABEL[value.condition], ITEM_STATUS_LABEL[value.status], value.identifier]
+            .filter(Boolean).join(" · "),
+        }), (values) => createItems(tx, false, values));
+      }
+
+      const item = getItem(tx, target.isDemo, target.itemId);
+      if (!item) return { headerError: "가격 자료를 넣을 물건을 찾을 수 없습니다. 휴지통이나 현재 사용 모드를 확인해 주세요." };
+      // 가격 자료는 휴지통에 있는 행도 중복 검사에 포함한다.
+      const plan = planCsvImport(upload.text, today, listPricesForDedup(tx, item.id), item);
+      return finishImport(upload, { ...target, name: item.name }, plan, (value) => ({
+        label: value.sourceName,
+        detail: [
+          PRICE_TYPE_INFO[value.priceType].label,
+          formatMoney(value.amountMinor, value.currency),
+          `${value.checkedDate} 확인`,
+          value.externalId,
+          value.includedInComparison ? null : "비교에서 제외",
+        ].filter(Boolean).join(" · "),
+      }), (values) => importPrices(tx, item, values));
+    }, { behavior: upload.intent === "preview" ? "deferred" : "immediate" });
+  } catch {
+    return { headerError: upload.intent === "preview" ? "CSV를 검사하지 못했습니다. 다시 시도해 주세요." : SAVE_FAILED };
+  }
+}

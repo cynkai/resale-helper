@@ -1,0 +1,126 @@
+import { expect, test, type Page } from "@playwright/test";
+import { parseCsv } from "../../src/lib/domain/csv";
+
+function selectCsv(page: Page, csv: string) {
+  return page.getByLabel("CSV 파일").setInputFiles({
+    name: "가져올 목록.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(csv),
+  });
+}
+
+async function readExport(page: Page, path: string) {
+  const response = await page.request.get(path);
+  expect(response.ok()).toBe(true);
+  const [headers = [], ...rows] = parseCsv(await response.text());
+  return rows.map(row => Object.fromEntries(headers.map((key, index) => [key, row[index]])));
+}
+
+async function registerConsole(page: Page, name: string) {
+  await page.goto("/items/new");
+  await page.locator("#category").selectOption("CONSOLE");
+  await page.locator("#name").fill(name);
+  await page.locator("#condition").selectOption("GOOD");
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(page).toHaveURL(/\/items\/\d+$/);
+}
+
+test("물건 CSV의 오류와 중복을 미리 보고, 같은 이름의 새 파일을 선택하면 다시 확인한다", async ({ page }) => {
+  const oldName = "미리보기 검증 도서 가";
+  const newName = "미리보기 검증 도서 나";
+  const csv = [
+    "category,name,condition,identifier",
+    `book,${oldName},good,0-306-40615-2`,
+    `BOOK,${oldName},FAIR,9780306406157`,
+    "BOOK,미리보기 오류 도서,GOOD,9780306406150",
+  ].join("\n");
+  const preview = page.getByRole("region", { name: "CSV 미리보기" });
+  const inspect = page.getByRole("button", { name: "미리보기", exact: true });
+  const confirm = page.getByRole("button", { name: "확인 후 가져오기" });
+  await page.goto("/items/import");
+  await selectCsv(page, csv);
+  await inspect.click();
+  await expect(preview).toContainText("가져올 행 1개 · 건너뛸 행 2개");
+  const rows = preview.getByRole("listitem");
+  await expect(rows).toHaveText([new RegExp(`^2행.*${oldName}.*9780306406157`, "s"), /^3행.*같은 물건/s, /^4행.*체크섬/s]);
+  await expect(page.getByRole("button", { name: "가져오기", exact: true })).not.toBeVisible();
+  expect(await readExport(page, "/api/export/items")).not.toContainEqual(expect.objectContaining({ name: oldName }));
+
+  await selectCsv(page, csv.replaceAll(oldName, newName));
+  await expect(preview).not.toBeVisible();
+  await expect(confirm).not.toBeVisible();
+  await inspect.click();
+  await expect(preview).toContainText(newName);
+  await expect(preview).not.toContainText(oldName);
+  expect(await readExport(page, "/api/export/items")).not.toContainEqual(expect.objectContaining({ name: newName }));
+  await confirm.click();
+  await expect(page.getByText("물건 1개를 등록했고, 2행은 건너뛰었습니다.")).toBeVisible();
+  const books = (await readExport(page, "/api/export/items"))
+    .filter(row => row.name === oldName || row.name === newName || row.name === "미리보기 오류 도서");
+  expect(books).toEqual([expect.objectContaining({ name: newName, identifier: "9780306406157", category: "BOOK", condition: "GOOD" })]);
+
+  await selectCsv(page, csv.replaceAll(oldName, newName));
+  await inspect.click();
+  await expect(preview).toContainText("가져올 행 0개 · 건너뛸 행 3개");
+  await expect(confirm).not.toBeVisible();
+});
+
+test("다른 탭에서 같은 물건을 등록하면 새 미리보기를 확인하기 전까지 나머지 행도 등록하지 않는다", async ({ page, context }) => {
+  const first = "동시 미리보기 게임기 가";
+  const second = "동시 미리보기 게임기 나";
+  const sampleNames = async () => (await readExport(page, "/api/export/items"))
+    .map(row => row.name).filter(name => name === first || name === second).sort();
+  await page.goto("/items/import");
+  await selectCsv(page, ["category,name,condition", `CONSOLE,${first},GOOD`, `CONSOLE,${second},GOOD`].join("\n"));
+  await page.getByRole("button", { name: "미리보기", exact: true }).click();
+  const preview = page.getByRole("region", { name: "CSV 미리보기" });
+  await expect(preview).toContainText("가져올 행 2개 · 건너뛸 행 0개");
+  expect(await sampleNames()).toEqual([]);
+
+  const secondTab = await context.newPage();
+  await registerConsole(secondTab, second);
+  expect(await sampleNames()).toEqual([second]);
+  const confirm = page.getByRole("button", { name: "확인 후 가져오기" });
+  await confirm.click();
+  await expect(page.getByText(/새로 검사한 내용을 확인해 주세요/)).toBeVisible();
+  await expect(preview).toContainText("가져올 행 1개 · 건너뛸 행 1개");
+  await expect(preview.getByRole("listitem")).toHaveText([new RegExp(`^2행.*${first}`, "s"), /^3행.*같은 물건/s]);
+  expect(await sampleNames()).toEqual([second]);
+
+  await confirm.click();
+  await expect(page.getByText("물건 1개를 등록했고, 1행은 건너뛰었습니다.")).toBeVisible();
+  expect(await sampleNames()).toEqual([first, second]);
+});
+
+test("가격 CSV의 출처·금액과 건너뛸 이유를 미리 보고, 확인한 물건에만 견적을 저장한다", async ({ page }) => {
+  const name = "가격 미리보기 게임기";
+  await registerConsole(page, name);
+  const itemId = new URL(page.url()).pathname.split("/").at(-1)!;
+  const exportPath = `/api/export/prices?itemId=${itemId}`;
+  await page.getByText("CSV로 한꺼번에 가져오기").click();
+  await selectCsv(page, [
+    "price_type,amount,source_name,external_id,checked_date,quote_valid_until,memo,is_demo,item_name",
+    `buyback_quote,"15,000원", 미리보기 매입점 ,QUOTE-1,2024-01-04,2024-01-31,방문 견적,false,${name}`,
+    `BUYBACK_QUOTE,17000,미리보기 매입점,QUOTE-1,2024-01-04,,방문 견적,false,${name}`,
+    `ASKING,20000,데모 전용 출처,D-1,2024-01-04,,,true,${name}`,
+    "ASKING,30000,다른 물건 출처,T-1,2024-01-04,,,false,다른 게임기",
+  ].join("\n"));
+  await page.getByRole("button", { name: "미리보기", exact: true }).click();
+  const preview = page.getByRole("region", { name: "CSV 미리보기" });
+  await expect(preview).toContainText("가져올 행 1개 · 건너뛸 행 3개");
+  await expect(preview.getByRole("listitem")).toHaveText([
+    /^2행.*미리보기 매입점.*매입 견적.*15,000원/s,
+    /^3행.*중복/s,
+    /^4행.*데모 자료/s,
+    /^5행.*다른 게임기/s,
+  ]);
+  expect(await readExport(page, exportPath)).toEqual([]);
+
+  await page.getByRole("button", { name: "확인 후 가져오기" }).click();
+  await expect(page.getByText("1건을 가져왔고, 3건은 오류로 건너뛰었습니다.")).toBeVisible();
+  await expect(page.getByTestId("group-BUYBACK_QUOTE")).toContainText("견적 유효기간 만료");
+  expect(await readExport(page, exportPath)).toEqual([expect.objectContaining({
+    item_id: itemId, item_name: name, source_name: "미리보기 매입점", amount: "15000",
+    price_type: "BUYBACK_QUOTE", input_route: "CSV", quote_valid_until: "2024-01-31", is_demo: "false",
+  })]);
+});

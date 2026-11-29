@@ -345,7 +345,7 @@ BUYBACK_QUOTE,6000,KRW,○○서점,,${today},GOOD,매장 방문 견적`}
           <p className="text-stone-700">
             price_type은 ASKING, SOLD_LISTING, BUYBACK_QUOTE, USER_REPORTED 중 하나입니다(VERIFIED_SALE은 가져올 수 없음). 오류가 있는 행은 건너뛰고 행 번호와 이유를 알려 드립니다.
           </p>
-          <CsvImportForm itemId={item.id} />
+          <CsvImportForm key={item.id} itemId={item.id} />
         </div>
       </details>
     </Section>
