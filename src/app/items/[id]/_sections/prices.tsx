@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { priceEditRevision } from "@/lib/db/repo";
+import { PriceActionFeedbackProvider, PriceActionForm } from "./price-action-form";
 import { bulkPriceAction, deletePriceAction, recheckPriceAction, togglePriceAction } from "@/app/actions";
 import { ConfirmSubmit, CsvImportForm, SelectAllToggle } from "@/components/client-bits";
 import { convertToKrw, fxRateToPlain } from "@/lib/domain/fx";
@@ -16,6 +18,7 @@ export function PricesSection({ v }: { v: ItemView }) {
   const { item, today, windowParam, priceSort, hideExcluded, pricesHref, prices, history, comparison, pastSales, trashedPriceCount, priceStrip } = v;
   const priceRow = (c: Classified<PriceRecord>) => {
     const p = c.record;
+    const revision = priceEditRevision(p);
     const age = daysBetween(p.checkedDate, today);
     const expired = isQuoteExpired(p, today);
     return (
@@ -93,6 +96,7 @@ export function PricesSection({ v }: { v: ItemView }) {
           ) : null}
         </td>
         <td className="px-2 py-2 align-top">
+          <input type="hidden" form="bulk-prices" name={`revision-${p.id}`} value={revision} />
           <label className="mb-1 flex items-center gap-1 text-xs text-stone-700">
             <input
               type="checkbox"
@@ -113,7 +117,8 @@ export function PricesSection({ v }: { v: ItemView }) {
               </button>
             </form>
             {age > 0 ? (
-              <form action={recheckPriceAction}>
+              <PriceActionForm action={recheckPriceAction}>
+                <input type="hidden" name="editRevision" value={revision} />
                 <input type="hidden" name="itemId" value={item.id} />
                 <input type="hidden" name="priceId" value={p.id} />
                 <ConfirmSubmit
@@ -122,7 +127,7 @@ export function PricesSection({ v }: { v: ItemView }) {
                 >
                   오늘 다시 확인함
                 </ConfirmSubmit>
-              </form>
+              </PriceActionForm>
             ) : null}
                         <Link href={`/items/${item.id}/prices/${p.id}/edit`} className="btn px-2 py-1 text-xs">
               수정
@@ -158,6 +163,7 @@ export function PricesSection({ v }: { v: ItemView }) {
         </div>
       }
     >
+      <PriceActionFeedbackProvider>
       <p className="notice">{DISCLAIMER}</p>
       {trashedPriceCount > 0 ? (
         <p className="mt-2 text-sm text-stone-700" data-testid="trashed-prices-note">
@@ -255,7 +261,7 @@ export function PricesSection({ v }: { v: ItemView }) {
           </p>
           {priceStrip ? <PriceStripFigure strip={priceStrip} /> : null}
 
-          <form id="bulk-prices" action={bulkPriceAction} className="mt-3 flex flex-wrap items-center gap-2 text-sm" data-testid="bulk-prices">
+          <PriceActionForm id="bulk-prices" action={bulkPriceAction} className="mt-3 flex flex-wrap items-center gap-2 text-sm" data-testid="bulk-prices">
             <input type="hidden" name="itemId" value={item.id} />
             <span className="text-stone-700">‘선택’으로 고른 자료를 한꺼번에:</span>
             <SelectAllToggle formId="bulk-prices" name="priceIds" />
@@ -281,7 +287,7 @@ export function PricesSection({ v }: { v: ItemView }) {
             >
               삭제
             </ConfirmSubmit>
-          </form>
+          </PriceActionForm>
 
           <div className="mt-3 space-y-5">
             {comparison.groups.map((g) => (
@@ -348,6 +354,7 @@ BUYBACK_QUOTE,6000,KRW,○○서점,,${today},GOOD,매장 방문 견적`}
           <CsvImportForm key={item.id} itemId={item.id} />
         </div>
       </details>
+      </PriceActionFeedbackProvider>
     </Section>
   );
 }

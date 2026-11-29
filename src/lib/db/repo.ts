@@ -425,20 +425,47 @@ export function recheckPrice(db: Db, itemId: number, id: number, today: string):
   return db.transaction((tx) => {
     const before = getPrice(tx, itemId, id);
     if (!before || before.checkedDate >= today) return false;
-    tx.insert(priceHistory)
-      .values({
-        priceRecordId: id,
-        priceType: before.priceType,
-        amountMinor: before.amountMinor,
-        currency: before.currency,
-        checkedDate: before.checkedDate,
-      })
-      .run();
-    tx.update(priceRecords)
-      .set({ checkedDate: today, updatedAt: now })
-      .where(and(eq(priceRecords.id, id), eq(priceRecords.itemId, itemId), livePrice))
-      .run();
+    recordPriceRecheck(tx, before, today);
     return true;
+  }, { behavior: "immediate" });
+}
+
+function recordPriceRecheck(db: Db, before: PriceRecord, today: string): void {
+  db.insert(priceHistory)
+    .values({
+      priceRecordId: before.id,
+      priceType: before.priceType,
+      amountMinor: before.amountMinor,
+      currency: before.currency,
+      checkedDate: before.checkedDate,
+    })
+    .run();
+  db.update(priceRecords)
+    .set({ checkedDate: today, updatedAt: now })
+    .where(and(eq(priceRecords.id, before.id), eq(priceRecords.itemId, before.itemId), livePrice))
+    .run();
+}
+
+export type ReviewedPrice = { readonly id: number; readonly revision: string };
+export type RecheckResult =
+  | { readonly ok: true; readonly updated: number }
+  | { readonly ok: false; readonly reason: "CHANGED" | "NOT_FOUND" };
+
+/** Abort the whole selection if any still-unchecked evidence changed since rendering. */
+export function recheckReviewedPrices(db: Db, item: Item, selected: readonly ReviewedPrice[], today: string): RecheckResult {
+  return db.transaction((tx): RecheckResult => {
+    if (!getItem(tx, item.isDemo, item.id)) return { ok: false, reason: "NOT_FOUND" };
+    const pending: PriceRecord[] = [];
+    for (const expected of selected) {
+      const current = getPrice(tx, item.id, expected.id);
+      if (!current || current.isDemo !== item.isDemo) return { ok: false, reason: "NOT_FOUND" };
+      // A retry cannot certify anything new once this date is already recorded.
+      if (current.checkedDate >= today) continue;
+      if (expected.revision !== priceEditRevision(current)) return { ok: false, reason: "CHANGED" };
+      pending.push(current);
+    }
+    for (const current of pending) recordPriceRecheck(tx, current, today);
+    return { ok: true, updated: pending.length };
   }, { behavior: "immediate" });
 }
 

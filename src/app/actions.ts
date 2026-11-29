@@ -243,12 +243,19 @@ export async function deletePriceAction(fd: FormData): Promise<void> {
 }
 
 /** 가격이 그대로인 것을 출처에서 다시 확인했을 때 확인일만 오늘로 바꾼다. */
-export async function recheckPriceAction(fd: FormData): Promise<void> {
+export async function recheckPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const { item, db } = await requireItem(s(fd, "itemId"));
   const priceId = intId(s(fd, "priceId"));
-  if (priceId !== null) repo.recheckPrice(db, item.id, priceId, todayYmd());
+  const revision = s(fd, "editRevision");
+  if (priceId === null || !/^[a-f0-9]{64}$/.test(revision)) {
+    return { message: "확인할 자료 정보가 없습니다. 화면을 새로 고친 뒤 다시 확인해 주세요." };
+  }
+  const result = repo.recheckReviewedPrices(db, item, [{ id: priceId, revision }], todayYmd());
   revalidatePath(`/items/${item.id}`);
   revalidatePath("/checkup");
+  return result.ok
+    ? { ok: true, message: result.updated ? "확인일을 오늘로 바꿨습니다." : "이미 오늘 이후 확인한 자료여서 확인일을 유지했습니다." }
+    : { message: "다른 탭에서 가격 자료가 바뀌거나 삭제되어 확인일을 바꾸지 않았습니다. 갱신된 금액·출처·확인일을 확인하고, 출처에서 다시 확인한 뒤 눌러 주세요." };
 }
 
 export async function togglePriceAction(fd: FormData): Promise<void> {
@@ -263,16 +270,27 @@ const BULK_PRICE_OPS = ["EXCLUDE", "INCLUDE", "DELETE", "RECHECK"] as const;
 const MAX_BULK_PRICES = 1000;
 
 /** 고른 가격 자료를 한꺼번에 비교에서 빼기·다시 포함·오늘 다시 확인함·삭제. 유형이나 금액은 바꾸지 않는다. */
-export async function bulkPriceAction(fd: FormData): Promise<void> {
+export async function bulkPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const { item, db } = await requireItem(s(fd, "itemId"));
   const op = s(fd, "op") as (typeof BULK_PRICE_OPS)[number];
-  if (!BULK_PRICE_OPS.includes(op)) return;
+  if (!BULK_PRICE_OPS.includes(op)) return {};
   const ids = [...new Set(fd.getAll("priceIds").map((v) => (typeof v === "string" ? intId(v) : null)))].filter((v): v is number => v !== null);
-  if (ids.length === 0 || ids.length > MAX_BULK_PRICES) return;
+  if (ids.length === 0 || ids.length > MAX_BULK_PRICES) return { message: "처리할 자료를 선택해 주세요(최대 1,000건)." };
   if (op === "DELETE") repo.deletePrices(db, item.id, ids);
-  else if (op === "RECHECK") repo.recheckPrices(db, item.id, ids, todayYmd());
-  else repo.setPricesIncluded(db, item.id, ids, op === "INCLUDE");
+  else if (op === "RECHECK") {
+    const selected = ids.map((id) => ({ id, revision: s(fd, `revision-${id}`) }));
+    if (selected.some(({ revision }) => !/^[a-f0-9]{64}$/.test(revision))) {
+      return { message: "확인할 자료 정보가 없습니다. 화면을 새로 고친 뒤 다시 선택해 주세요." };
+    }
+    const result = repo.recheckReviewedPrices(db, item, selected, todayYmd());
+    revalidatePath(`/items/${item.id}`);
+    revalidatePath("/checkup");
+    return result.ok
+      ? { ok: true, message: `${result.updated}건의 확인일을 오늘로 바꿨습니다. 이미 오늘 이후 확인한 자료는 그대로 두었습니다.` }
+      : { message: "선택한 자료가 다른 탭에서 바뀌거나 삭제되어 선택한 모든 자료의 확인일을 바꾸지 않았습니다. 갱신된 금액·출처·확인일을 살펴보고 출처에서 다시 확인한 자료만 선택해 다시 눌러 주세요." };
+  } else repo.setPricesIncluded(db, item.id, ids, op === "INCLUDE");
   revalidatePath(`/items/${item.id}`);
+  return {};
 }
 
 export type { CsvImportState } from "@/lib/db/csv-import";
