@@ -105,6 +105,24 @@ describe("제안을 넣어 볼 계산 고르기", () => {
     const list = [sc({ channel: "가 장터" }), sc({ channel: "나 직거래", isPrimary: true })];
     expect(pickOfferScenario(list, none, " 가  장터 ")).toBe(list[0]);
   });
+  it("공백·대소문자를 정리하면 겹치는 판매처는 입력한 표기가 정확히 맞는 계산을 쓴다", () => {
+    const first = sc({ channel: "Local Shop", feeAmount: 1000, isPrimary: true });
+    const second = sc({ channel: "LOCAL  SHOP", feeAmount: 3000 });
+    for (const list of [[first, second], [second, first]]) {
+      expect(pickOfferScenario(list, none, " LOCAL  SHOP ")).toBe(second);
+      expect(pickOfferScenario(list, none, "Local Shop")).toBe(first);
+    }
+  });
+  it("비슷한 표기가 여러 개면 등록 순서 대신 내가 고른 계산과 기준 계산을 따른다", () => {
+    const first = sc({ channel: "Local Shop" });
+    const second = sc({ channel: "LOCAL  SHOP" });
+    for (const list of [[first, second], [second, first]]) {
+      expect(pickOfferScenario(list, none, "local shop")).toBeUndefined();
+      expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenChannel: second.channel }, "local shop")).toBe(second);
+    }
+    const primary = sc({ channel: "기준 판매처", isPrimary: true });
+    expect(pickOfferScenario([first, second, primary], none, "local shop")).toBe(primary);
+  });
   it("이름이 없거나 맞는 계산이 없으면 내가 고른 개인 판매 계산, 그다음 기준 계산", () => {
     const list = [sc({ channel: "가" }), sc({ channel: "나", isPrimary: true })];
     expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenChannel: "가" }, "")).toBe(list[0]);

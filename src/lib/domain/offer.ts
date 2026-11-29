@@ -6,7 +6,7 @@ import { parseAmount } from "./money";
 import { computeNet, type CostInputs, type NetResult } from "./net";
 import { isValidYmd } from "./price-input";
 import { channelKey } from "./review";
-import { primaryScenario } from "./scenario";
+import { listingScenario } from "./scenario";
 
 export const OFFER_STATUSES = ["OPEN", "ACCEPTED", "DECLINED"] as const;
 export type OfferStatus = (typeof OFFER_STATUSES)[number];
@@ -56,16 +56,15 @@ export function pickOfferScenario<S extends OfferScenario>(
   item: { chosenMethod: string | null; chosenChannel?: string | null },
   offerChannel: string,
 ): S | undefined {
-  const direct = scenarios.filter((s) => s.method === "DIRECT");
-  if (offerChannel.trim() !== "") {
-    const named = direct.find((s) => s.channel !== "" && channelKey(s.channel) === channelKey(offerChannel));
-    if (named) return named;
+  const name = offerChannel.trim();
+  if (name !== "") {
+    const key = channelKey(name);
+    const matches = scenarios.filter((s) => s.method === "DIRECT" && channelKey(s.channel) === key);
+    if (matches.length === 1) return matches[0];
+    const exact = matches.find((s) => s.channel === name);
+    if (exact) return exact;
   }
-  if (item.chosenMethod === "DIRECT") {
-    const chosen = direct.find((s) => s.channel === (item.chosenChannel ?? ""));
-    if (chosen) return chosen;
-  }
-  return primaryScenario(scenarios, "DIRECT");
+  return listingScenario(item, scenarios);
 }
 
 export type OfferEvaluation = {
