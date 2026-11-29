@@ -152,6 +152,40 @@ it("팝업에 확장 ID와 버전을 보여 준다(문제 제보용)", () => {
   expect(document.getElementById("extVersion")?.textContent).toBe("0.1.0");
 });
 
+it("같은 모델의 두 물건을 번호와 현재 상태로 구별하고 선택한 물건에만 저장한다", async () => {
+  const common = { name: "내 게임기", identifier: "HEG-001", category: "CONSOLE" };
+  request.mockResolvedValueOnce(Response.json({ items: [
+    { ...common, id: 31, condition: "GOOD", status: "OWNED" },
+    { ...common, id: 32, condition: "BROKEN", status: "LISTED" },
+  ] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(document.querySelectorAll("#items label")).toHaveLength(2));
+  const labels = [...document.querySelectorAll<HTMLLabelElement>("#items label")];
+  expect(labels.map(label => label.textContent)).toEqual([
+    "#31 · 내 게임기 (HEG-001) · 보유 중 · 사용감 적음",
+    "#32 · 내 게임기 (HEG-001) · 판매 중 · 고장·부품용",
+  ]);
+  labels[1]?.querySelector("input")?.click();
+  prepareSave();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 75 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 32, label: "내 게임기 (HEG-001)" }));
+  const body = request.mock.calls.at(-1)?.[1]?.body;
+  if (typeof body !== "string") throw new Error("저장 본문 누락");
+  expect(JSON.parse(body)).toMatchObject({ itemId: 32, records: [{ amount: "1000" }] });
+  expect(JSON.parse(body).records[0]).not.toHaveProperty("condition");
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(document.querySelector("#items label")?.textContent).toBe("#32 · 내 게임기 (HEG-001) — 지난번에 고른 물건"));
+});
+
+it("같은 물건 번호가 두 개면 어떤 결과도 선택하게 하지 않는다", async () => {
+  const first = { id: 7, name: "게임기", identifier: null };
+  request.mockResolvedValueOnce(Response.json({ items: [first, { ...first, name: "다른 게임기" }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("물건 목록 응답"));
+  expect(radio()).toBeNull();
+});
+
 function prepareSave(): HTMLInputElement {
   for (const [id, value] of [["priceType", "ASKING"], ["amount", "1000"], ["sourceName", "테스트 장터"]] as const) {
     const control = document.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
