@@ -344,17 +344,17 @@ export function insertPrice(db: Db, item: Item, v: ValidPriceInput, route: Input
   return { ok: true, id: r.id };
 }
 
-export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput): SaveResult {
-  const before = getPrice(db, item.id, id);
-  // 없는 자료(휴지통 포함)는 바꾸지 않는다. 예전처럼 조용히 넘어간다.
-  if (!before) return { ok: true, id };
-  const dup = findDuplicate(db, item.id, v, id);
-  if (dup) return dup;
-  db.transaction((tx) => {
+export type UpdatePriceResult = SaveResult | { readonly ok: false; readonly reason: "NOT_FOUND" };
+
+export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput): UpdatePriceResult {
+  return db.transaction((tx): UpdatePriceResult => {
+    const before = getPrice(tx, item.id, id);
+    if (!before) return { ok: false, reason: "NOT_FOUND" };
+    const dup = findDuplicate(tx, item.id, v, id);
+    if (dup) return dup;
     // 금액·통화·확인일·유형 중 하나라도 바뀌면 바뀌기 전 값을 이력으로 남긴다.
     if (
-      before &&
-      (before.amountMinor !== v.amountMinor || before.currency !== v.currency || before.checkedDate !== v.checkedDate || before.priceType !== v.priceType)
+      before.amountMinor !== v.amountMinor || before.currency !== v.currency || before.checkedDate !== v.checkedDate || before.priceType !== v.priceType
     ) {
       tx.insert(priceHistory)
         .values({
@@ -370,8 +370,8 @@ export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput):
       .set({ ...v, updatedAt: now })
       .where(and(eq(priceRecords.id, id), eq(priceRecords.itemId, item.id), livePrice))
       .run();
-  });
-  return { ok: true, id };
+    return { ok: true, id };
+  }, { behavior: "immediate" });
 }
 
 /**
