@@ -108,6 +108,7 @@ export function buildFullExport(input: {
           externalId: p.externalId,
           checkedDate: p.checkedDate,
           tradeDate: p.tradeDate,
+          productIdentifier: p.productIdentifier,
           condition: p.condition,
           components: p.components,
           componentsMatch: p.componentsMatch,

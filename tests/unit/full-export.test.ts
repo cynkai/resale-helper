@@ -62,6 +62,23 @@ function addPrice(itemId: number, raw: Record<string, string>) {
 }
 
 describe("전체 내보내기", () => {
+  it.each(["CFI-1218A", ""])("가격 자료의 모델명 %j을 내 물건의 모델명과 구분해 보존한다", (productIdentifier) => {
+    // Given: 내 물건과 다른 모델의 매물, 또는 모델명을 적지 않은 매물.
+    const id = createItem(db, false, item("플레이스테이션 5", { identifier: "CFI-2018A" }));
+    addPrice(id, { priceType: "ASKING", amount: "350000", productIdentifier });
+    const sources = listFullExportSources(db, false);
+    expect(sources[0]?.prices[0]?.productIdentifier).toBe(productIdentifier || null);
+
+    // When: 저장한 자료를 전체 JSON으로 내보낸다.
+    const out = buildFullExport({ demo: false, exportedDate: TODAY, sources });
+
+    // Then: 매물의 식별정보와 미입력(null)을 내 물건의 식별정보로 대체하거나 생략하지 않는다.
+    expect(out.items[0]).toMatchObject({
+      identifier: "CFI-2018A",
+      prices: [{ productIdentifier: productIdentifier || null }],
+    });
+  });
+
   it("물건마다 가격 자료·계산·선택·판매 결과를 묶고, 모름은 null로 둔다", () => {
     const id = createItem(db, false, item("가상 게임기"));
     const basis = addPrice(id, { priceType: "ASKING", amount: "100000", externalId: "a1" });
