@@ -51,6 +51,7 @@ export function ScenarioForm({
   }
   const [amount, setAmount] = useState(v.saleAmount ?? "");
   const [channel, setChannel] = useState(v.channel ?? "");
+  const [memo, setMemo] = useState(v.memo ?? "");
   const [feeMode, setFeeMode] = useState(v.feeMode ?? "AMOUNT");
   const { id: basis, revision: reviewedRevision } = basisChoice;
   const chosen = basisOptions.find((o) => String(o.id) === basis);
@@ -267,7 +268,7 @@ export function ScenarioForm({
       </Field>
 
       <Field label="메모 (선택)" name={`${p}-memo`} error={e.memo} hint="이 계산의 근거나 조건을 적어 둡니다(예: 수수료 안내를 확인한 날짜).">
-        <input id={`${p}-memo`} name="memo" className="input" maxLength={500} defaultValue={v.memo ?? ""} />
+        <input id={`${p}-memo`} name="memo" className="input" maxLength={500} value={memo} onChange={(ev) => setMemo(ev.target.value)} />
       </Field>
 
       <div className="flex items-center gap-3">
