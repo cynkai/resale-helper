@@ -22,7 +22,7 @@ import { OFFER_STATUSES, validateOfferInput, type OfferStatus } from "@/lib/doma
 import { COST_KEYS, resolveActualCostTotal } from "@/lib/domain/review";
 import { CHANNEL_MAX, usableBasisType } from "@/lib/domain/scenario";
 import { validateTimeValue } from "@/lib/domain/settings-input";
-import { SALE_METHODS, type PriceType, type SaleMethod } from "@/lib/domain/types";
+import { ITEM_STATUSES, SALE_METHODS, type ItemStatus, type PriceType, type SaleMethod } from "@/lib/domain/types";
 import { generateImportToken, isValidExtensionId } from "@/lib/import/access";
 import { isDemoMode, MODE_COOKIE } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
@@ -31,6 +31,7 @@ export type FormState = {
   errors?: Record<string, string>;
   message?: string;
   ok?: boolean;
+  stale?: boolean;
   values?: Record<string, string>;
 };
 
@@ -442,8 +443,25 @@ export async function deleteScenarioAction(fd: FormData): Promise<void> {
 
 // ---- 실제 판매 결과 ----
 
+function revalidateSaleResult(itemId: number): void {
+  for (const path of [`/items/${itemId}`, "/", "/results", "/triage", "/checkup"]) revalidatePath(path);
+}
+
+function saleResultMissing(fd: FormData): FormState {
+  return { message: "물건을 찾을 수 없습니다. 휴지통이나 현재 사용 모드를 확인해 주세요.", values: values(fd) };
+}
+
+function saleResultChanged(fd: FormData): FormState {
+  return {
+    message: "다른 화면에서 판매 결과가 바뀌었습니다. 최신 결과를 확인해 주세요.",
+    stale: true,
+    values: values(fd),
+  };
+}
+
 export async function saveSaleResultAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { item, isDemo, db } = await requireItem(s(fd, "itemId"));
+  const itemId = intId(s(fd, "itemId"));
+  if (itemId === null) return saleResultMissing(fd);
   const errors: Record<string, string> = {};
   const channel = s(fd, "channel").trim();
   if (channel === "") errors.channel = "어디에서 팔았는지 입력해 주세요.";
@@ -470,10 +488,12 @@ export async function saveSaleResultAction(_prev: FormState, fd: FormData): Prom
     else costTotal = r.total;
   }
   const minutesSpent = optionalMinutes(s(fd, "minutesSpent"), "minutesSpent", errors);
-  const memo = s(fd, "memo").trim().slice(0, 1000) || null;
+  const memo = s(fd, "memo").trim() || null;
+  if (memo && memo.length > 1000) errors.memo = "메모는 1000자 이내로 입력해 주세요.";
   if (Object.keys(errors).length > 0) return { errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
 
-  repo.upsertSaleResult(db, isDemo, item.id, {
+  const isDemo = await isDemoMode();
+  const saved = repo.upsertSaleResult(getDb(), isDemo, itemId, {
     channel,
     soldDate,
     amount,
@@ -484,17 +504,22 @@ export async function saveSaleResultAction(_prev: FormState, fd: FormData): Prom
     transportActual: costItems.transport,
     minutesSpent,
     memo,
-  });
-  revalidatePath("/results");
-  revalidatePath(`/items/${item.id}`);
-  revalidatePath("/");
-  return { ok: true, message: "판매 결과를 저장했습니다.", values: values(fd) };
+  }, s(fd, "expectedResult"));
+  if (!saved.ok) return saved.reason === "ITEM_MISSING" ? saleResultMissing(fd) : saleResultChanged(fd);
+  revalidateSaleResult(itemId);
+  return { ok: true, message: "판매 결과를 저장했습니다.", values: { ...values(fd), expectedResult: saved.revision } };
 }
 
-export async function deleteSaleResultAction(fd: FormData): Promise<void> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
-  repo.deleteSaleResult(db, item.id);
-  revalidatePath(`/items/${item.id}`);
+export async function deleteSaleResultAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const itemId = intId(s(fd, "itemId"));
+  if (itemId === null) return saleResultMissing(fd);
+  const statusAfter = s(fd, "statusAfter") as ItemStatus;
+  if (!ITEM_STATUSES.includes(statusAfter)) return { message: "삭제 후 물건 상태를 골라 주세요." };
+  const isDemo = await isDemoMode();
+  const removed = repo.deleteSaleResult(getDb(), isDemo, itemId, s(fd, "expectedResult"), statusAfter);
+  if (!removed.ok) return removed.reason === "ITEM_MISSING" ? saleResultMissing(fd) : saleResultChanged(fd);
+  revalidateSaleResult(itemId);
+  redirect(`/items/${itemId}#result`);
 }
 
 // ---- 내 비용 묶음 ----

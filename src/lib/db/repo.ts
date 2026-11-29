@@ -1,5 +1,6 @@
 // 데이터 접근 계층. 모든 조회·변경은 isDemo로 범위를 제한해 데모와 실제 자료가 섞이지 않게 한다.
 
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, notExists, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "./client";
 import {
@@ -686,7 +687,21 @@ export function getSaleResult(db: Db, itemId: number) {
   return db.select().from(saleResults).where(eq(saleResults.itemId, itemId)).get();
 }
 
-export function upsertSaleResult(db: Db, isDemo: boolean, itemId: number, input: SaleResultInput): void {
+/** 초 단위로 같은 시간에 수정돼도 다른 내용이면 이전 화면의 저장을 막는다. */
+export function saleResultRevision(result: ReturnType<typeof getSaleResult>): string {
+  if (!result) return "unrecorded";
+  return createHash("sha256").update(JSON.stringify(result)).digest("hex");
+}
+
+type SaleResultFailure = { ok: false; reason: "ITEM_MISSING" | "RESULT_CHANGED" };
+
+export function upsertSaleResult(
+  db: Db,
+  isDemo: boolean,
+  itemId: number,
+  input: SaleResultInput,
+  expectedRevision?: string,
+): { ok: true; revision: string } | SaleResultFailure {
   const v = {
     ...input,
     feeActual: input.feeActual ?? null,
@@ -694,16 +709,22 @@ export function upsertSaleResult(db: Db, isDemo: boolean, itemId: number, input:
     packingActual: input.packingActual ?? null,
     transportActual: input.transportActual ?? null,
   };
-  db.transaction((tx) => {
-    tx.insert(saleResults)
+  return db.transaction((tx): { ok: true; revision: string } | SaleResultFailure => {
+    if (!getItem(tx, isDemo, itemId)) return { ok: false, reason: "ITEM_MISSING" };
+    if (expectedRevision !== undefined && saleResultRevision(getSaleResult(tx, itemId)) !== expectedRevision) {
+      return { ok: false, reason: "RESULT_CHANGED" };
+    }
+    const saved = tx.insert(saleResults)
       .values({ ...v, itemId })
       .onConflictDoUpdate({ target: saleResults.itemId, set: { ...v, updatedAt: now } })
-      .run();
+      .returning()
+      .get();
     tx.update(items)
       .set({ status: "SOLD", updatedAt: now })
       .where(and(eq(items.id, itemId), live(isDemo)))
       .run();
-  });
+    return { ok: true, revision: saleResultRevision(saved) };
+  }, { behavior: "immediate" });
 }
 
 /** 현재 모드의 판매 완료 기록과 선택 당시 예상 소요시간. */
@@ -788,8 +809,25 @@ export function listSameIdentifierItems(db: Db, isDemo: boolean, item: Pick<Item
     .all();
 }
 
-export function deleteSaleResult(db: Db, itemId: number): void {
-  db.delete(saleResults).where(eq(saleResults.itemId, itemId)).run();
+export function deleteSaleResult(
+  db: Db,
+  isDemo: boolean,
+  itemId: number,
+  expectedRevision: string,
+  statusAfter: ItemStatus,
+): { ok: true } | SaleResultFailure {
+  return db.transaction((tx): { ok: true } | SaleResultFailure => {
+    if (!getItem(tx, isDemo, itemId)) return { ok: false, reason: "ITEM_MISSING" };
+    const result = getSaleResult(tx, itemId);
+    if (!result || saleResultRevision(result) !== expectedRevision) return { ok: false, reason: "RESULT_CHANGED" };
+
+    tx.delete(saleResults).where(eq(saleResults.id, result.id)).run();
+    tx.update(items)
+      .set({ status: statusAfter, updatedAt: now })
+      .where(and(eq(items.id, itemId), live(isDemo)))
+      .run();
+    return { ok: true };
+  }, { behavior: "immediate" });
 }
 
 // ---- 받은 제안 ----

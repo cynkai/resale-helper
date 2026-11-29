@@ -19,6 +19,7 @@ import {
   type FormState,
   type ImportTokenState,
 } from "@/app/actions";
+import { formatMoney } from "@/lib/domain/money";
 import { Field } from "./ui";
 
 /** 텍스트를 클립보드에 복사한다. 실패하면 직접 선택해 복사하라고 안내한다. */
@@ -63,6 +64,7 @@ export function ConfirmSubmit({
   children,
   name,
   value,
+  disabled,
 }: {
   message: string;
   className?: string;
@@ -70,12 +72,14 @@ export function ConfirmSubmit({
   /** 한 폼에 제출 버튼이 여러 개일 때 어느 버튼인지 서버에 알린다. */
   name?: string;
   value?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="submit"
       name={name}
       value={value}
+      disabled={disabled}
       className={className ?? "btn-danger"}
       onClick={(ev) => {
         if (!window.confirm(message)) ev.preventDefault();
@@ -122,25 +126,99 @@ export function CsvImportForm({ itemId }: { itemId?: number }) {
   );
 }
 
-export function SaleResultForm({ itemId, initial }: { itemId: number; initial: Record<string, string> }) {
+type AcceptedOffer = { id: number; amount: number; channel: string; receivedDate: string };
+type SaleResultDraft = {
+  defaults: Record<string, string>;
+  edits: Record<string, string>;
+  revision: string;
+};
+
+export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult }: {
+  itemId: number;
+  initial: Record<string, string>;
+  acceptedOffers: AcceptedOffer[];
+  expectedResult: string;
+}) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveSaleResultAction, {});
-  const v = state.values ?? initial;
+  const [draft, setDraft] = useState<SaleResultDraft | null>(null);
+  const [seen, setSeen] = useState(state);
+  const [selectedOfferId, setSelectedOfferId] = useState("");
+  if (seen !== state) {
+    setSeen(state);
+    if (state.ok) setDraft(null);
+    else if (state.values && !draft) {
+      setDraft({ defaults: initial, edits: state.values, revision: state.values.expectedResult ?? expectedResult });
+    }
+  } else if (draft?.revision === expectedResult && draft.defaults !== initial) {
+    setDraft({ ...draft, defaults: initial });
+  }
+  // 최신 제안은 수정하지 않은 칸에만 반영한다. 판매 결과가 바뀌면 직전 기본값과 작성값을 함께 보존한다.
+  const defaults = draft?.defaults ?? initial;
+  const v = { ...defaults, ...draft?.edits };
+  const revision = draft?.revision ?? expectedResult;
+  const stale = state.stale || revision !== expectedResult;
+  const message = stale
+    ? "다른 화면에서 판매 결과가 바뀌었습니다. 최신 결과를 확인해 주세요."
+    : state.ok && state.values?.expectedResult !== expectedResult ? undefined : state.message;
   const e = state.errors ?? {};
-  const key = JSON.stringify(state.values ?? {});
+  const costDefaults = (!state.ok && state.values) || defaults;
+  const selectedOffer = acceptedOffers.length === 1
+    ? acceptedOffers[0]
+    : acceptedOffers.find((offer) => String(offer.id) === selectedOfferId);
+  const edit = (changes: Record<string, string>) => {
+    setDraft((current) => ({
+      defaults: current?.defaults ?? initial,
+      edits: { ...current?.edits, ...changes },
+      revision: current?.revision ?? expectedResult,
+    }));
+  };
   const input = (name: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <input
       id={`result-${name}`}
       name={name}
       className="input"
-      defaultValue={v[name] ?? ""}
+      value={v[name] ?? ""}
+      readOnly={pending}
+      onChange={(ev) => edit({ [name]: ev.currentTarget.value })}
       aria-invalid={e[name] ? true : undefined}
       aria-describedby={e[name] ? `result-${name}-error` : undefined}
       {...props}
     />
   );
   return (
-    <form action={action} className="space-y-3" noValidate key={key}>
+    <form action={action} className="space-y-3" noValidate>
       <input type="hidden" name="itemId" value={itemId} />
+      <input type="hidden" name="expectedResult" value={revision} />
+      {acceptedOffers.length > 0 ? (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <Field label="받기로 한 제안" name="result-offer">
+            <select
+              id="result-offer"
+              className="input"
+              disabled={pending}
+              value={selectedOffer ? String(selectedOffer.id) : ""}
+              onChange={(ev) => setSelectedOfferId(ev.currentTarget.value)}
+            >
+              {acceptedOffers.length > 1 ? <option value="">제안을 골라 주세요</option> : null}
+              {acceptedOffers.map((offer) => (
+                <option key={offer.id} value={offer.id}>
+                  {offer.receivedDate} · {offer.channel || "판매처 미기록"} · {formatMoney(offer.amount)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <button
+            type="button"
+            className="btn justify-self-start"
+            disabled={!selectedOffer || pending}
+            onClick={() => {
+              if (selectedOffer) edit({ channel: selectedOffer.channel, amount: String(selectedOffer.amount) });
+            }}
+          >
+            제안 내용 적용
+          </button>
+        </div>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="판매처" name="result-channel" error={e.channel} required>
           {input("channel", { placeholder: "예: 직거래, ○○마켓, ○○서점 매입" })}
@@ -163,7 +241,7 @@ export function SaleResultForm({ itemId, initial }: { itemId: number; initial: R
       </div>
       <details
         className="rounded-md border border-stone-200 p-3 text-sm"
-        open={["feeActual", "shippingActual", "packingActual", "transportActual"].some((k) => v[k] || e[k])}
+        open={["feeActual", "shippingActual", "packingActual", "transportActual"].some((k) => costDefaults[k] || e[k])}
       >
         <summary className="cursor-pointer text-stone-700">실제 비용을 항목별로 적기 (선택)</summary>
         <p className="mt-2 text-xs text-stone-600">
@@ -185,13 +263,19 @@ export function SaleResultForm({ itemId, initial }: { itemId: number; initial: R
         </div>
       </details>
       <div className="flex items-center gap-3">
-        <button type="submit" className="btn-primary" disabled={pending}>
+        <button type="submit" className="btn-primary" disabled={pending || stale}>
           {pending ? "저장 중…" : "판매 결과 저장"}
         </button>
-        <span role="status" className={state.ok ? "text-sm text-teal-900" : "text-sm text-red-800"}>
-          {state.message}
+        <span role="status" className={state.ok && !stale ? "text-sm text-teal-900" : "text-sm text-red-800"}>
+          {message}
         </span>
       </div>
+      {stale ? (
+        <div className="space-y-1 text-sm">
+          <p>입력한 내용을 보관하려면 먼저 복사해 주세요.</p>
+          <button type="button" className="btn" onClick={() => window.location.reload()}>최신 결과 불러오기</button>
+        </div>
+      ) : null}
     </form>
   );
 }
