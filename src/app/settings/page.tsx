@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import fs from "node:fs";
 import path from "node:path";
 import { clearImportEventsAction, deleteSnapshotAction, revokeImportTokenAction } from "@/app/actions";
-import { ConfirmSubmit, DbHealthButton, ExtensionIdForm, ImportTokenForm, SnapshotButton } from "@/components/client-bits";
+import { ConfirmSubmit, DbHealthButton, ExtensionIdForm, ImportTokenForm, SnapshotButton, SnapshotCheckButton } from "@/components/client-bits";
 import { Badge, Section } from "@/components/ui";
 import { getDb, getSqlite, resolveDbPath } from "@/lib/db/client";
 import { dataStats } from "@/lib/db/health";
@@ -159,6 +159,7 @@ export default async function SettingsPage() {
                   <a href={`/api/backup/snapshots/${sn.name}`} className="underline" download>
                     내려받기
                   </a>
+                  <SnapshotCheckButton name={sn.name} />
                   <form action={deleteSnapshotAction} className="ml-auto">
                     <input type="hidden" name="name" value={sn.name} />
                     <ConfirmSubmit message={`사본 ${sn.name}을(를) 지울까요? 되돌릴 수 없습니다.`} className="btn-danger px-2 py-1 text-xs">
@@ -170,7 +171,8 @@ export default async function SettingsPage() {
             </ul>
           )}
           <p className="text-stone-700">
-            사본으로 되돌리려면 앱을 끈 뒤 터미널에서 <code>pnpm db:restore &lt;사본 파일 경로&gt;</code>를 실행합니다. 되돌리기 전의 DB는 따로 남겨 둡니다.
+            내려받은 파일도 <code>pnpm db:restore --check &lt;사본 파일 경로&gt;</code>로 검사할 수 있습니다.
+            실제로 복구하려면 앱을 끈 뒤 <code>pnpm db:restore &lt;사본 파일 경로&gt;</code>를 실행하세요. 복구 전 DB는 별도 사본으로 보관합니다.
           </p>
         </div>
       </Section>

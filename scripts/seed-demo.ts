@@ -1,8 +1,9 @@
 // 데모(가상) 자료를 다시 만든다. is_demo=true 자료만 지우고 새로 넣으며 실제 자료는 건드리지 않는다.
-import { openDb, resolveDbPath } from "../src/lib/db/client";
+import { openDb } from "../src/lib/db/client";
 import { seedDemo } from "../src/lib/db/demo-seed";
+import { resolveCliDbPath } from "./db-path";
 
-const file = resolveDbPath();
+const file = resolveCliDbPath();
 const { db, close } = openDb(file);
 seedDemo(db, new Date().toISOString().slice(0, 10));
 close();

@@ -40,8 +40,9 @@ export function listSnapshots(dbPath: string): Snapshot[] {
   const dir = snapshotDir(dbPath);
   if (!fs.existsSync(dir)) return [];
   return fs
-    .readdirSync(dir)
-    .filter((n) => isSnapshotName(dbPath, n))
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && isSnapshotName(dbPath, entry.name))
+    .map((entry) => entry.name)
     .sort()
     .reverse()
     .map((name) => ({ name, bytes: fs.statSync(path.join(dir, name)).size, createdLabel: label(name) }));
@@ -62,7 +63,8 @@ export function createSnapshot(sqlite: Database.Database, dbPath: string, now: D
       // 개인 폴더에서 완성된 단일 파일만 공개한다. 최종 파일 이름은 기존 사본과 겹칠 수 있다.
       sqlite.prepare("VACUUM INTO ?").run(copy);
       fs.chmodSync(copy, 0o600);
-      const check = validateBackup(copy);
+      // 복구할 수 있는지와 별도로, 문제를 고치기 전 보관할 사본은 만들 수 있다.
+      const check = validateBackup(copy, { archiveOnly: true });
       if (!check.ok) return check;
       const bytes = fs.statSync(copy).size;
       fs.linkSync(copy, file);
@@ -82,7 +84,7 @@ export function createSnapshot(sqlite: Database.Database, dbPath: string, now: D
 export function snapshotPath(dbPath: string, name: string): string | null {
   if (!isSnapshotName(dbPath, name)) return null;
   const file = path.join(snapshotDir(dbPath), name);
-  return fs.existsSync(file) ? file : null;
+  return fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() ? file : null;
 }
 
 export function deleteSnapshot(dbPath: string, name: string): boolean {

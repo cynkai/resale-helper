@@ -4,7 +4,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb, getSqlite, resolveDbPath } from "@/lib/db/client";
-import { createSnapshot, deleteSnapshot } from "@/lib/db/snapshots";
+import { createSnapshot, deleteSnapshot, snapshotPath } from "@/lib/db/snapshots";
+import { validateBackup } from "@/lib/db/backup";
 import { checkDbHealth, type HealthReport } from "@/lib/db/health";
 import { clearImportEvents } from "@/lib/import/events";
 import { seedDemo } from "@/lib/db/demo-seed";
@@ -645,6 +646,17 @@ export async function createSnapshotAction(_prev: FormState, _fd: FormData): Pro
 }
 
 export type DbHealthState = { report?: HealthReport; checkedAt?: string };
+
+export async function checkSnapshotAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const file = snapshotPath(resolveDbPath(), s(fd, "name"));
+  if (!file) return { message: "사본을 찾을 수 없습니다. 사본 목록을 새로 고쳐 주세요." };
+  const check = validateBackup(file);
+  if (!check.ok) return { message: check.error };
+  return {
+    ok: true,
+    message: `복구 전 검사를 통과했습니다. 실제 물건 ${check.items}개, 가격 자료 ${check.prices}건 (휴지통 포함).`,
+  };
+}
 
 /** DB 점검: 읽기만 하고 고치지 않는다. 결과는 화면에만 보여 주고 저장하지 않는다. */
 export async function checkDbHealthAction(_prev: DbHealthState, _fd: FormData): Promise<DbHealthState> {
