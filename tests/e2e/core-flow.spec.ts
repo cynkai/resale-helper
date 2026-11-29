@@ -476,12 +476,17 @@ test("가격 자료를 고치면 바뀌기 전 값이 '이전 값'으로 남는�
 
   await page.getByRole("link", { name: "수정", exact: true }).click();
   await page.locator("#amount").fill("17000");
+  await page.locator("#sourceName").fill("변경한 장터");
   await page.getByRole("button", { name: "가격 자료 저장" }).click();
   await page.waitForURL(/\/items\/\d+(#prices)?$/);
   const hist = page.locator('[data-testid^="price-history-"]');
   await expect(hist).toHaveCount(1);
   await hist.locator("summary").click();
   await expect(hist).toContainText("20,000원");
+  await expect(hist).toContainText("가상장터");
+  const timeline = page.getByTestId("timeline");
+  await expect(timeline.locator("li").filter({ hasText: "20,000원" })).toContainText("가상장터");
+  await expect(timeline.locator("li").filter({ hasText: "17,000원" })).toContainText("변경한 장터");
   await expect(page.getByText("17,000원").first()).toBeVisible();
 });
 

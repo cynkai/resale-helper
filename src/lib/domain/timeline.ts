@@ -56,7 +56,7 @@ export type TimelineInput = {
   };
   prices: { id: number; priceType: PriceType; amountMinor: number; currency: Currency; sourceName: string; checkedDate: string }[];
   /** 가격 자료 id → 이전 값 */
-  history: Map<number, { id: number; priceType: PriceType; amountMinor: number; currency: Currency; checkedDate: string }[]>;
+  history: Map<number, { id: number; priceType: PriceType; amountMinor: number; currency: Currency; checkedDate: string; sourceName: string | null }[]>;
   posted: { id: number; postedDate: string; amount: number; channel: string }[];
   offers: { id: number; receivedDate: string; amount: number; channel: string; status: OfferStatus }[];
   result: { soldDate: string; amount: number; channel: string } | undefined;
@@ -81,7 +81,7 @@ export function buildTimeline(input: TimelineInput): TimelineEvent[] {
       ev.push({
         date: h.checkedDate,
         kind: "PRICE_PREVIOUS",
-        text: `[${PRICE_TYPE_INFO[h.priceType].label}] ${p.sourceName} ${formatMoney(h.amountMinor, h.currency)} 확인(나중에 바뀜)`,
+        text: `[${PRICE_TYPE_INFO[h.priceType].label}] ${h.sourceName ?? "당시 출처 미기록"} ${formatMoney(h.amountMinor, h.currency)} 확인(나중에 바뀜)`,
         key: `history-${h.id}`,
       });
     }

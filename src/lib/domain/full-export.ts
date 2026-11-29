@@ -114,6 +114,7 @@ export function buildFullExport(input: {
           // 같은 매물을 고치기 전의 값. 표본으로 세지 않는다.
           previousValues: (history?.get(p.id) ?? []).map((h) => ({
             priceType: h.priceType,
+            sourceName: h.sourceName,
             amount: h.amountMinor,
             currency: h.currency,
             checkedDate: h.checkedDate,

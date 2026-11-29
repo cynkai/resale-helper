@@ -111,7 +111,7 @@ export function seedDemo(db: Db, today: string): void {
   const lowered = listPrices(db, bookId).find((p) => p.externalId === "demo-a-2");
   if (lowered) {
     db.insert(priceHistory)
-      .values({ priceRecordId: lowered.id, priceType: "ASKING", amountMinor: 22000, currency: "KRW", checkedDate: daysAgo(today, 19) })
+      .values({ priceRecordId: lowered.id, priceType: "ASKING", amountMinor: 22000, currency: "KRW", sourceName: lowered.sourceName, checkedDate: daysAgo(today, 19) })
       .run();
   }
 

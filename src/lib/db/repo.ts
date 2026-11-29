@@ -395,19 +395,11 @@ export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput, 
     if (expectedRevision !== undefined && expectedRevision !== priceEditRevision(before)) return { ok: false, reason: "CHANGED" };
     const dup = findDuplicate(tx, item.id, v, id);
     if (dup) return dup;
-    // 금액·통화·확인일·유형 중 하나라도 바뀌면 바뀌기 전 값을 이력으로 남긴다.
     if (
-      before.amountMinor !== v.amountMinor || before.currency !== v.currency || before.checkedDate !== v.checkedDate || before.priceType !== v.priceType
+      before.amountMinor !== v.amountMinor || before.currency !== v.currency || before.checkedDate !== v.checkedDate ||
+      before.priceType !== v.priceType || before.sourceName !== v.sourceName
     ) {
-      tx.insert(priceHistory)
-        .values({
-          priceRecordId: id,
-          priceType: before.priceType,
-          amountMinor: before.amountMinor,
-          currency: before.currency,
-          checkedDate: before.checkedDate,
-        })
-        .run();
+      recordPreviousPrice(tx, before);
     }
     tx.update(priceRecords)
       .set({ ...editFields(v, priceEditFields), normalizedUrl: v.normalizedUrl, updatedAt: now })
@@ -430,16 +422,21 @@ export function recheckPrice(db: Db, itemId: number, id: number, today: string):
   }, { behavior: "immediate" });
 }
 
-function recordPriceRecheck(db: Db, before: PriceRecord, today: string): void {
+function recordPreviousPrice(db: Db, before: PriceRecord): void {
   db.insert(priceHistory)
     .values({
       priceRecordId: before.id,
       priceType: before.priceType,
+      sourceName: before.sourceName,
       amountMinor: before.amountMinor,
       currency: before.currency,
       checkedDate: before.checkedDate,
     })
     .run();
+}
+
+function recordPriceRecheck(db: Db, before: PriceRecord, today: string): void {
+  recordPreviousPrice(db, before);
   db.update(priceRecords)
     .set({ checkedDate: today, updatedAt: now })
     .where(and(eq(priceRecords.id, before.id), eq(priceRecords.itemId, before.itemId), livePrice))

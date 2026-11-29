@@ -147,7 +147,7 @@ describe("전체 내보내기", () => {
     const id = createItem(db, false, item("가상 게임기"));
     const pid = addPrice(id, { priceType: "ASKING", amount: "20000", externalId: "h1", checkedDate: "2026-10-01" });
     const v = validatePriceInput(
-      { priceType: "ASKING", amount: "17000", sourceName: "가상장터", externalId: "h1", checkedDate: TODAY },
+      { priceType: "ASKING", amount: "17000", sourceName: "새 장터", externalId: "h1", checkedDate: TODAY },
       { route: "MANUAL", today: TODAY },
     );
     if (!v.ok) throw new Error("v");
@@ -156,7 +156,8 @@ describe("전체 내보내기", () => {
     const p = out.items[0]!.prices;
     expect(p).toHaveLength(1); // 표본은 한 건
     expect(p[0]!.amount).toBe(17000);
-    expect(p[0]!.previousValues).toEqual([{ priceType: "ASKING", amount: 20000, currency: "KRW", checkedDate: "2026-10-01" }]);
+    expect(p[0]?.sourceName).toBe("새 장터");
+    expect(p[0]?.previousValues).toEqual([{ priceType: "ASKING", amount: 20000, currency: "KRW", checkedDate: "2026-10-01", sourceName: "가상장터" }]);
   });
 
   it("물건이 없으면 빈 목록", () => {

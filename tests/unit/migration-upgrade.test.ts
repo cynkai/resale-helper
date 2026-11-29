@@ -7,7 +7,8 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { restoreBackup, validateBackup } from "@/lib/db/backup";
 import { openDb } from "@/lib/db/client";
-import { getItem, listItems, listPrices, listSaleReviews, listScenarios, listTriageCandidates } from "@/lib/db/repo";
+import { getItem, listFullExportSources, listItems, listPriceHistory, listPrices, listSaleReviews, listScenarios, listTriageCandidates } from "@/lib/db/repo";
+import { buildFullExport } from "@/lib/domain/full-export";
 import { chosenScenario, isChoiceOutdated, primaryScenario } from "@/lib/domain/scenario";
 
 // 예전 버전의 DB(자료가 들어 있는 상태)에 새 마이그레이션을 올려도 자료가 그대로이고 앱이 그 자료를 읽을 수 있는지 확인한다.
@@ -51,6 +52,8 @@ describe("예전 DB에 새 마이그레이션 올리기", () => {
         values (1, 1, 0, 'ASKING', 21000, 'KRW', '가 장터', 'A-1', '2026-11-01', 'MANUAL'),
                (2, 1, 0, 'ASKING', 1250, 'USD', '해외', 'U-1', '2026-11-02', 'CSV'),
                (3, 2, 0, 'BUYBACK_QUOTE', 6000, 'KRW', '가 서점', 'B-1', '2026-11-03', 'MANUAL');
+      insert into price_history (price_record_id, price_type, amount_minor, currency, checked_date)
+        values (1, 'ASKING', 24000, 'KRW', '2026-10-20');
       insert into cost_scenarios (id, item_id, method, sale_amount, fee_mode, fee_amount, shipping, packing, transport, expected_minutes)
         values (1, 1, 'BUYBACK', 15000, 'AMOUNT', 0, 0, 0, 0, 20),
                (2, 1, 'DIRECT', 20000, 'AMOUNT', 0, 3000, 0, 0, 80),
@@ -90,6 +93,10 @@ describe("예전 DB에 새 마이그레이션 올리기", () => {
         ["ASKING", 21000, "KRW"],
       ]);
       expect(prices.every((p) => p.fxRateE4 === null && p.fxDate === null && p.componentsMatch === "UNKNOWN" && p.includedInComparison)).toBe(true);
+      expect(listPriceHistory(db, 1).get(1)).toMatchObject([{ amountMinor: 24000, checkedDate: "2026-10-20", sourceName: null }]);
+      const out = buildFullExport({ demo: false, exportedDate: "2026-11-30", sources: listFullExportSources(db, false) });
+      const oldPrice = out.items.find((item) => item.id === 1)?.prices.find((p) => p.id === 1);
+      expect(oldPrice).toMatchObject({ sourceName: "가 장터", previousValues: [{ amount: 24000, sourceName: null }] });
 
       // 계산: 이름 없는 계산 하나씩으로 남고, 방식마다 하나뿐이라 표시 없이도 기준이다
       const scs = listScenarios(db, 1);

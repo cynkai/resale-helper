@@ -314,7 +314,7 @@ describe("기록 한눈에 보기", () => {
     const tl = buildTimeline({
       item: { createdAt: "2026-10-31 16:00:00", chosenMethod: "DIRECT", chosenChannel: "가 장터", chosenEstimate: null, chosenSaleAmount: 24000, chosenAt: "2026-11-05 01:00:00" },
       prices: [{ id: 1, priceType: "ASKING", amountMinor: 20000, currency: "KRW", sourceName: "나 장터", checkedDate: "2026-11-10" }],
-      history: new Map([[1, [{ id: 7, priceType: "ASKING", amountMinor: 22000, currency: "KRW", checkedDate: "2026-11-02" }]]]),
+      history: new Map([[1, [{ id: 7, priceType: "ASKING", amountMinor: 22000, currency: "KRW", checkedDate: "2026-11-02", sourceName: null }]]]),
       posted: [
         { id: 1, postedDate: "2026-11-05", amount: 24000, channel: "가 장터" },
         { id: 2, postedDate: "2026-11-12", amount: 22000, channel: "" },
@@ -336,7 +336,7 @@ describe("기록 한눈에 보기", () => {
     expect(tl[1]!.text).toBe("제안 21,000원 — 받기로 함");
     expect(tl[3]!.text).toBe("[판매 중 희망가] 나 장터 20,000원 확인");
     expect(tl[4]!.text).toBe("개인에게 직접 판매 · 가 장터로 정함 (당시 금액 24,000원)");
-    expect(tl[6]!.text).toContain("22,000원 확인(나중에 바뀜)");
+    expect(tl[6]?.text).toBe("[판매 중 희망가] 당시 출처 미기록 22,000원 확인(나중에 바뀜)");
   });
 
   it("기록이 없으면 등록만 나온다. 외화 자료는 원래 통화로 적는다", () => {

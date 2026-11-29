@@ -176,12 +176,24 @@ describe("같은 매물의 가격 변동 이력", () => {
     const now = listPrices(db, item.id)[0]!;
     expect([now.amountMinor, now.checkedDate]).toEqual([20000, TODAY]);
     expect(listPriceHistory(db, item.id).get(saved.id)!.map((h) => [h.checkedDate, h.amountMinor])).toEqual([["2026-08-01", 20000]]);
+    expect(listPriceHistory(db, item.id).get(saved.id)?.[0]?.sourceName).toBe("장터");
     // 같은 날 다시 눌러도 이력이 늘지 않는다
     expect(recheckPrice(db, item.id, saved.id, TODAY)).toBe(false);
     expect(listPriceHistory(db, item.id).get(saved.id)).toHaveLength(1);
     // 다른 물건의 번호로는 바꿀 수 없다
     const other = createItem(db, false, { ...bookInput, name: "다른 책" });
     expect(recheckPrice(db, other, saved.id, "2026-12-01")).toBe(false);
+  });
+  it("출처 이름만 여러 번 고쳐도 이전 자료는 당시 출처에 대응한다", () => {
+    const item = getItem(db, false, createItem(db, false, bookInput));
+    if (!item) throw new Error("물건 생성 실패");
+    const saved = insertPrice(db, item, price({ sourceName: "장터 A" }), "MANUAL");
+    if (!saved.ok) throw new Error("자료 생성 실패");
+    for (const sourceName of ["장터 B", "장터 C", "장터 C"]) {
+      updatePrice(db, item, saved.id, price({ sourceName }));
+    }
+    expect(listPriceHistory(db, item.id).get(saved.id)?.map((h) => h.sourceName)).toEqual(["장터 A", "장터 B"]);
+    expect(listPrices(db, item.id)).toHaveLength(1);
   });
   it("유형을 바꾸면 당시 유형을 이력에 남기고, 가격 자료를 지우면 이력도 지워진다", () => {
     const item = getItem(db, false, createItem(db, false, bookInput))!;

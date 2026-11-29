@@ -44,6 +44,7 @@ export function PricesSection({ v }: { v: ItemView }) {
                   <li key={h.id}>
                     {h.checkedDate} 확인: {formatMoney(h.amountMinor, h.currency)}
                     {h.priceType !== p.priceType ? ` (당시 유형: ${PRICE_TYPE_INFO[h.priceType].label})` : ""}
+                    {" · 당시 출처 "}{h.sourceName ?? "미기록"}
                   </li>
                 ))}
               </ul>
