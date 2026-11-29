@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "@/lib/db/client";
-import { processCsvImport, readCsvUpload } from "@/lib/db/csv-import";
+import { processCsvImport, readCsvUpload, type CsvImportState } from "@/lib/db/csv-import";
 import { createItem, deletePrice, listAllItems, listPrices, trashItem } from "@/lib/db/repo";
 import { validateItemInput } from "@/lib/domain/item-input";
 
@@ -21,21 +21,47 @@ function item(name: string, isDemo = false) {
 
 async function run(
   target: Parameters<typeof processCsvImport>[1],
-  text: string,
+  content: BlobPart,
   intent?: "preview" | "confirm",
   fingerprint?: string,
   today = TODAY,
-) {
+): Promise<CsvImportState> {
   const form = new FormData();
-  form.set("file", new File([text], "records.csv"));
+  form.set("file", new File([content], "records.csv"));
   if (intent) form.set("intent", intent);
   if (fingerprint) form.set("fingerprint", fingerprint);
   const upload = await readCsvUpload(form);
-  if ("headerError" in upload) throw new Error(upload.headerError);
+  if ("headerError" in upload) return upload;
   return processCsvImport(connection.db, target, upload, today);
 }
 
 describe("CSV 미리보기 후 가져오기", () => {
+  it("일반 CSV로 저장한 한글 물건명이 깨지면 파일 전체를 거부하고 UTF-8로 다시 올릴 수 있다", async () => {
+    // CP949로 인코딩한 ‘한글’. 헤더·코드·다른 행은 모두 올바른 UTF-8이다.
+    const csv = new Blob([`${ITEM_HEADER}\nBOOK,First,GOOD\nBOOK,`, Uint8Array.of(0xc7, 0xd1, 0xb1, 0xdb), ",GOOD"]);
+    const result = await run(ITEMS, csv);
+    expect(listAllItems(connection.db, false).map(({ name }) => name)).toEqual([]);
+    expect(result.headerError).toContain("UTF-8");
+
+    const valid = `\uFEFF${ITEM_HEADER}\nBOOK,한글�,GOOD`;
+    const preview = await run(ITEMS, valid, "preview");
+    expect(preview.preview?.rows.map(row => row.label)).toEqual(["한글�"]);
+    expect(await run(ITEMS, valid, "confirm", preview.preview?.fingerprint)).toMatchObject({ imported: 1 });
+    expect(listAllItems(connection.db, false).map(({ name }) => name)).toEqual(["한글�"]);
+  });
+
+  it("잘린 UTF-8 문자가 있는 가격 자료는 미리보기 또는 가져오기에 포함하지 않는다", async () => {
+    const itemId = item("인코딩 확인용");
+    const target = { kind: "prices", isDemo: false, itemId } as const;
+    const csv = new Blob([`${PRICE_HEADER}\nASKING,12000,장터,${TODAY},ID-`, Uint8Array.of(0xe3, 0x81)]);
+    for (const intent of ["preview", "confirm", undefined] as const) {
+      const result = await run(target, csv, intent);
+      expect(result.headerError).toContain("UTF-8");
+      expect(result.preview).toBeUndefined();
+    }
+    expect(listPrices(connection.db, itemId)).toEqual([]);
+  });
+
   it("물건 검사는 쓰지 않고, 새 중복이 생기면 수정한 계획의 확인을 다시 받는다", async () => {
     const csv = [ITEM_HEADER, "CONSOLE,기기 1,GOOD", "ELECTRONICS,기기 2,FAIR", "BOOK,오류,WRONG"].join("\n");
     const preview = await run(ITEMS, csv, "preview");

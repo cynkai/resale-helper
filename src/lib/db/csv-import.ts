@@ -37,18 +37,25 @@ export async function readCsvUpload(fd: FormData): Promise<CsvUpload | { headerE
   const file = fd.get("file");
   if (!(file instanceof File) || file.size === 0) return { headerError: "CSV 파일을 선택해 주세요." };
   if (file.size > MAX_CSV_BYTES) return { headerError: "파일이 너무 큽니다(최대 1MB)." };
+  let bytes: Uint8Array;
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const fingerprint = fd.get("fingerprint");
-    return {
-      text: new TextDecoder().decode(bytes),
-      fileHash: createHash("sha256").update(bytes).digest("hex"),
-      intent,
-      fingerprint: typeof fingerprint === "string" ? fingerprint : null,
-    };
+    bytes = new Uint8Array(await file.arrayBuffer());
   } catch {
     return { headerError: "CSV 파일을 읽지 못했습니다. 파일을 다시 선택해 주세요." };
   }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return { headerError: "CSV 파일을 UTF-8로 읽을 수 없습니다. 원본에서 한글이 제대로 보이는지 확인한 뒤 CSV UTF-8 형식으로 다시 저장해 주세요." };
+  }
+  const fingerprint = fd.get("fingerprint");
+  return {
+    text,
+    fileHash: createHash("sha256").update(bytes).digest("hex"),
+    intent,
+    fingerprint: typeof fingerprint === "string" ? fingerprint : null,
+  };
 }
 
 function finishImport<Value>(
