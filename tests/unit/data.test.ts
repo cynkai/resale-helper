@@ -19,6 +19,7 @@ import {
   listFullExportSources,
   listPrices,
   listPricesForDedup,
+  listTrashedPrices,
   listScenarios,
   recheckPrice,
   setChosenMethod,
@@ -334,7 +335,7 @@ describe("계산의 기준 자료 삭제", () => {
     expect(listPrices(db, item.id).find((p) => p.id === saved.id)).toBeUndefined();
     expect(basisIssues(trashed, undefined, TODAY)).toEqual(["BASIS_DELETED"]);
     // 완전히 지우면 id는 비지만 유형 스냅샷으로 '삭제됨'을 알 수 있다
-    purgePrice(db, false, saved.id);
+    purgePrice(db, false, saved.id, listTrashedPrices(db, false, saved.id)[0]!.revision);
     const sc = listScenarios(db, item.id)[0]!;
     expect(sc.basisPriceRecordId).toBeNull();
     expect(sc.basisPriceType).toBe("BUYBACK_QUOTE");
@@ -479,7 +480,7 @@ describe("CSV", () => {
 
     for (const record of records) {
       deletePrice(db, item.id, record.id);
-      purgePrice(db, false, record.id);
+      purgePrice(db, false, record.id, listTrashedPrices(db, false, record.id)[0]!.revision);
     }
     const plan = planCsvImport(csv, TODAY, [], item);
     expect(plan.errors).toEqual([]);

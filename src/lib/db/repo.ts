@@ -245,8 +245,12 @@ export function trashItem(db: Db, isDemo: boolean, id: number): void {
 
 const trashed = (isDemo: boolean) => and(eq(items.isDemo, isDemo), isNotNull(items.deletedAt))!;
 
+function withTrashRevision<T extends object>(row: T) {
+  return { ...row, revision: createHash("sha256").update(JSON.stringify(row)).digest("hex") };
+}
+
 /** 휴지통의 물건(최근에 넣은 것부터)과 딸린 자료 건수. */
-export function listTrashedItems(db: Db, isDemo: boolean) {
+export function listTrashedItems(db: Db, isDemo: boolean, id?: number) {
   return db
     .select({
       item: items,
@@ -258,9 +262,9 @@ export function listTrashedItems(db: Db, isDemo: boolean) {
       postedCount: sql<number>`(select count(*) from posted_prices p where p.item_id = "items"."id")`,
     })
     .from(items)
-    .where(trashed(isDemo))
+    .where(and(trashed(isDemo), id === undefined ? undefined : eq(items.id, id)))
     .orderBy(desc(items.deletedAt), desc(items.id))
-    .all();
+    .all().map(withTrashRevision);
 }
 
 export function countTrashedItems(db: Db, isDemo: boolean): number {
@@ -273,8 +277,12 @@ export function restoreItem(db: Db, isDemo: boolean, id: number): void {
 }
 
 /** 휴지통의 물건 하나를 완전히 지운다(딸린 자료도 함께). 살아 있는 물건은 지우지 않는다. */
-export function purgeItem(db: Db, isDemo: boolean, id: number): void {
-  db.delete(items).where(and(eq(items.id, id), trashed(isDemo))).run();
+export function purgeItem(db: Db, isDemo: boolean, id: number, revision: string): boolean {
+  return db.transaction((tx) => {
+    const [row] = listTrashedItems(tx, isDemo, id);
+    if (!row || row.revision !== revision) return false;
+    return tx.delete(items).where(and(eq(items.id, id), trashed(isDemo))).run().changes === 1;
+  }, { behavior: "immediate" });
 }
 
 /** 물건 여러 개를 한 번에 등록한다(전부 성공하거나 전부 실패). */
@@ -526,7 +534,7 @@ export function deletePrices(db: Db, itemId: number, ids: number[]): number {
 const trashedPrice = (isDemo: boolean) => and(eq(priceRecords.isDemo, isDemo), isNotNull(priceRecords.deletedAt))!;
 
 /** 휴지통의 가격 자료(살아 있는 물건의 것만, 최근에 넣은 것부터). 물건째 휴지통에 간 자료는 물건과 함께 보인다. */
-export function listTrashedPrices(db: Db, isDemo: boolean) {
+export function listTrashedPrices(db: Db, isDemo: boolean, id?: number) {
   return db
     .select({
       p: priceRecords,
@@ -535,9 +543,9 @@ export function listTrashedPrices(db: Db, isDemo: boolean) {
     })
     .from(priceRecords)
     .innerJoin(items, eq(items.id, priceRecords.itemId))
-    .where(and(trashedPrice(isDemo), live(isDemo)))
+    .where(and(trashedPrice(isDemo), live(isDemo), id === undefined ? undefined : eq(priceRecords.id, id)))
     .orderBy(desc(priceRecords.deletedAt), desc(priceRecords.id))
-    .all();
+    .all().map(withTrashRevision);
 }
 
 /** 휴지통에 있는 가격 자료 수. itemId를 주면 그 물건의 것만, 아니면 살아 있는 물건 전체의 것. */
@@ -562,8 +570,12 @@ export function restorePrice(db: Db, isDemo: boolean, id: number): number | null
 }
 
 /** 휴지통의 가격 자료 하나를 완전히 지운다(그 자료를 기준으로 삼은 계산은 "기준 자료 삭제됨"으로 남는다). */
-export function purgePrice(db: Db, isDemo: boolean, id: number): void {
-  db.delete(priceRecords).where(and(eq(priceRecords.id, id), trashedPrice(isDemo))).run();
+export function purgePrice(db: Db, isDemo: boolean, id: number, revision: string): boolean {
+  return db.transaction((tx) => {
+    const [row] = listTrashedPrices(tx, isDemo, id);
+    if (!row || row.revision !== revision) return false;
+    return tx.delete(priceRecords).where(and(eq(priceRecords.id, id), trashedPrice(isDemo))).run().changes === 1;
+  }, { behavior: "immediate" });
 }
 
 function readTrashSnapshot(db: Db, isDemo: boolean) {
@@ -571,13 +583,8 @@ function readTrashSnapshot(db: Db, isDemo: boolean) {
   const prices = listTrashedPrices(db, isDemo);
   const revision = createHash("sha256").update(JSON.stringify({
     isDemo,
-    items: rows.map(({ item, ...counts }) => ({
-      id: item.id, deletedAt: item.deletedAt, name: item.name, category: item.category, identifier: item.identifier, ...counts,
-    })),
-    prices: prices.map(({ p, itemName, historyCount }) => ({
-      id: p.id, itemId: p.itemId, deletedAt: p.deletedAt, priceType: p.priceType, amount: p.amountMinor, currency: p.currency,
-      sourceName: p.sourceName, checkedDate: p.checkedDate, itemName, historyCount,
-    })),
+    items: rows.map(({ revision }) => revision),
+    prices: prices.map(({ revision }) => revision),
   })).digest("hex");
   return { rows, prices, revision };
 }

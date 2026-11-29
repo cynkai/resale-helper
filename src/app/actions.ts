@@ -107,9 +107,8 @@ export async function restoreItemAction(fd: FormData): Promise<void> {
 
 export async function purgeItemAction(fd: FormData): Promise<void> {
   const id = intId(s(fd, "itemId"));
-  if (id === null) return;
-  repo.purgeItem(getDb(), await isDemoMode(), id);
-  revalidatePath("/trash");
+  const removed = id !== null && repo.purgeItem(getDb(), await isDemoMode(), id, s(fd, "trashRevision"));
+  finishTrashPurge(removed);
 }
 
 export async function emptyTrashAction(fd: FormData): Promise<void> {
@@ -136,9 +135,13 @@ export async function restorePriceAction(fd: FormData): Promise<void> {
 
 export async function purgePriceAction(fd: FormData): Promise<void> {
   const id = intId(s(fd, "priceId"));
-  if (id === null) return;
-  repo.purgePrice(getDb(), await isDemoMode(), id);
+  const removed = id !== null && repo.purgePrice(getDb(), await isDemoMode(), id, s(fd, "trashRevision"));
+  finishTrashPurge(removed);
+}
+
+function finishTrashPurge(removed: boolean): never {
   revalidatePath("/trash");
+  redirect(removed ? "/trash" : "/trash?changed=row");
 }
 
 const BULK_ITEM_OPS = ["LISTED", "OWNED", "TRASH"] as const;

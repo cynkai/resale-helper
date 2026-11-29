@@ -8,6 +8,7 @@ import {
   insertPrice,
   listPriceHistory,
   listPricesForDedup,
+  listTrashedPrices,
   purgePrice,
   restorePrice,
   updatePrice,
@@ -48,7 +49,10 @@ describe("가격 수정 복구", () => {
     const saved = insertPrice(connection.db, owner, priceInput(), "MANUAL");
     if (!saved.ok) throw new Error("Missing price fixture");
     if (state !== "other-item") deletePrice(connection.db, owner.id, saved.id);
-    if (state === "purged") purgePrice(connection.db, false, saved.id);
+    if (state === "purged") {
+      const [row] = listTrashedPrices(connection.db, false, saved.id);
+      purgePrice(connection.db, false, saved.id, row!.revision);
+    }
     const records = listPricesForDedup(connection.db, owner.id);
 
     // When

@@ -20,6 +20,7 @@ import {
   listItems,
   listOffers,
   listPrices,
+  listTrashedItems,
   setOfferStatus,
 } from "@/lib/db/repo";
 import { buildComparison } from "@/lib/domain/compare";
@@ -222,7 +223,7 @@ describe("받은 제안 저장", () => {
     const it0 = listItems(db, false)[0]!.item;
     expect(JSON.stringify(buildComparison(it0, listPrices(db, id), TODAY, null))).not.toContain("15000");
     trashItem(db, false, id);
-    purgeItem(db, false, id);
+    purgeItem(db, false, id, listTrashedItems(db, false, id)[0]!.revision);
     expect(listOffers(db, id)).toHaveLength(0);
   });
 
