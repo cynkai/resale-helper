@@ -129,7 +129,7 @@ describe("읽지 못하면 채우지 않는다", () => {
   });
   it("판매 상태는 분명한 값만 받는다(예약·알 수 없는 값은 비움)", () => {
     expect(statusFromAvailability("https://schema.org/InStock")).toBe("ON_SALE");
-    expect(statusFromAvailability("http://schema.org/OutOfStock")).toBe("SOLD");
+    expect(statusFromAvailability("http://schema.org/OutOfStock")).toBeNull();
     expect(statusFromAvailability("SoldOut")).toBe("SOLD");
     for (const v of ["https://schema.org/LimitedAvailability", "https://schema.org/PreOrder", "판매완료", "", null, 1]) {
       expect(statusFromAvailability(v), String(v)).toBeNull();
@@ -143,6 +143,16 @@ describe("읽지 못하면 채우지 않는다", () => {
     ];
     const r = extract(page(ld(p)), JOONGNA);
     expect(r.supported && r.clip.price).toBeNull();
+  });
+  it.each([
+    { "@type": "AggregateOffer" },
+    { "@type": ["Offer", "https://schema.org/AggregateOffer"] },
+    { offerCount: 3, lowPrice: 9000, highPrice: 17000 },
+    { "@type": "Demand" },
+  ])("여러 판매처의 가격이나 구매 희망 가격을 개별 매물의 가격으로 제안하지 않는다 (%j)", (fields) => {
+    const offers = { price: 12000, priceCurrency: "KRW", availability: "InStock", ...fields };
+    const draft = buildDraft(extract(page(ld(product({}, { offers: [offers] }))), JOONGNA), "2026-11-30");
+    expect(draft).toMatchObject({ amount: "", priceType: "", externalId: "123456789" });
   });
 });
 
@@ -166,6 +176,11 @@ describe("미리보기 초기값", () => {
     expect(on).toMatchObject({ priceType: "ASKING", amount: "1000", condition: "", checkedDate: TODAY, sourceName: "중고나라", memo: "가상 헤드폰 X1" });
     const sold = buildDraft(extract(page(ld(product({ price: 1000, availability: "https://schema.org/SoldOut" }))), JOONGNA), TODAY);
     expect(sold.priceType).toBe("SOLD_LISTING");
+  });
+  it("재고 없음만 표시한 단일 매물은 금액을 보여 주고 판매 유형은 직접 고르게 한다", () => {
+    const listing = page(ld(product({ price: 12000, availability: "https://schema.org/OutOfStock" })));
+    const draft = buildDraft(extract(listing, "https://used.example/listings/77"), TODAY);
+    expect(draft).toMatchObject({ amount: "12000", priceType: "" });
   });
   it("판매 상태를 못 읽으면 유형을 비워 사용자가 고르게 한다. 지원하지 않는 페이지는 주소만 넘긴다", () => {
     expect(buildDraft(extract(page(""), BUNJANG), TODAY)).toMatchObject({ priceType: "", amount: "" });

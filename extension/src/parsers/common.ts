@@ -34,11 +34,17 @@ export function findProducts(doc: Document): Json[] {
   return out;
 }
 
-function firstOffer(product: Json): Json | null {
-  const o = product["offers"];
-  if (isObj(o)) return o;
-  if (Array.isArray(o) && o.length === 1 && isObj(o[0])) return o[0];
-  return null; // 여러 offer가 있으면 어느 것이 이 매물 가격인지 알 수 없다.
+function singleOffer(product: Json): Json | null {
+  const offers = product["offers"];
+  if (Array.isArray(offers) && offers.length !== 1) return null;
+  const offer = Array.isArray(offers) ? offers[0] : offers;
+  if (!isObj(offer) || "offerCount" in offer || "lowPrice" in offer || "highPrice" in offer || "offers" in offer) return null;
+  const type = offer["@type"];
+  if (type !== undefined) {
+    const types = Array.isArray(type) ? type : [type];
+    if (!types.length || !types.every((t) => t === "Offer" || t === "https://schema.org/Offer" || t === "http://schema.org/Offer")) return null;
+  }
+  return offer;
 }
 
 /** 330000, "330000", "470000.0" → 정수 원. 그 밖(음수, 소수점 이하 값, 문자 섞임)은 null. */
@@ -55,7 +61,7 @@ export function statusFromAvailability(v: unknown): ListingStatus | null {
   if (typeof v !== "string") return null;
   const key = v.replace(/^https?:\/\/schema\.org\//i, "").toLowerCase();
   if (key === "instock") return "ON_SALE";
-  if (key === "soldout" || key === "outofstock") return "SOLD";
+  if (key === "soldout") return "SOLD";
   return null;
 }
 
@@ -92,7 +98,7 @@ export function readProduct(doc: Document, base: Pick<ClipResult, "sourceName" |
     return result;
   }
   const product = products[0]!;
-  const offer = firstOffer(product);
+  const offer = singleOffer(product);
   // 다른 매물의 구조화 정보가 한 개만 있어도 현재 매물의 값으로 쓰지 않는다.
   for (const address of [product["url"], offer?.["url"]]) {
     if (address === undefined) continue;
@@ -120,7 +126,7 @@ export function readProduct(doc: Document, base: Pick<ClipResult, "sourceName" |
   if (typeof name === "string" && name.trim() !== "") result.title = name.trim().slice(0, 200);
 
   const currency = offer?.["priceCurrency"];
-  if (!offer) result.problems.push("가격 정보를 찾지 못했습니다. 직접 입력해 주세요.");
+  if (!offer) result.problems.push("이 매물 한 건의 가격 정보를 확인하지 못했습니다. 직접 입력해 주세요.");
   else if (currency !== "KRW") result.problems.push("원화 가격이 아니거나 통화를 알 수 없습니다. 직접 입력해 주세요.");
   else {
     result.price = wonFromOfferPrice(offer["price"]);
