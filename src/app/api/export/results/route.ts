@@ -11,10 +11,13 @@ import { todayYmd } from "@/lib/today";
 
 // 판매 결과 돌아보기의 물건별 기록을 CSV로 내보낸다. 현재 모드의 자료만. 합계 행은 없다.
 export async function GET(req: Request) {
-  const demo = await isDemoMode();
   const query = new URL(req.url).searchParams;
-  const raw = query.get("month") ?? undefined;
-  const month = isMonthKey(raw) ? raw : null;
+  const months = query.getAll("month");
+  if (months.length > 1 || (months.length === 1 && !isMonthKey(months[0]))) {
+    return new Response("잘못된 판매 월 조건입니다. YYYY-MM 형식의 월을 하나만 지정해 주세요.", { status: 400 });
+  }
+  const month = months[0] ?? null;
+  const demo = await isDemoMode();
   const redirect = redirectStaleReportExport("results", query, demo, month ? `month=${month}` : "");
   if (redirect) return redirect;
   const db = getDb();

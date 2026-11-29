@@ -25,6 +25,27 @@ async function registerItem(page: Page, category: "BOOK" | "CONSOLE", name: stri
   await expect(page).toHaveURL(/\/items\/\d+$/);
 }
 
+test("판매 결과 CSV는 잘못되거나 반복된 월 조건으로 파일을 내려주지 않는다", async ({ request }) => {
+  // Given
+  const queries = [
+    "month=2020-13",
+    "month=2020-2",
+    "month=",
+    "month=2020-02&month=2020-03",
+    "month=2020-02&month=2020-02",
+  ];
+
+  // When
+  const responses = await Promise.all(queries.map(query => request.get(`/api/export/results?${query}`)));
+
+  // Then
+  for (const response of responses) {
+    expect(response.status()).toBe(400);
+    expect(response.headers()["content-disposition"]).toBeUndefined();
+    expect(response.headers()["content-type"]).not.toContain("text/csv");
+  }
+});
+
 test("판단·카테고리를 함께 고르면 현재 조건의 CSV가 화면 순서를 따르고 전체 CSV와 건수는 유지된다", async ({ page }) => {
   const books = ["배분 도서 하, 개정판", '배분 도서 가 "2판"'];
   for (const name of books) await registerItem(page, "BOOK", name);
