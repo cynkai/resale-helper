@@ -7,6 +7,7 @@ import {
   importItemsCsvAction,
   saveExtensionIdAction,
   createSnapshotAction,
+  checkSnapshotAction,
   checkDbHealthAction,
   type DbHealthState,
   saveCostPresetAction,
@@ -273,6 +274,21 @@ export function SnapshotButton() {
       </button>
       <span role="status" className={state.ok ? "text-sm text-teal-900" : "text-sm text-red-800"} data-testid="snapshot-status">
         {state.message}
+      </span>
+    </form>
+  );
+}
+
+export function SnapshotCheckButton({ name }: { name: string }) {
+  const [state, action, pending] = useActionState<FormState, FormData>(checkSnapshotAction, {});
+  return (
+    <form action={action} className="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="name" value={name} />
+      <button type="submit" className="btn px-2 py-1 text-xs" disabled={pending}>
+        {pending ? "검사 중…" : "복구 전 검사"}
+      </button>
+      <span role="status" className={state.ok ? "text-teal-900" : "text-red-800"}>
+        {pending ? "" : state.message}
       </span>
     </form>
   );

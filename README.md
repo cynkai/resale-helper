@@ -61,7 +61,7 @@ pnpm dev
 
 - **테스트 및 빌드**: `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm build` · `pnpm test:e2e`
 - **브라우저 확장 빌드**: `pnpm ext:build` (설치 및 토큰 연결 절차는 [docs/integrations.md](docs/integrations.md) 참고)
-- **백업 및 복구**: 화면 하단에서 `.db` 백업 파일을 내려받을 수 있으며, 앱을 끈 뒤 `pnpm db:restore <백업 파일>`로 복구합니다.
+- **백업 및 복구** — 화면 하단에서 `.db` 백업 파일을 내려받고, `pnpm db:restore --check <백업 파일>`로 먼저 검사할 수 있습니다. 실제 복구는 앱을 끈 뒤 `pnpm db:restore <백업 파일>`로 실행합니다.
 
 ---
 

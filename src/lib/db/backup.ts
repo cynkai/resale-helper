@@ -3,27 +3,35 @@
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
+import { backupSchemaError } from "./backup-schema";
 
 const REQUIRED_TABLES = ["items", "price_records", "cost_scenarios", "sale_results", "__drizzle_migrations"];
 
 export type BackupCheck = { ok: true; items: number; prices: number } | { ok: false; error: string };
 
-function checkContents(db: Database.Database): BackupCheck {
+function checkContents(db: Database.Database, archiveOnly = false): BackupCheck {
   const integrity = db.pragma("integrity_check", { simple: true });
   if (integrity !== "ok") return { ok: false, error: `파일이 손상되었습니다(integrity_check: ${String(integrity)}).` };
   const tables = new Set(db.prepare<[], string>("select name from sqlite_master where type = 'table'").pluck().all());
   const missing = REQUIRED_TABLES.filter((t) => !tables.has(t));
   if (missing.length > 0) return { ok: false, error: `이 앱의 백업 파일이 아닙니다(없는 테이블: ${missing.join(", ")}).` };
+  if (!archiveOnly) {
+    const schemaError = backupSchemaError(db, tables);
+    if (schemaError) return { ok: false, error: schemaError };
+    const broken = db.prepare<[], string>('select "table" from pragma_foreign_key_check limit 1').pluck().get();
+    if (broken !== undefined) return { ok: false, error: `끊어진 참조가 있습니다(foreign_key_check: ${broken}).` };
+  }
   const count = (table: "items" | "price_records") =>
     db.prepare<[], number>(`select count(*) from ${table} where is_demo = 0`).pluck().get() ?? 0;
   return { ok: true, items: count("items"), prices: count("price_records") };
 }
 
-export function validateBackup(file: string): BackupCheck {
+export function validateBackup(file: string, { archiveOnly = false } = {}): BackupCheck {
   try {
     const source = new Database(file, { readonly: true, fileMustExist: true });
     try {
-      return checkContents(source);
+      source.exec("BEGIN");
+      return checkContents(source, archiveOnly);
     } finally {
       source.close();
     }

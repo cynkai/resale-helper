@@ -105,6 +105,34 @@ describe("백업 사본", () => {
     live.close();
   });
 
+  it("끊어진 참조가 있어도 자료를 고치기 전에 사본을 보관할 수 있다", () => {
+    const { sqlite, close } = openDb(dbPath);
+    try {
+      sqlite.pragma("foreign_keys = OFF");
+      sqlite.prepare("insert into sale_results (item_id, channel, sold_date, amount) values (?, ?, ?, ?)").run(123, "장터", "2026-11-01", 1000);
+      const archived = createSnapshot(sqlite, dbPath);
+      expect(archived.ok).toBe(true);
+      if (!archived.ok) return;
+      const file = path.join(snapshotDir(dbPath), archived.snapshot.name);
+      expect(validateBackup(file)).toMatchObject({ ok: false, error: expect.stringContaining("foreign_key_check") });
+    } finally {
+      close();
+    }
+  });
+
+  it("사본 이름이어도 다른 파일을 가리키는 링크와 디렉터리는 목록과 검사 대상에서 제외한다", () => {
+    const dir = snapshotDir(dbPath);
+    fs.mkdirSync(dir, { recursive: true });
+    const name = "resale-20261117-120405.db";
+    fs.writeFileSync(dbPath, "원본");
+    fs.symlinkSync(dbPath, path.join(dir, name));
+    fs.mkdirSync(path.join(dir, "resale-20261118-120405.db"));
+    expect(listSnapshots(dbPath)).toEqual([]);
+    expect(snapshotPath(dbPath, name)).toBeNull();
+    expect(deleteSnapshot(dbPath, name)).toBe(false);
+    expect(fs.readFileSync(dbPath, "utf8")).toBe("원본");
+  });
+
   it("사본이 없으면 빈 목록", () => {
     expect(listSnapshots(dbPath)).toEqual([]);
   });
