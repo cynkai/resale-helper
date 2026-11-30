@@ -21,6 +21,26 @@ const DAANGN = "https://www.daangn.com/kr/buy-sell/%EA%B0%80%EC%83%81-x1-ab1cdef
 const JOONGNA = "https://web.joongna.com/product/123456789#popup-1";
 const BUNJANG = "https://m.bunjang.co.kr/products/987654321?ref_source=test";
 
+describe("상품 유형 표기에 따른 매물 식별", () => {
+  it.each([
+    { type: "https://schema.org/Product" },
+    { type: ["Thing", "http://schema.org/Product"] },
+  ])("일반 상품 한 건의 전체 유형 주소 $type를 읽는다", ({ type }) => {
+    const listing = product({ price: 25000, availability: "InStock" }, { "@type": type });
+    const other = product({ price: 8000 }, { "@type": "https://example.com/Product" });
+    const draft = buildDraft(extract(page(ld({ "@graph": [listing, other] })), "https://used.example/item/3"), "2026-11-30");
+    expect(draft).toMatchObject({ amount: "25000", priceType: "ASKING", memo: "가상 헤드폰 X1" });
+  });
+
+  it.each([JOONGNA, "https://used.example/item/3"])("전체 유형 주소와 짧은 이름이 섞인 두 매물의 값을 비운다 (%s)", (url) => {
+    const listing = product({ price: 25000, availability: "SoldOut" }, { "@type": "https://schema.org/Product" });
+    const related = product({ price: 8000, availability: "InStock" }, { name: "추천 상품" });
+    const draft = buildDraft(extract(page(ld(listing) + ld(related)), url), "2026-11-30");
+    expect(draft).toMatchObject({ amount: "", priceType: "", memo: "" });
+    expect(draft.problems.length).toBeGreaterThan(0);
+  });
+});
+
 describe("매물 상세 페이지만 읽는다", () => {
   it("목록·검색 결과·다른 사이트는 지원하지 않는 페이지로 처리한다", () => {
     for (const href of [

@@ -9,9 +9,8 @@ function isObj(v: unknown): v is Json {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function typeIs(v: Json, name: string): boolean {
-  const t = v["@type"];
-  return t === name || (Array.isArray(t) && t.includes(name));
+function isSchemaType(value: unknown, name: "Product" | "Offer"): boolean {
+  return value === name || value === `https://schema.org/${name}` || value === `http://schema.org/${name}`;
 }
 
 /** 문서의 JSON-LD에서 Product 노드를 찾는다(최상위, 배열, @graph 안). 해석할 수 없는 스크립트는 건너뛴다. */
@@ -20,7 +19,9 @@ export function findProducts(doc: Document): Json[] {
   const visit = (v: unknown) => {
     if (Array.isArray(v)) v.forEach(visit);
     else if (isObj(v)) {
-      if (typeIs(v, "Product")) out.push(v);
+      const type = v["@type"];
+      const types = Array.isArray(type) ? type : [type];
+      if (types.some((t) => isSchemaType(t, "Product"))) out.push(v);
       if (Array.isArray(v["@graph"])) v["@graph"].forEach(visit);
     }
   };
@@ -42,7 +43,7 @@ function singleOffer(product: Json): Json | null {
   const type = offer["@type"];
   if (type !== undefined) {
     const types = Array.isArray(type) ? type : [type];
-    if (!types.length || !types.every((t) => t === "Offer" || t === "https://schema.org/Offer" || t === "http://schema.org/Offer")) return null;
+    if (!types.length || !types.every((t) => isSchemaType(t, "Offer"))) return null;
   }
   return offer;
 }
