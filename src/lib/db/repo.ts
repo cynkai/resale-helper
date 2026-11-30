@@ -1101,26 +1101,18 @@ export type TriageCandidate = {
   basisRecords: PriceRecord[];
 };
 
+const unsoldStatus = inArray(items.status, ["OWNED", "LISTED"]);
+
 /** 현재 모드에서 아직 팔지 않은(보유 중·판매 중) 물건과 그 시나리오·기준 자료. */
 export function listTriageCandidates(db: Db, isDemo: boolean): TriageCandidate[] {
-  const its = db
-    .select()
-    .from(items)
-    .where(and(live(isDemo), inArray(items.status, ["OWNED", "LISTED"])))
-    .orderBy(asc(items.id))
-    .all();
+  const scope = and(live(isDemo), unsoldStatus);
+  const its = db.select().from(items).where(scope).orderBy(asc(items.id)).all();
   if (its.length === 0) return [];
-  const ids = its.map((i) => i.id);
-  const scs = db.select().from(costScenarios).where(inArray(costScenarios.itemId, ids)).orderBy(asc(costScenarios.id)).all();
-  const basisIds = scs.map((s) => s.basisPriceRecordId).filter((x): x is number => x !== null);
-  const recs =
-    basisIds.length > 0
-      ? db
-          .select()
-          .from(priceRecords)
-          .where(and(inArray(priceRecords.id, basisIds), eq(priceRecords.isDemo, isDemo), livePrice))
-          .all()
-      : [];
+  const ids = db.select({ id: items.id }).from(items).where(scope);
+  const scopedScenarios = inArray(costScenarios.itemId, ids);
+  const scs = db.select().from(costScenarios).where(scopedScenarios).orderBy(asc(costScenarios.id)).all();
+  const basisIds = db.select({ id: costScenarios.basisPriceRecordId }).from(costScenarios).where(scopedScenarios);
+  const recs = db.select().from(priceRecords).where(and(inArray(priceRecords.id, basisIds), eq(priceRecords.isDemo, isDemo), livePrice)).all();
   const scsBy = byItem(scs);
   const recsBy = byItem(recs);
   return its.map((item) => ({
@@ -1134,14 +1126,10 @@ export function listTriageCandidates(db: Db, isDemo: boolean): TriageCandidate[]
 
 /** 현재 모드에서 아직 팔지 않은 물건과 그 가격 자료·시나리오 전체. */
 export function listCheckupSources(db: Db, isDemo: boolean) {
-  const its = db
-    .select()
-    .from(items)
-    .where(and(live(isDemo), inArray(items.status, ["OWNED", "LISTED"])))
-    .orderBy(asc(items.id))
-    .all();
+  const scope = and(live(isDemo), unsoldStatus);
+  const its = db.select().from(items).where(scope).orderBy(asc(items.id)).all();
   if (its.length === 0) return [];
-  const ids = its.map((i) => i.id);
+  const ids = db.select({ id: items.id }).from(items).where(scope);
   const prices = db
     .select()
     .from(priceRecords)
