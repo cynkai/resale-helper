@@ -6,7 +6,7 @@ import { savePriceAction, type FormState } from "@/app/actions";
 import { EditConflictNotice } from "./EditConflictNotice";
 import { Field } from "./ui";
 import { suggestFromUrl } from "@/lib/domain/url-suggest";
-import { itemDetailHref } from "@/lib/domain/next-step";
+import { itemDetailHref, priceEditHref } from "@/lib/domain/next-step";
 import {
   BUNDLE_LABEL,
   BUNDLE_TYPES,
@@ -90,7 +90,7 @@ export function PriceForm({
         </>
       ) : null}
       {state.stale && state.message && priceId !== undefined ? (
-        <EditConflictNotice message={state.message} href={`/items/${itemId}/prices/${priceId}/edit`} />
+        <EditConflictNotice message={state.message} href={priceEditHref(itemId, priceId, listQuery)} />
       ) : state.message ? (
         <p role="alert" className="warn">
           {state.message}

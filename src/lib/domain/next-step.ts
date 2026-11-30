@@ -36,6 +36,11 @@ export function itemDetailHref(itemId: number, listQuery = ""): string {
   return listQuery ? `/items/${itemId}?${new URLSearchParams({ list: listQuery })}` : `/items/${itemId}`;
 }
 
+export function priceEditHref(itemId: number, priceId: number, listQuery = ""): string {
+  const path = `/items/${itemId}/prices/${priceId}/edit`;
+  return listQuery ? `${path}?${new URLSearchParams({ list: listQuery })}` : path;
+}
+
 export function nextStepHref(itemId: number, step: NextStepCode, listQuery = ""): string {
   const target = NEXT_STEP_TARGET[step];
   if (target.startsWith("#")) return itemDetailHref(itemId, listQuery) + target;
