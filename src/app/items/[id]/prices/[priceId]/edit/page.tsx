@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PriceForm } from "@/components/PriceForm";
 import { getDb } from "@/lib/db/client";
@@ -34,7 +33,7 @@ export default async function EditPricePage({
   return (
     <div className="space-y-4">
       <p className="text-sm">
-        <Link href={`${itemDetailHref(item.id, listQuery)}#prices`} className="underline">← {item.name}</Link>
+        <a href={`${itemDetailHref(item.id, listQuery)}#prices`} className="underline">← {item.name}</a>
       </p>
       <h1 className="text-xl font-bold">가격 자료 수정</h1>
       {price.priceType === "VERIFIED_SALE" ? (

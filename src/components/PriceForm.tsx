@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState, useRef, useState } from "react";
 import { savePriceAction, type FormState } from "@/app/actions";
 import { EditConflictNotice } from "./EditConflictNotice";
@@ -284,9 +283,9 @@ export function PriceForm({
             저장하고 하나 더 추가
           </button>
         ) : null}
-        <Link href={`${itemDetailHref(itemId, listQuery)}#prices`} className="btn">
+        <a href={`${itemDetailHref(itemId, listQuery)}#prices`} className="btn">
           취소
-        </Link>
+        </a>
       </div>
     </form>
   );
