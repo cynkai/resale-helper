@@ -1,5 +1,7 @@
 // 팝업. 모든 동작은 사용자의 클릭에서만 시작한다(백그라운드 스크립트·콘텐츠 스크립트 없음).
 import { APP_ORIGIN, AppError, SaveOutcomeUnknown, editUrl, importOne, searchItems } from "./api";
+import { parseAmount } from "../../src/lib/domain/money";
+import { CONDITION_LABEL, ITEM_STATUS_LABEL } from "../../src/lib/domain/types";
 import type { ExtractResult } from "./parsers";
 import { buildDraft, parseLastItem, toRecord, type LastItem, type PreviewDraft } from "./suggest";
 
@@ -70,6 +72,7 @@ function fill(d: PreviewDraft): void {
     ? "페이지에 표시된 판매 상태에서 제안한 값입니다. 맞는지 확인해 주세요."
     : "판매 상태를 읽지 못했습니다. 페이지를 보고 직접 골라 주세요.";
   ($("amount") as HTMLInputElement).value = d.amount;
+  $<HTMLInputElement>("productIdentifier").value = "";
   ($("condition") as HTMLSelectElement).value = d.condition;
   ($("checkedDate") as HTMLInputElement).value = d.checkedDate;
   ($("checkedDate") as HTMLInputElement).max = d.checkedDate;
@@ -89,13 +92,14 @@ function fill(d: PreviewDraft): void {
   $("preview").hidden = false;
 }
 
-function itemRadio(id: number, text: string): HTMLLabelElement {
+function itemRadio(id: number, name: string, detail: string): HTMLLabelElement {
   const label = document.createElement("label");
   const radio = document.createElement("input");
   radio.type = "radio";
   radio.name = "item";
   radio.value = String(id);
-  label.append(radio, document.createTextNode(text));
+  radio.dataset.label = name;
+  label.append(radio, document.createTextNode(`#${id} · ${name}${detail}`));
   return label;
 }
 
@@ -103,7 +107,7 @@ function itemRadio(id: number, text: string): HTMLLabelElement {
 async function showLastItem(revision: number): Promise<void> {
   const last = parseLastItem((await chrome.storage.local.get(LAST_ITEM_KEY))[LAST_ITEM_KEY]);
   if (!last || revision !== itemRevision) return;
-  $("items").replaceChildren(itemRadio(last.id, `${last.label} — 지난번에 고른 물건`));
+  $("items").replaceChildren(itemRadio(last.id, last.label, " — 지난번에 고른 물건"));
 }
 
 async function findItems(): Promise<void> {
@@ -117,7 +121,12 @@ async function findItems(): Promise<void> {
     if (revision !== itemRevision) return;
     const box = $("items");
     box.replaceChildren(
-      ...items.map((it) => itemRadio(it.id, `${it.name}${it.identifier ? ` (${it.identifier})` : ""}`)),
+      ...items.map((it) => {
+        const name = it.identifier ? `${it.name} (${it.identifier})` : it.name;
+        const status = it.status ? ` · ${ITEM_STATUS_LABEL[it.status]}` : "";
+        const condition = it.condition ? ` · ${CONDITION_LABEL[it.condition]}` : "";
+        return itemRadio(it.id, name, status + condition);
+      }),
     );
     say(items.length === 0 ? "조건에 맞는 물건이 없습니다. 앱에서 물건을 먼저 등록해 주세요." : "");
   } catch (e) {
@@ -142,7 +151,9 @@ async function save(ev: Event): Promise<void> {
     if (!picked) return say("연결할 물건을 골라 주세요.", "error");
     const v = (id: string) => ($(id) as HTMLInputElement | HTMLSelectElement).value;
     if (!v("priceType")) return say("가격 유형을 골라 주세요.", "error");
-    if (!/^\d{1,12}$/.test(v("amount").replace(/,/g, "").trim())) return say("가격을 숫자(원)로 입력해 주세요.", "error");
+    const amount = parseAmount(v("amount"), "KRW");
+    if (!amount.ok) return say(amount.error, "error");
+    if (amount.minor === 0) return say("금액은 0보다 커야 합니다.", "error");
     if (!v("sourceName").trim()) return say("출처 이름을 입력해 주세요.", "error");
     if (!($("confirm") as HTMLInputElement).checked) return say("내용을 페이지와 대조해 확인했다고 표시해 주세요.", "error");
 
@@ -152,7 +163,8 @@ async function save(ev: Event): Promise<void> {
       Number(picked.value),
       toRecord({
         priceType: v("priceType"),
-        amount: v("amount"),
+        amount: String(amount.minor),
+        productIdentifier: v("productIdentifier"),
         sourceName: v("sourceName"),
         sourceUrl: v("sourceUrl"),
         externalId: v("externalId"),
@@ -165,13 +177,14 @@ async function save(ev: Event): Promise<void> {
     if (revision !== itemRevision) return;
     if (row.ok) {
       $<HTMLInputElement>("confirm").checked = false;
-      say("저장했습니다. 앱의 물건 상세 화면에서 확인할 수 있습니다.", "ok");
+      const link = { href: `${APP_ORIGIN}/items/${picked.value}#price-${row.id}`, label: "앱에서 저장한 가격 자료 열기" };
+      say("저장했습니다.", "ok", link);
       // 같은 물건에 매물을 이어 담을 때 다시 찾지 않도록, 고른 물건의 번호와 이름만 기억한다.
-      const label = (picked.parentElement?.textContent ?? "").replace(/ — 지난번에 고른 물건$/, "");
+      const label = picked.dataset.label ?? "";
       const last: LastItem = { id: Number(picked.value), label };
       const [remembered] = await Promise.allSettled([chrome.storage.local.set({ [LAST_ITEM_KEY]: last })]);
       if (remembered.status === "rejected" && revision === itemRevision) {
-        say("저장했습니다. 다만 지난번 물건을 기억하지 못했습니다. 다음에는 물건을 다시 찾아 주세요.", "ok");
+        say("저장했습니다. 다만 지난번 물건을 기억하지 못했습니다. 다음에는 물건을 다시 찾아 주세요.", "ok", link);
       }
     }
     else {
@@ -240,4 +253,11 @@ $("itemQuery").addEventListener("keydown", (event) => {
   void findItems();
 });
 $("findItems").addEventListener("click", () => void findItems());
+$("preview").addEventListener("input", (event) => {
+  const confirmation = $<HTMLInputElement>("confirm");
+  if (event.target !== confirmation && confirmation.checked) {
+    confirmation.checked = false;
+    say("바꾼 내용을 페이지와 다시 대조하고 확인해 주세요.");
+  }
+});
 $("preview").addEventListener("submit", (ev) => void save(ev));

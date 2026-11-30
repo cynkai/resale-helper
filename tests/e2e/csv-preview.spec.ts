@@ -25,6 +25,29 @@ async function registerConsole(page: Page, name: string) {
   await expect(page).toHaveURL(/\/items\/\d+$/);
 }
 
+test("한글 CSV가 깨져 있으면 등록을 중단하고 UTF-8로 다시 선택한 물건만 저장한다", async ({ page }) => {
+  const prefix = "CSV 인코딩 검증";
+  const header = "category,name,condition\n";
+  const file = page.getByLabel("CSV 파일");
+  await page.goto("/items/import");
+  await file.setInputFiles({
+    name: "목록.csv", mimeType: "text/csv",
+    buffer: Buffer.concat([Buffer.from(`${header}BOOK,${prefix} `), Buffer.from([0xc7, 0xd1, 0xb1, 0xdb]), Buffer.from(",GOOD")]),
+  });
+  await page.getByRole("button", { name: "가져오기", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "UTF-8" })).toBeVisible();
+  expect((await readExport(page, "/api/export/items")).filter(row => row.name?.startsWith(prefix))).toEqual([]);
+
+  const validName = `${prefix} 한글`;
+  await selectCsv(page, `\uFEFF${header}BOOK,${validName},GOOD`);
+  await page.getByRole("button", { name: "미리보기", exact: true }).click();
+  await expect(page.getByRole("region", { name: "CSV 미리보기" })).toContainText(validName);
+  await page.getByRole("button", { name: "확인 후 가져오기" }).click();
+  await expect(page.getByText("물건 1개를 등록했습니다.")).toBeVisible();
+  expect((await readExport(page, "/api/export/items")).filter(row => row.name?.startsWith(prefix)))
+    .toEqual([expect.objectContaining({ name: validName })]);
+});
+
 test("물건 CSV의 오류와 중복을 미리 보고, 같은 이름의 새 파일을 선택하면 다시 확인한다", async ({ page }) => {
   const oldName = "미리보기 검증 도서 가";
   const newName = "미리보기 검증 도서 나";

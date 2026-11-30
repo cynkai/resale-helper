@@ -13,6 +13,7 @@ import {
   saleResultRevision,
   trashItem,
   upsertSaleResult,
+  updateItem,
 } from "@/lib/db/repo";
 import { saleResults } from "@/lib/db/schema";
 import { validateItemInput } from "@/lib/domain/item-input";
@@ -30,6 +31,49 @@ function newItem() {
 }
 
 describe("판매 결과 저장과 취소", () => {
+  it("첫 판매 전에 연 초안은 다른 화면에서 판매를 기록하고 취소한 뒤 다시 저장하지 않는다", () => {
+    // Given: 첫 판매 전에 열어 둔 초안과, 다른 화면에서 완료한 판매 취소.
+    const { db } = conn;
+    const id = newItem();
+    const originalRevision = saleResultRevision(undefined);
+    expect(originalRevision).toBe("unrecorded");
+    const saved = upsertSaleResult(db, false, id, resultInput, originalRevision);
+    if (!saved.ok) throw new Error("판매 결과 생성 실패");
+    expect(deleteSaleResult(db, false, id, saved.revision, "LISTED")).toEqual({ ok: true });
+
+    // When: 첫 화면이 취소 사실을 모른 채 이전 초안을 제출한다.
+    const staleSave = upsertSaleResult(db, false, id, resultInput, originalRevision);
+
+    // Then: 취소한 결과와 판매 중 상태를 보존한다.
+    expect(staleSave).toEqual({ ok: false, reason: "RESULT_CHANGED" });
+    expect(getSaleResult(db, id)).toBeUndefined();
+    expect(getItem(db, false, id)?.status).toBe("LISTED");
+  });
+
+  it("취소 후 새로 연 초안은 다른 물건 판매나 내 물건 정보 수정 뒤에도 저장할 수 있다", () => {
+    // Given: 취소 후 읽은 미기록 원본과 이후 변경된 물건 메모.
+    const { db } = conn;
+    const id = newItem();
+    const saved = upsertSaleResult(db, false, id, resultInput, saleResultRevision(undefined));
+    if (!saved.ok) throw new Error("판매 결과 생성 실패");
+    deleteSaleResult(db, false, id, saved.revision, "LISTED");
+    const item = getItem(db, false, id);
+    if (!item) throw new Error("물건 생성 실패");
+    const freshRevision = saleResultRevision(undefined, item.saleResultGeneration);
+    expect(item.saleResultGeneration).toBe(1);
+    expect(freshRevision).not.toBe(saleResultRevision(undefined));
+    updateItem(db, false, id, { ...item, memo: "새 메모" });
+    upsertSaleResult(db, false, newItem(), resultInput);
+
+    // When: 취소 후 확인한 원본으로 새로운 판매 결과를 저장한다.
+    const savedAgain = upsertSaleResult(db, false, id, { ...resultInput, amount: 19000 }, freshRevision);
+
+    // Then: 새 거래와 메모가 함께 보존된다.
+    expect(savedAgain.ok).toBe(true);
+    expect(getSaleResult(db, id)?.amount).toBe(19000);
+    expect(getItem(db, false, id)).toMatchObject({ status: "SOLD", memo: "새 메모", saleResultGeneration: 1 });
+  });
+
   it("이미 바뀐 결과는 저장하거나 지우지 않고, 지운 결과를 이전 편집으로 되살리지 않는다", () => {
     const { db } = conn;
     const id = newItem();
@@ -95,5 +139,6 @@ describe("판매 결과 저장과 취소", () => {
     expect(() => deleteSaleResult(db, false, id, revision, "LISTED")).toThrow("상태 변경 실패");
     expect(getItem(db, false, id)?.status).toBe("SOLD");
     expect(saleResultRevision(getSaleResult(db, id))).toBe(revision);
+    expect(getItem(db, false, id)?.saleResultGeneration).toBe(0);
   });
 });

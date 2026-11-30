@@ -17,6 +17,7 @@ import { isMonthKey, monthsWithRecords, soldMonth } from "@/lib/domain/review";
 import { channelKey, channelOutcome, countChannelOutcomes, countOutcomes, countTimeOutcomes, groupOutcomes, reviewRow, type OutcomeGroup } from "@/lib/domain/review";
 import { CATEGORY_LABEL, SALE_METHOD_LABEL } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
+import { reportCsvHref } from "@/lib/report-export";
 
 export const metadata: Metadata = { title: "판매 결과 돌아보기" };
 
@@ -66,6 +67,7 @@ function GroupTable({ title, head, groups, label }: { title: string; head: strin
 export default async function ResultsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const demo = await isDemoMode();
   const sp = await searchParams;
+  const exportModeChanged = sp.exportModeChanged === "1";
   const allRows = listSaleReviews(getDb(), demo);
   const month = isMonthKey(sp.month) ? sp.month : null;
   const recordedMonths = monthsWithRecords(allRows.map((r) => r.result.soldDate));
@@ -119,6 +121,9 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">판매 결과 돌아보기{demo ? " (데모)" : ""}</h1>
+      {exportModeChanged ? (
+        <p className="warn" role="alert">사용 모드가 바뀌어 현재 모드의 판매 결과를 표시했습니다. 내용을 확인한 뒤 CSV를 다시 받아 주세요.</p>
+      ) : null}
       <p className="notice">
         판매 방법을 고를 때의 예상과, 팔고 난 뒤 직접 기록한 결과를 물건별로 비교합니다. 실제 결과는 내가 기록한 값이며 외부에서 검증된 거래가격이 아닙니다.
         물건마다 기준과 비용 항목이 달라 금액을 합친 총액은 보여 주지 않습니다.
@@ -145,9 +150,9 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
           ))}
         </nav>
       ) : null}
-      {allRows.length > 0 || month !== null ? (
+      {allRows.length > 0 || month !== null || exportModeChanged ? (
         <p className="text-sm">
-          <a href={month ? `/api/export/results?month=${month}` : "/api/export/results"} className="underline" download>
+          <a href={reportCsvHref("results", demo, month ? `month=${month}` : "")} className="underline">
             이 기록을 CSV로 받기
           </a>{" "}
           <span className="text-stone-600">— 물건별 값만 담고 합계는 없습니다.</span>
@@ -297,7 +302,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
                       {posted ? (
                         <div className="text-xs text-stone-600" data-testid={`posted-first-${item.id}`}>
                           처음 올린 가격 {formatMoney(posted.first)}
-                          {posted.lowered > 0 ? ` · ${posted.lowered}번 내림` : ""}
+                          {posted.lowered > 0 ? ` · ${posted.lowered}번 내림(같은 판매처의 직전 가격 기준)` : ""}
                           {posted.daysToSale !== null ? (
                             <span className="block" data-testid={`days-to-sell-${item.id}`}>
                               {posted.daysToSale === 0 ? "처음 올린 날 판매" : `처음 올린 날(${posted.firstDate})부터 ${posted.daysToSale}일 만에 판매`}

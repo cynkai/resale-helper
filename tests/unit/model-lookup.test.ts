@@ -19,6 +19,18 @@ describe("기기 모델 확인", () => {
     ["a 3094", "A3094", "iPhone 15 Plus"],
     ["A3102", "A3102", "iPhone 15 Pro"],
     ["A3106", "A3106", "iPhone 15 Pro Max"],
+    ["a1203", "A1203", "iPhone"],
+    ["A1533", "A1533", "iPhone 5s"],
+    ["A1662", "A1662", "iPhone SE(1세대)"],
+    ["A2296", "A2296", "iPhone SE(2세대)"],
+    ["A2783", "A2783", "iPhone SE(3세대)"],
+    ["A2628", "A2628", "iPhone 13 mini"],
+    ["a - 3293", "A3293", "iPhone 16 Pro"],
+    ["A3409", "A3409", "iPhone 16e"],
+    ["A3517", "A3517", "iPhone Air"],
+    ["A3635", "A3635", "iPhone 17e"],
+    ["A3713", "A3713", "iPhone 18 Pro"],
+    ["A3720", "A3720", "iPhone Duo"],
   ])("전자기기 모델 번호 %s는 지역 코드를 보존한다", (input, code, name) => {
     expect(lookupDeviceModel("ELECTRONICS", input)).toEqual({ code, name });
   });

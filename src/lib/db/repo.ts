@@ -245,8 +245,12 @@ export function trashItem(db: Db, isDemo: boolean, id: number): void {
 
 const trashed = (isDemo: boolean) => and(eq(items.isDemo, isDemo), isNotNull(items.deletedAt))!;
 
+function withTrashRevision<T extends object>(row: T) {
+  return { ...row, revision: createHash("sha256").update(JSON.stringify(row)).digest("hex") };
+}
+
 /** 휴지통의 물건(최근에 넣은 것부터)과 딸린 자료 건수. */
-export function listTrashedItems(db: Db, isDemo: boolean) {
+export function listTrashedItems(db: Db, isDemo: boolean, id?: number) {
   return db
     .select({
       item: items,
@@ -258,9 +262,9 @@ export function listTrashedItems(db: Db, isDemo: boolean) {
       postedCount: sql<number>`(select count(*) from posted_prices p where p.item_id = "items"."id")`,
     })
     .from(items)
-    .where(trashed(isDemo))
+    .where(and(trashed(isDemo), id === undefined ? undefined : eq(items.id, id)))
     .orderBy(desc(items.deletedAt), desc(items.id))
-    .all();
+    .all().map(withTrashRevision);
 }
 
 export function countTrashedItems(db: Db, isDemo: boolean): number {
@@ -273,8 +277,12 @@ export function restoreItem(db: Db, isDemo: boolean, id: number): void {
 }
 
 /** 휴지통의 물건 하나를 완전히 지운다(딸린 자료도 함께). 살아 있는 물건은 지우지 않는다. */
-export function purgeItem(db: Db, isDemo: boolean, id: number): void {
-  db.delete(items).where(and(eq(items.id, id), trashed(isDemo))).run();
+export function purgeItem(db: Db, isDemo: boolean, id: number, revision: string): boolean {
+  return db.transaction((tx) => {
+    const [row] = listTrashedItems(tx, isDemo, id);
+    if (!row || row.revision !== revision) return false;
+    return tx.delete(items).where(and(eq(items.id, id), trashed(isDemo))).run().changes === 1;
+  }, { behavior: "immediate" });
 }
 
 /** 물건 여러 개를 한 번에 등록한다(전부 성공하거나 전부 실패). */
@@ -395,19 +403,11 @@ export function updatePrice(db: Db, item: Item, id: number, v: ValidPriceInput, 
     if (expectedRevision !== undefined && expectedRevision !== priceEditRevision(before)) return { ok: false, reason: "CHANGED" };
     const dup = findDuplicate(tx, item.id, v, id);
     if (dup) return dup;
-    // 금액·통화·확인일·유형 중 하나라도 바뀌면 바뀌기 전 값을 이력으로 남긴다.
     if (
-      before.amountMinor !== v.amountMinor || before.currency !== v.currency || before.checkedDate !== v.checkedDate || before.priceType !== v.priceType
+      before.amountMinor !== v.amountMinor || before.currency !== v.currency || before.checkedDate !== v.checkedDate ||
+      before.priceType !== v.priceType || before.sourceName !== v.sourceName
     ) {
-      tx.insert(priceHistory)
-        .values({
-          priceRecordId: id,
-          priceType: before.priceType,
-          amountMinor: before.amountMinor,
-          currency: before.currency,
-          checkedDate: before.checkedDate,
-        })
-        .run();
+      recordPreviousPrice(tx, before);
     }
     tx.update(priceRecords)
       .set({ ...editFields(v, priceEditFields), normalizedUrl: v.normalizedUrl, updatedAt: now })
@@ -425,20 +425,52 @@ export function recheckPrice(db: Db, itemId: number, id: number, today: string):
   return db.transaction((tx) => {
     const before = getPrice(tx, itemId, id);
     if (!before || before.checkedDate >= today) return false;
-    tx.insert(priceHistory)
-      .values({
-        priceRecordId: id,
-        priceType: before.priceType,
-        amountMinor: before.amountMinor,
-        currency: before.currency,
-        checkedDate: before.checkedDate,
-      })
-      .run();
-    tx.update(priceRecords)
-      .set({ checkedDate: today, updatedAt: now })
-      .where(and(eq(priceRecords.id, id), eq(priceRecords.itemId, itemId), livePrice))
-      .run();
+    recordPriceRecheck(tx, before, today);
     return true;
+  }, { behavior: "immediate" });
+}
+
+function recordPreviousPrice(db: Db, before: PriceRecord): void {
+  db.insert(priceHistory)
+    .values({
+      priceRecordId: before.id,
+      priceType: before.priceType,
+      sourceName: before.sourceName,
+      amountMinor: before.amountMinor,
+      currency: before.currency,
+      checkedDate: before.checkedDate,
+    })
+    .run();
+}
+
+function recordPriceRecheck(db: Db, before: PriceRecord, today: string): void {
+  recordPreviousPrice(db, before);
+  db.update(priceRecords)
+    .set({ checkedDate: today, updatedAt: now })
+    .where(and(eq(priceRecords.id, before.id), eq(priceRecords.itemId, before.itemId), livePrice))
+    .run();
+}
+
+export type ReviewedPrice = { readonly id: number; readonly revision: string };
+export type RecheckResult =
+  | { readonly ok: true; readonly updated: number }
+  | { readonly ok: false; readonly reason: "CHANGED" | "NOT_FOUND" };
+
+/** Abort the whole selection if any still-unchecked evidence changed since rendering. */
+export function recheckReviewedPrices(db: Db, item: Item, selected: readonly ReviewedPrice[], today: string): RecheckResult {
+  return db.transaction((tx): RecheckResult => {
+    if (!getItem(tx, item.isDemo, item.id)) return { ok: false, reason: "NOT_FOUND" };
+    const pending: PriceRecord[] = [];
+    for (const expected of selected) {
+      const current = getPrice(tx, item.id, expected.id);
+      if (!current || current.isDemo !== item.isDemo) return { ok: false, reason: "NOT_FOUND" };
+      // A retry cannot certify anything new once this date is already recorded.
+      if (current.checkedDate >= today) continue;
+      if (expected.revision !== priceEditRevision(current)) return { ok: false, reason: "CHANGED" };
+      pending.push(current);
+    }
+    for (const current of pending) recordPriceRecheck(tx, current, today);
+    return { ok: true, updated: pending.length };
   }, { behavior: "immediate" });
 }
 
@@ -502,7 +534,7 @@ export function deletePrices(db: Db, itemId: number, ids: number[]): number {
 const trashedPrice = (isDemo: boolean) => and(eq(priceRecords.isDemo, isDemo), isNotNull(priceRecords.deletedAt))!;
 
 /** 휴지통의 가격 자료(살아 있는 물건의 것만, 최근에 넣은 것부터). 물건째 휴지통에 간 자료는 물건과 함께 보인다. */
-export function listTrashedPrices(db: Db, isDemo: boolean) {
+export function listTrashedPrices(db: Db, isDemo: boolean, id?: number) {
   return db
     .select({
       p: priceRecords,
@@ -511,9 +543,9 @@ export function listTrashedPrices(db: Db, isDemo: boolean) {
     })
     .from(priceRecords)
     .innerJoin(items, eq(items.id, priceRecords.itemId))
-    .where(and(trashedPrice(isDemo), live(isDemo)))
+    .where(and(trashedPrice(isDemo), live(isDemo), id === undefined ? undefined : eq(priceRecords.id, id)))
     .orderBy(desc(priceRecords.deletedAt), desc(priceRecords.id))
-    .all();
+    .all().map(withTrashRevision);
 }
 
 /** 휴지통에 있는 가격 자료 수. itemId를 주면 그 물건의 것만, 아니면 살아 있는 물건 전체의 것. */
@@ -538,8 +570,12 @@ export function restorePrice(db: Db, isDemo: boolean, id: number): number | null
 }
 
 /** 휴지통의 가격 자료 하나를 완전히 지운다(그 자료를 기준으로 삼은 계산은 "기준 자료 삭제됨"으로 남는다). */
-export function purgePrice(db: Db, isDemo: boolean, id: number): void {
-  db.delete(priceRecords).where(and(eq(priceRecords.id, id), trashedPrice(isDemo))).run();
+export function purgePrice(db: Db, isDemo: boolean, id: number, revision: string): boolean {
+  return db.transaction((tx) => {
+    const [row] = listTrashedPrices(tx, isDemo, id);
+    if (!row || row.revision !== revision) return false;
+    return tx.delete(priceRecords).where(and(eq(priceRecords.id, id), trashedPrice(isDemo))).run().changes === 1;
+  }, { behavior: "immediate" });
 }
 
 function readTrashSnapshot(db: Db, isDemo: boolean) {
@@ -547,13 +583,8 @@ function readTrashSnapshot(db: Db, isDemo: boolean) {
   const prices = listTrashedPrices(db, isDemo);
   const revision = createHash("sha256").update(JSON.stringify({
     isDemo,
-    items: rows.map(({ item, ...counts }) => ({
-      id: item.id, deletedAt: item.deletedAt, name: item.name, category: item.category, identifier: item.identifier, ...counts,
-    })),
-    prices: prices.map(({ p, itemName, historyCount }) => ({
-      id: p.id, itemId: p.itemId, deletedAt: p.deletedAt, priceType: p.priceType, amount: p.amountMinor, currency: p.currency,
-      sourceName: p.sourceName, checkedDate: p.checkedDate, itemName, historyCount,
-    })),
+    items: rows.map(({ revision }) => revision),
+    prices: prices.map(({ revision }) => revision),
   })).digest("hex");
   return { rows, prices, revision };
 }
@@ -753,8 +784,8 @@ export function getSaleResult(db: Db, itemId: number) {
 }
 
 /** 초 단위로 같은 시간에 수정돼도 다른 내용이면 이전 화면의 저장을 막는다. */
-export function saleResultRevision(result: ReturnType<typeof getSaleResult>): string {
-  if (!result) return "unrecorded";
+export function saleResultRevision(result: ReturnType<typeof getSaleResult>, generation = 0): string {
+  if (!result) return generation === 0 ? "unrecorded" : `unrecorded:${generation}`;
   return createHash("sha256").update(JSON.stringify(result)).digest("hex");
 }
 
@@ -775,8 +806,9 @@ export function upsertSaleResult(
     transportActual: input.transportActual ?? null,
   };
   return db.transaction((tx): { ok: true; revision: string } | SaleResultFailure => {
-    if (!getItem(tx, isDemo, itemId)) return { ok: false, reason: "ITEM_MISSING" };
-    if (expectedRevision !== undefined && saleResultRevision(getSaleResult(tx, itemId)) !== expectedRevision) {
+    const item = getItem(tx, isDemo, itemId);
+    if (!item) return { ok: false, reason: "ITEM_MISSING" };
+    if (expectedRevision !== undefined && saleResultRevision(getSaleResult(tx, itemId), item.saleResultGeneration) !== expectedRevision) {
       return { ok: false, reason: "RESULT_CHANGED" };
     }
     const saved = tx.insert(saleResults)
@@ -888,7 +920,7 @@ export function deleteSaleResult(
 
     tx.delete(saleResults).where(eq(saleResults.id, result.id)).run();
     tx.update(items)
-      .set({ status: statusAfter, updatedAt: now })
+      .set({ status: statusAfter, saleResultGeneration: sql`${items.saleResultGeneration} + 1`, updatedAt: now })
       .where(and(eq(items.id, itemId), live(isDemo)))
       .run();
     return { ok: true };
@@ -906,12 +938,27 @@ export function insertOffer(db: Db, itemId: number, v: ValidOfferInput): number 
   return db.insert(offers).values({ ...v, itemId }).returning({ id: offers.id }).get().id;
 }
 
-export function setOfferStatus(db: Db, itemId: number, id: number, status: OfferStatus): void {
-  db.update(offers).set({ status, updatedAt: now }).where(and(eq(offers.id, id), eq(offers.itemId, itemId))).run();
+type OfferStateExpectation = {
+  readonly id: number;
+  readonly itemId: number;
+  readonly expectedStatus: OfferStatus;
+};
+
+function matchingOffer(db: Db, isDemo: boolean, expected: OfferStateExpectation) {
+  return and(
+    eq(offers.id, expected.id),
+    eq(offers.itemId, expected.itemId),
+    eq(offers.status, expected.expectedStatus),
+    inArray(offers.itemId, db.select({ id: items.id }).from(items).where(and(eq(items.id, expected.itemId), live(isDemo)))),
+  );
 }
 
-export function deleteOffer(db: Db, itemId: number, id: number): void {
-  db.delete(offers).where(and(eq(offers.id, id), eq(offers.itemId, itemId))).run();
+export function setOfferStatus(db: Db, isDemo: boolean, change: OfferStateExpectation & { readonly status: OfferStatus }): boolean {
+  return db.update(offers).set({ status: change.status, updatedAt: now }).where(matchingOffer(db, isDemo, change)).run().changes === 1;
+}
+
+export function deleteOffer(db: Db, isDemo: boolean, expected: OfferStateExpectation): boolean {
+  return db.delete(offers).where(matchingOffer(db, isDemo, expected)).run().changes === 1;
 }
 
 // ---- 내 판매글에 올린 가격 ----
@@ -1054,26 +1101,18 @@ export type TriageCandidate = {
   basisRecords: PriceRecord[];
 };
 
+const unsoldStatus = inArray(items.status, ["OWNED", "LISTED"]);
+
 /** 현재 모드에서 아직 팔지 않은(보유 중·판매 중) 물건과 그 시나리오·기준 자료. */
 export function listTriageCandidates(db: Db, isDemo: boolean): TriageCandidate[] {
-  const its = db
-    .select()
-    .from(items)
-    .where(and(live(isDemo), inArray(items.status, ["OWNED", "LISTED"])))
-    .orderBy(asc(items.id))
-    .all();
+  const scope = and(live(isDemo), unsoldStatus);
+  const its = db.select().from(items).where(scope).orderBy(asc(items.id)).all();
   if (its.length === 0) return [];
-  const ids = its.map((i) => i.id);
-  const scs = db.select().from(costScenarios).where(inArray(costScenarios.itemId, ids)).orderBy(asc(costScenarios.id)).all();
-  const basisIds = scs.map((s) => s.basisPriceRecordId).filter((x): x is number => x !== null);
-  const recs =
-    basisIds.length > 0
-      ? db
-          .select()
-          .from(priceRecords)
-          .where(and(inArray(priceRecords.id, basisIds), eq(priceRecords.isDemo, isDemo), livePrice))
-          .all()
-      : [];
+  const ids = db.select({ id: items.id }).from(items).where(scope);
+  const scopedScenarios = inArray(costScenarios.itemId, ids);
+  const scs = db.select().from(costScenarios).where(scopedScenarios).orderBy(asc(costScenarios.id)).all();
+  const basisIds = db.select({ id: costScenarios.basisPriceRecordId }).from(costScenarios).where(scopedScenarios);
+  const recs = db.select().from(priceRecords).where(and(inArray(priceRecords.id, basisIds), eq(priceRecords.isDemo, isDemo), livePrice)).all();
   const scsBy = byItem(scs);
   const recsBy = byItem(recs);
   return its.map((item) => ({
@@ -1087,14 +1126,10 @@ export function listTriageCandidates(db: Db, isDemo: boolean): TriageCandidate[]
 
 /** 현재 모드에서 아직 팔지 않은 물건과 그 가격 자료·시나리오 전체. */
 export function listCheckupSources(db: Db, isDemo: boolean) {
-  const its = db
-    .select()
-    .from(items)
-    .where(and(live(isDemo), inArray(items.status, ["OWNED", "LISTED"])))
-    .orderBy(asc(items.id))
-    .all();
+  const scope = and(live(isDemo), unsoldStatus);
+  const its = db.select().from(items).where(scope).orderBy(asc(items.id)).all();
   if (its.length === 0) return [];
-  const ids = its.map((i) => i.id);
+  const ids = db.select({ id: items.id }).from(items).where(scope);
   const prices = db
     .select()
     .from(priceRecords)
@@ -1135,7 +1170,7 @@ export function clearDemo(db: Db): void {
 export function listFullExportSources(db: Db, isDemo: boolean) {
   const its = db.select().from(items).where(live(isDemo)).orderBy(asc(items.id)).all();
   if (its.length === 0) return [];
-  const ids = its.map((i) => i.id);
+  const ids = db.select({ id: items.id }).from(items).where(live(isDemo));
   const prices = db
     .select()
     .from(priceRecords)

@@ -20,6 +20,7 @@ import {
   listItems,
   listOffers,
   listPrices,
+  listTrashedItems,
   setOfferStatus,
 } from "@/lib/db/repo";
 import { buildComparison } from "@/lib/domain/compare";
@@ -105,9 +106,28 @@ describe("제안을 넣어 볼 계산 고르기", () => {
     const list = [sc({ channel: "가 장터" }), sc({ channel: "나 직거래", isPrimary: true })];
     expect(pickOfferScenario(list, none, " 가  장터 ")).toBe(list[0]);
   });
+  it("공백·대소문자를 정리하면 겹치는 판매처는 입력한 표기가 정확히 맞는 계산을 쓴다", () => {
+    const first = sc({ channel: "Local Shop", feeAmount: 1000, isPrimary: true });
+    const second = sc({ channel: "LOCAL  SHOP", feeAmount: 3000 });
+    for (const list of [[first, second], [second, first]]) {
+      expect(pickOfferScenario(list, none, " LOCAL  SHOP ")).toBe(second);
+      expect(pickOfferScenario(list, none, "Local Shop")).toBe(first);
+    }
+  });
+  it("비슷한 표기가 여러 개면 등록 순서 대신 내가 고른 계산과 기준 계산을 따른다", () => {
+    const first = sc({ channel: "Local Shop" });
+    const second = sc({ channel: "LOCAL  SHOP" });
+    for (const list of [[first, second], [second, first]]) {
+      expect(pickOfferScenario(list, none, "local shop")).toBeUndefined();
+      expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenChannel: second.channel }, "local shop")).toBe(second);
+    }
+    const primary = sc({ channel: "기준 판매처", isPrimary: true });
+    expect(pickOfferScenario([first, second, primary], none, "local shop")).toBe(primary);
+  });
   it("이름이 없거나 맞는 계산이 없으면 내가 고른 개인 판매 계산, 그다음 기준 계산", () => {
     const list = [sc({ channel: "가" }), sc({ channel: "나", isPrimary: true })];
     expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenChannel: "가" }, "")).toBe(list[0]);
+    expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenChannel: "삭제한 장터" }, "")).toBe(list[1]);
     expect(pickOfferScenario(list, { chosenMethod: "BUYBACK", chosenChannel: "가" }, "다")).toBe(list[1]);
     expect(pickOfferScenario(list, none, "")).toBe(list[1]);
   });
@@ -150,11 +170,50 @@ describe("받은 제안 저장", () => {
     const late = insertOffer(db, mine, { receivedDate: "2026-11-15", amount: 17000, channel: "가", memo: "직거래 희망" });
     const theirs = insertOffer(db, other, { receivedDate: "2026-11-12", amount: 9000, channel: "", memo: null });
     expect(listOffers(db, mine).map((o) => o.amount)).toEqual([17000, 15000]);
-    setOfferStatus(db, mine, late, "ACCEPTED");
-    setOfferStatus(db, mine, theirs, "ACCEPTED");
-    deleteOffer(db, mine, theirs);
+    expect(setOfferStatus(db, false, { itemId: mine, id: late, status: "ACCEPTED", expectedStatus: "OPEN" })).toBe(true);
+    expect(setOfferStatus(db, false, { itemId: mine, id: theirs, status: "ACCEPTED", expectedStatus: "OPEN" })).toBe(false);
+    expect(deleteOffer(db, false, { itemId: mine, id: theirs, expectedStatus: "OPEN" })).toBe(false);
     expect(listOffers(db, mine)[0]).toMatchObject({ status: "ACCEPTED", channel: "가", memo: "직거래 희망" });
     expect(listOffers(db, other)).toMatchObject([{ status: "OPEN", amount: 9000 }]);
+  });
+
+  it.each(["status", "delete"] as const)("오래된 화면의 %s 요청은 다른 탭의 결정을 보존한다", (operation) => {
+    const itemId = createItem(db, false, item("게임기"));
+    const id = insertOffer(db, itemId, { receivedDate: TODAY, amount: 17000, channel: "가", memo: null });
+    setOfferStatus(db, false, { itemId, id, status: "ACCEPTED", expectedStatus: "OPEN" });
+    const before = listOffers(db, itemId);
+
+    const changed = operation === "status"
+      ? setOfferStatus(db, false, { itemId, id, status: "DECLINED", expectedStatus: "OPEN" })
+      : deleteOffer(db, false, { itemId, id, expectedStatus: "OPEN" });
+
+    expect(changed).toBe(false);
+    expect(listOffers(db, itemId)).toEqual(before);
+    expect(before[0]?.status).toBe("ACCEPTED");
+  });
+
+  it.each(["status", "delete"] as const)("휴지통 또는 다른 모드의 제안은 %s 요청으로 변경하지 않는다", (operation) => {
+    const active = createItem(db, false, item("게임기"));
+    const trashed = createItem(db, false, item("휴지통 게임기"));
+    const activeId = insertOffer(db, active, { receivedDate: TODAY, amount: 17000, channel: "", memo: null });
+    const trashedId = insertOffer(db, trashed, { receivedDate: TODAY, amount: 18000, channel: "", memo: null });
+    trashItem(db, false, trashed);
+    for (const [itemId, id, isDemo] of [[active, activeId, true], [trashed, trashedId, false]] as const) {
+      const changed = operation === "status"
+        ? setOfferStatus(db, isDemo, { itemId, id, status: "ACCEPTED", expectedStatus: "OPEN" })
+        : deleteOffer(db, isDemo, { itemId, id, expectedStatus: "OPEN" });
+      expect(changed).toBe(false);
+      expect(listOffers(db, itemId)).toMatchObject([{ id, status: "OPEN" }]);
+    }
+  });
+
+  it("최신 상태로 확인한 삭제만 성공하고 이미 삭제된 제안은 변경할 수 없다", () => {
+    const itemId = createItem(db, false, item("게임기"));
+    const id = insertOffer(db, itemId, { receivedDate: TODAY, amount: 17000, channel: "가", memo: null });
+    expect(deleteOffer(db, false, { itemId, id, expectedStatus: "OPEN" })).toBe(true);
+    expect(setOfferStatus(db, false, { itemId, id, status: "ACCEPTED", expectedStatus: "OPEN" })).toBe(false);
+    expect(deleteOffer(db, false, { itemId, id, expectedStatus: "OPEN" })).toBe(false);
+    expect(listOffers(db, itemId)).toEqual([]);
   });
 
   it("제안은 가격 자료가 아니다: 가격 목록·비교에 나타나지 않고, 물건을 지우면 함께 지워진다", () => {
@@ -164,7 +223,7 @@ describe("받은 제안 저장", () => {
     const it0 = listItems(db, false)[0]!.item;
     expect(JSON.stringify(buildComparison(it0, listPrices(db, id), TODAY, null))).not.toContain("15000");
     trashItem(db, false, id);
-    purgeItem(db, false, id);
+    purgeItem(db, false, id, listTrashedItems(db, false, id)[0]!.revision);
     expect(listOffers(db, id)).toHaveLength(0);
   });
 
@@ -257,7 +316,7 @@ describe("기록 한눈에 보기", () => {
     const tl = buildTimeline({
       item: { createdAt: "2026-10-31 16:00:00", chosenMethod: "DIRECT", chosenChannel: "가 장터", chosenEstimate: null, chosenSaleAmount: 24000, chosenAt: "2026-11-05 01:00:00" },
       prices: [{ id: 1, priceType: "ASKING", amountMinor: 20000, currency: "KRW", sourceName: "나 장터", checkedDate: "2026-11-10" }],
-      history: new Map([[1, [{ id: 7, priceType: "ASKING", amountMinor: 22000, currency: "KRW", checkedDate: "2026-11-02" }]]]),
+      history: new Map([[1, [{ id: 7, priceType: "ASKING", amountMinor: 22000, currency: "KRW", checkedDate: "2026-11-02", sourceName: null }]]]),
       posted: [
         { id: 1, postedDate: "2026-11-05", amount: 24000, channel: "가 장터" },
         { id: 2, postedDate: "2026-11-12", amount: 22000, channel: "" },
@@ -279,7 +338,7 @@ describe("기록 한눈에 보기", () => {
     expect(tl[1]!.text).toBe("제안 21,000원 — 받기로 함");
     expect(tl[3]!.text).toBe("[판매 중 희망가] 나 장터 20,000원 확인");
     expect(tl[4]!.text).toBe("개인에게 직접 판매 · 가 장터로 정함 (당시 금액 24,000원)");
-    expect(tl[6]!.text).toContain("22,000원 확인(나중에 바뀜)");
+    expect(tl[6]?.text).toBe("[판매 중 희망가] 당시 출처 미기록 22,000원 확인(나중에 바뀜)");
   });
 
   it("기록이 없으면 등록만 나온다. 외화 자료는 원래 통화로 적는다", () => {

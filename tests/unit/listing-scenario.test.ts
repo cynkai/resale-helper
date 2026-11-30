@@ -28,6 +28,18 @@ describe("판매글 가격 확인", () => {
   const primary = { ...sc(2, "DIRECT", "직거래", true), saleAmount: 24000, basisPriceRecordId: null, basisPriceType: null };
   const now = { amountMinor: 18000, currency: "KRW", priceType: "ASKING", quoteValidUntil: null } as const;
 
+  it("선택한 계산을 지우면 다른 판매처의 금액을 공개용 가격에 넣지 않고 새 선택을 기다린다", () => {
+    expect(listingScenario(item, [primary])).toBeUndefined();
+    expect(resolveListingPrice(item, [primary], () => undefined, today)).toEqual({
+      kind: "stale", amount: null, issues: ["CHOSEN_SCENARIO_MISSING"],
+    });
+    expect(resolveListingPrice(item, [], () => undefined, today)).toEqual({
+      kind: "stale", amount: null, issues: ["CHOSEN_SCENARIO_MISSING"],
+    });
+    expect(resolveListingPrice({ ...item, chosenChannel: primary.channel, chosenSaleAmount: 24000 }, [primary], () => undefined, today))
+      .toEqual({ kind: "valid", amount: 24000, changedSinceChoice: false });
+  });
+
   it("선택한 계산의 기준 가격이 바뀌면 저장된 금액이나 다른 계산의 금액으로 판매글을 채우지 않는다", () => {
     expect(resolveListingPrice(item, [primary, chosen], () => now, today)).toEqual({
       kind: "stale", amount: null, issues: ["BASIS_AMOUNT_CHANGED"],

@@ -1,7 +1,7 @@
 // 미리보기 초기값 만들기(순수 함수). 유형은 제안일 뿐이고 저장 전에 사용자가 확인하고 고른다.
 
 import type { ExtractResult } from "./parsers";
-import { cleanUrl, hasIdentityQuery, QUERY_IDENTITY_NOTE } from "./parsers/common";
+import { cleanUrl, identityLossReason } from "./parsers/common";
 
 export const CLIP_PRICE_TYPES = ["ASKING", "SOLD_LISTING"] as const;
 export type ClipPriceType = (typeof CLIP_PRICE_TYPES)[number];
@@ -23,13 +23,13 @@ export type PreviewDraft = {
 export function buildDraft(r: ExtractResult, today: string): PreviewDraft {
   if (!r.supported) {
     let sourceUrl = "";
-    // 읽는 쪽에서 이미 주소를 비웠다면(쿼리로만 매물을 구분하는 주소) 그 이유를 그대로 알린다.
-    let queryIdentity = r.queryIdentity === true;
+    // 읽는 쪽에서 이미 주소를 비웠다면 그 이유를 그대로 알린다.
+    let identityProblem = r.identityProblem ?? null;
     try {
       const url = new URL(r.url);
       if (url.protocol === "http:" || url.protocol === "https:") {
-        queryIdentity = hasIdentityQuery(url);
-        if (!queryIdentity) sourceUrl = cleanUrl(url);
+        identityProblem = identityLossReason(url);
+        if (!identityProblem) sourceUrl = cleanUrl(url);
       }
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
@@ -44,7 +44,7 @@ export function buildDraft(r: ExtractResult, today: string): PreviewDraft {
       memo: "",
       condition: "",
       checkedDate: today,
-      problems: [queryIdentity ? QUERY_IDENTITY_NOTE : "이 페이지에서 매물 정보를 읽지 못했습니다(당근·번개장터·중고나라는 매물 한 건 페이지, 그 밖의 사이트는 상품 정보를 공개한 페이지만 읽습니다). 값을 직접 입력해 주세요."],
+      problems: [identityProblem ?? "이 페이지에서 매물 정보를 읽지 못했습니다(당근·번개장터·중고나라는 매물 한 건 페이지, 그 밖의 사이트는 상품 정보를 공개한 페이지만 읽습니다). 값을 직접 입력해 주세요."],
     };
   }
   const c = r.clip;
@@ -65,6 +65,7 @@ export function buildDraft(r: ExtractResult, today: string): PreviewDraft {
 export function toRecord(d: {
   priceType: string;
   amount: string;
+  productIdentifier?: string;
   sourceName: string;
   sourceUrl: string;
   externalId: string;
@@ -82,6 +83,8 @@ export function toRecord(d: {
   };
   if (d.sourceUrl.trim()) rec.source_url = d.sourceUrl.trim();
   if (d.externalId.trim()) rec.external_id = d.externalId.trim();
+  const identifier = d.productIdentifier?.trim();
+  if (identifier) rec.product_identifier = identifier;
   if (d.condition) rec.condition = d.condition;
   if (d.componentsMatch === "YES" || d.componentsMatch === "NO") rec.components_match = d.componentsMatch;
   if (d.memo.trim()) rec.memo = d.memo.trim();

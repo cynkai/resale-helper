@@ -28,6 +28,10 @@ const TRI_OPTIONS = [
   { value: "NO", label: "없음" },
 ];
 
+function modelFor(category: string | undefined, identifier = "") {
+  if (category === "CONSOLE" || category === "ELECTRONICS") return lookupDeviceModel(category, identifier);
+}
+
 export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false }: {
   initial: Record<string, string>;
   itemId?: number;
@@ -46,20 +50,30 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
   }
   const [lookup, setLookup] = useState<LookupState>({ kind: "idle" });
   const lookupRequest = useRef<AbortController | null>(null);
+  const appliedModelName = useRef<string | null>(null);
   useEffect(() => () => lookupRequest.current?.abort(), []);
   const e = state.errors ?? {};
   const isBook = v.category === "BOOK";
-  const deviceModel = v.category === "CONSOLE" || v.category === "ELECTRONICS"
-    ? lookupDeviceModel(v.category, v.identifier ?? "")
-    : undefined;
+  const deviceModel = modelFor(v.category, v.identifier);
   const set = (k: string) => (ev: { target: { value: string } }) => {
     updateField(k, ev.target.value);
   };
 
   function updateField(k: string, value: string) {
+    if (k === "name") appliedModelName.current = null;
     if (k === "identifier" || k === "category") {
       lookupRequest.current?.abort();
       setLookup({ kind: "idle" });
+      const previous = appliedModelName.current;
+      if (previous !== null) {
+        const category = k === "category" ? value : v.category;
+        const code = k === "identifier" ? value : v.identifier;
+        if (modelFor(category, code)?.name !== previous) {
+          appliedModelName.current = null;
+          setV((p) => ({ ...p, [k]: value, name: p.name === previous ? "" : p.name ?? "" }));
+          return;
+        }
+      }
     }
     setV((p) => ({ ...p, [k]: value }));
   }
@@ -200,11 +214,14 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
             <button
               type="button"
               className="btn mt-2"
-              onClick={() => setV((current) => ({
-                ...current,
-                identifier: deviceModel.code,
-                name: current.name?.trim() ? current.name : deviceModel.name,
-              }))}
+              onClick={() => {
+                if (!v.name?.trim()) appliedModelName.current = deviceModel.name;
+                setV((current) => ({
+                  ...current,
+                  identifier: deviceModel.code,
+                  name: current.name?.trim() ? current.name : deviceModel.name,
+                }));
+              }}
             >
               모델 정보 적용
             </button>

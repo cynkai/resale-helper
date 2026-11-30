@@ -7,7 +7,8 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { restoreBackup, validateBackup } from "@/lib/db/backup";
 import { openDb } from "@/lib/db/client";
-import { getItem, listItems, listPrices, listSaleReviews, listScenarios, listTriageCandidates } from "@/lib/db/repo";
+import { deleteSaleResult, getItem, getSaleResult, listFullExportSources, listItems, listPriceHistory, listPrices, listSaleReviews, listScenarios, listTriageCandidates, saleResultRevision, upsertSaleResult } from "@/lib/db/repo";
+import { buildFullExport } from "@/lib/domain/full-export";
 import { chosenScenario, isChoiceOutdated, primaryScenario } from "@/lib/domain/scenario";
 
 // 예전 버전의 DB(자료가 들어 있는 상태)에 새 마이그레이션을 올려도 자료가 그대로이고 앱이 그 자료를 읽을 수 있는지 확인한다.
@@ -34,6 +35,46 @@ function oldMigrationsFolder(n: number): string {
 }
 
 describe("예전 DB에 새 마이그레이션 올리기", () => {
+  it("0019 DB에 취소 세대를 추가하고 백업 복구 뒤에도 취소 전 초안을 차단한다", async () => {
+    // Given: 바로 전 버전에서 보유하던 물건과 첫 판매 전에 연 초안.
+    const file = path.join(tmpDir, "before-generation.db");
+    const old = new Database(file);
+    old.function("restore_url_port_0019", (source: unknown, normalized: unknown) => normalized);
+    migrate(drizzle(old), { migrationsFolder: oldMigrationsFolder(20) });
+    old.exec("insert into items (id, category, status, name, condition) values (1, 'CONSOLE', 'LISTED', '복구 시험 게임기', 'GOOD')");
+    expect(old.prepare("select name from pragma_table_info('items') where name = 'sale_result_generation'").get()).toBeUndefined();
+    old.close();
+    const input = { channel: "직거래", soldDate: "2026-11-27", amount: 15000, costTotal: 0, minutesSpent: null, memo: null };
+    const originalRevision = "unrecorded";
+
+    // When: 최신 버전에서 판매를 기록·취소하고, 그 DB의 백업을 복구한다.
+    const upgraded = openDb(file);
+    try {
+      expect(getItem(upgraded.db, false, 1)?.saleResultGeneration).toBe(0);
+      const saved = upsertSaleResult(upgraded.db, false, 1, input, originalRevision);
+      if (!saved.ok) throw new Error("판매 결과 생성 실패");
+      expect(deleteSaleResult(upgraded.db, false, 1, saved.revision, "LISTED")).toEqual({ ok: true });
+    } finally {
+      upgraded.close();
+    }
+    const restoredFile = path.join(tmpDir, "generation-restored.db");
+    expect(validateBackup(file)).toEqual({ ok: true, items: 1, prices: 0 });
+    expect(await restoreBackup(file, restoredFile)).toMatchObject({ ok: true, items: 1, prices: 0 });
+
+    // Then: 복구 후에도 세대가 남고 오래된 초안은 차단되며 새 거래는 저장된다.
+    const restored = openDb(restoredFile);
+    try {
+      const item = getItem(restored.db, false, 1);
+      expect(item).toMatchObject({ name: "복구 시험 게임기", status: "LISTED", saleResultGeneration: 1 });
+      if (!item) throw new Error("복구한 물건 없음");
+      expect(upsertSaleResult(restored.db, false, 1, input, originalRevision)).toEqual({ ok: false, reason: "RESULT_CHANGED" });
+      expect(getSaleResult(restored.db, 1)).toBeUndefined();
+      expect(upsertSaleResult(restored.db, false, 1, input, saleResultRevision(undefined, item.saleResultGeneration)).ok).toBe(true);
+    } finally {
+      restored.close();
+    }
+  });
+
   it("예전 백업을 복구한 뒤 자료가 그대로 남고 새 칸은 '없음/모름'으로 채워진다", async () => {
     const file = path.join(tmpDir, "old.db");
     const old = new Database(file);
@@ -51,6 +92,8 @@ describe("예전 DB에 새 마이그레이션 올리기", () => {
         values (1, 1, 0, 'ASKING', 21000, 'KRW', '가 장터', 'A-1', '2026-11-01', 'MANUAL'),
                (2, 1, 0, 'ASKING', 1250, 'USD', '해외', 'U-1', '2026-11-02', 'CSV'),
                (3, 2, 0, 'BUYBACK_QUOTE', 6000, 'KRW', '가 서점', 'B-1', '2026-11-03', 'MANUAL');
+      insert into price_history (price_record_id, price_type, amount_minor, currency, checked_date)
+        values (1, 'ASKING', 24000, 'KRW', '2026-10-20');
       insert into cost_scenarios (id, item_id, method, sale_amount, fee_mode, fee_amount, shipping, packing, transport, expected_minutes)
         values (1, 1, 'BUYBACK', 15000, 'AMOUNT', 0, 0, 0, 0, 20),
                (2, 1, 'DIRECT', 20000, 'AMOUNT', 0, 3000, 0, 0, 80),
@@ -81,7 +124,7 @@ describe("예전 DB에 새 마이그레이션 올리기", () => {
       expect(real.map((r) => r.item.name).sort()).toEqual(["예전 게임기", "예전 책"]);
       expect(listItems(db, true).map((r) => r.item.name)).toEqual(["(데모) 예전 물건"]);
       const sold = getItem(db, false, 1)!;
-      expect(sold).toMatchObject({ status: "SOLD", deletedAt: null, purchaseAmount: null, purchaseDate: null, chosenMethod: "DIRECT", chosenChannel: null, chosenSaleAmount: 20000 });
+      expect(sold).toMatchObject({ status: "SOLD", deletedAt: null, purchaseAmount: null, purchaseDate: null, chosenMethod: "DIRECT", chosenChannel: null, chosenSaleAmount: 20000, saleResultGeneration: 0 });
 
       // 가격 자료: 금액·유형 그대로, 새 칸(환율, 구성 일치)은 모름
       const prices = listPrices(db, 1);
@@ -90,6 +133,10 @@ describe("예전 DB에 새 마이그레이션 올리기", () => {
         ["ASKING", 21000, "KRW"],
       ]);
       expect(prices.every((p) => p.fxRateE4 === null && p.fxDate === null && p.componentsMatch === "UNKNOWN" && p.includedInComparison)).toBe(true);
+      expect(listPriceHistory(db, 1).get(1)).toMatchObject([{ amountMinor: 24000, checkedDate: "2026-10-20", sourceName: null }]);
+      const out = buildFullExport({ demo: false, exportedDate: "2026-11-30", sources: listFullExportSources(db, false) });
+      const oldPrice = out.items.find((item) => item.id === 1)?.prices.find((p) => p.id === 1);
+      expect(oldPrice).toMatchObject({ sourceName: "가 장터", previousValues: [{ amount: 24000, sourceName: null }] });
 
       // 계산: 이름 없는 계산 하나씩으로 남고, 방식마다 하나뿐이라 표시 없이도 기준이다
       const scs = listScenarios(db, 1);

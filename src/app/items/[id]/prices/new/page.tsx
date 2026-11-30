@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PriceForm } from "@/components/PriceForm";
 import { getDb } from "@/lib/db/client";
+import { inventoryListContext } from "@/lib/db/inventory";
 import { getItem, listSourceNames } from "@/lib/db/repo";
+import { itemDetailHref } from "@/lib/domain/next-step";
 import { CURRENCIES } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
@@ -19,14 +21,15 @@ export default async function NewPricePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<Record<string, string | undefined>>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
   // "저장하고 하나 더"로 넘어온 경우: 방금 쓴 유형·출처·통화만 이어 준다. 허용된 값이 아니면 기본값을 쓴다.
-  const carriedType = MANUAL_TYPES.includes(sp.type ?? "") ? sp.type! : "ASKING";
-  const carriedCurrency = (CURRENCIES as readonly string[]).includes(sp.currency ?? "") ? sp.currency! : "KRW";
-  const carriedSource = (sp.source ?? "").slice(0, 100);
+  const carriedType = typeof sp.type === "string" && MANUAL_TYPES.includes(sp.type) ? sp.type : "ASKING";
+  const carriedCurrency = CURRENCIES.find((currency) => currency === sp.currency) ?? "KRW";
+  const carriedSource = typeof sp.source === "string" ? sp.source.slice(0, 100) : "";
+  const { listQuery } = inventoryListContext(sp.list);
   const db = getDb();
   const demo = await isDemoMode();
   const item = /^\d+$/.test(id) ? getItem(db, demo, Number(id)) : undefined;
@@ -35,7 +38,7 @@ export default async function NewPricePage({
   return (
     <div className="space-y-4">
       <p className="text-sm">
-        <Link href={`/items/${item.id}#prices`} className="underline">← {item.name}</Link>
+        <Link href={`${itemDetailHref(item.id, listQuery)}#prices`} className="underline">← {item.name}</Link>
       </p>
       <h1 className="text-xl font-bold">가격 자료 추가</h1>
       {sp.saved === "1" ? (
@@ -49,6 +52,7 @@ export default async function NewPricePage({
       <div className="card">
         <PriceForm
           itemId={item.id}
+          listQuery={listQuery}
           sourceNames={sourceNames}
           initial={{
             priceType: carriedType,

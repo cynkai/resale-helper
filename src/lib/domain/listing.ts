@@ -40,7 +40,7 @@ export function listingCopyText(draft: ListingDraft, target: ListingDraftCopy): 
 export type ListingPrice =
   | { kind: "valid"; amount: number; changedSinceChoice: boolean }
   | { kind: "missing"; amount: null }
-  | { kind: "stale"; amount: null; issues: BasisIssue[] };
+  | { kind: "stale"; amount: null; issues: (BasisIssue | "CHOSEN_SCENARIO_MISSING")[] };
 
 type ListingScenario = ScenarioBasis & { method: SaleMethod; isPrimary: boolean; channel: string };
 
@@ -52,7 +52,11 @@ export function resolveListingPrice(
   today: string,
 ): ListingPrice {
   const scenario = listingScenario(item, scenarios);
-  if (!scenario) return { kind: "missing", amount: null };
+  if (!scenario) {
+    return item.chosenMethod === "DIRECT"
+      ? { kind: "stale", amount: null, issues: ["CHOSEN_SCENARIO_MISSING"] }
+      : { kind: "missing", amount: null };
+  }
   const basis = scenario.basisPriceRecordId === null ? undefined : liveBasisForItem(scenario.basisPriceRecordId);
   const issues = basisIssues(scenario, basis, today);
   if (issues.length > 0) return { kind: "stale", amount: null, issues };

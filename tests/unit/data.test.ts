@@ -19,6 +19,7 @@ import {
   listFullExportSources,
   listPrices,
   listPricesForDedup,
+  listTrashedPrices,
   listScenarios,
   recheckPrice,
   setChosenMethod,
@@ -176,12 +177,24 @@ describe("같은 매물의 가격 변동 이력", () => {
     const now = listPrices(db, item.id)[0]!;
     expect([now.amountMinor, now.checkedDate]).toEqual([20000, TODAY]);
     expect(listPriceHistory(db, item.id).get(saved.id)!.map((h) => [h.checkedDate, h.amountMinor])).toEqual([["2026-08-01", 20000]]);
+    expect(listPriceHistory(db, item.id).get(saved.id)?.[0]?.sourceName).toBe("장터");
     // 같은 날 다시 눌러도 이력이 늘지 않는다
     expect(recheckPrice(db, item.id, saved.id, TODAY)).toBe(false);
     expect(listPriceHistory(db, item.id).get(saved.id)).toHaveLength(1);
     // 다른 물건의 번호로는 바꿀 수 없다
     const other = createItem(db, false, { ...bookInput, name: "다른 책" });
     expect(recheckPrice(db, other, saved.id, "2026-12-01")).toBe(false);
+  });
+  it("출처 이름만 여러 번 고쳐도 이전 자료는 당시 출처에 대응한다", () => {
+    const item = getItem(db, false, createItem(db, false, bookInput));
+    if (!item) throw new Error("물건 생성 실패");
+    const saved = insertPrice(db, item, price({ sourceName: "장터 A" }), "MANUAL");
+    if (!saved.ok) throw new Error("자료 생성 실패");
+    for (const sourceName of ["장터 B", "장터 C", "장터 C"]) {
+      updatePrice(db, item, saved.id, price({ sourceName }));
+    }
+    expect(listPriceHistory(db, item.id).get(saved.id)?.map((h) => h.sourceName)).toEqual(["장터 A", "장터 B"]);
+    expect(listPrices(db, item.id)).toHaveLength(1);
   });
   it("유형을 바꾸면 당시 유형을 이력에 남기고, 가격 자료를 지우면 이력도 지워진다", () => {
     const item = getItem(db, false, createItem(db, false, bookInput))!;
@@ -238,15 +251,35 @@ describe("외화 자료의 환산 참고", () => {
     for (const bad of ["", "0", "-1", "1e3", "1.23456", "abc", "13,85.5"]) expect(parseFxRate(bad).ok).toBe(false);
     expect(fxRateToPlain(13_855_000)).toBe("1385.5");
     expect(fxRateToPlain(14_000_000)).toBe("1400");
-    expect(convertToKrw(1250, "USD", 13_855_000)).toBe(17319); // 12.50 × 1385.5 = 17318.75
-    expect(convertToKrw(1000, "JPY", 91_234)).toBe(9123); // 1000 × 9.1234 = 9123.4
-    expect(convertToKrw(1, "USD", 13_855_000)).toBe(14); // 0.01 × 1385.5 = 13.855
+    expect(convertToKrw(1250, "USD", 13_855_000)).toBe(17319n); // 12.50 × 1385.5 = 17318.75
+    expect(convertToKrw(1000, "JPY", 91_234)).toBe(9123n); // 1000 × 9.1234 = 9123.4
+    expect(convertToKrw(1, "USD", 13_855_000)).toBe(14n); // 0.01 × 1385.5 = 13.855
   });
 
   it("환율은 앱이 채우지 않는다: 입력하지 않으면 null", () => {
     const v = price({ currency: "USD", amount: "12.50" });
     expect(v.fxRateE4).toBeNull();
     expect(v.fxDate).toBeNull();
+  });
+
+  it("큰 외화 환산값의 화면 표시도 원 단위 끝자리까지 보존한다", () => {
+    // Given
+    const amount = 999_999_999_999;
+    // When
+    const reference = convertToKrw(amount, "JPY", 9_999_990_000);
+    // Then
+    expect(reference.toLocaleString("ko-KR")).toBe("999,998,999,999,000,001");
+  });
+
+  it("큰 외화 환산값은 JSON에도 정확한 십진 문자열로 내보낸다", () => {
+    // Given
+    const item = getItem(db, false, createItem(db, false, bookInput))!;
+    insertPrice(db, item, price({ currency: "JPY", amount: "999999999999", fxRate: "999999", fxDate: "2026-11-01" }), "MANUAL");
+    // When
+    const out = buildFullExport({ demo: false, exportedDate: TODAY, sources: listFullExportSources(db, false) });
+    // Then
+    expect(out.items[0]?.prices[0]?.krwReference).toEqual({ amount: "999998999999000001", rate: "999999", rateDate: "2026-11-01" });
+    expect(JSON.stringify(out)).toContain('"amount":"999998999999000001"');
   });
 
   it("환율과 기준일은 함께 넣어야 하고, 기준일은 오늘 이후일 수 없다", () => {
@@ -322,7 +355,7 @@ describe("계산의 기준 자료 삭제", () => {
     expect(listPrices(db, item.id).find((p) => p.id === saved.id)).toBeUndefined();
     expect(basisIssues(trashed, undefined, TODAY)).toEqual(["BASIS_DELETED"]);
     // 완전히 지우면 id는 비지만 유형 스냅샷으로 '삭제됨'을 알 수 있다
-    purgePrice(db, false, saved.id);
+    purgePrice(db, false, saved.id, listTrashedPrices(db, false, saved.id)[0]!.revision);
     const sc = listScenarios(db, item.id)[0]!;
     expect(sc.basisPriceRecordId).toBeNull();
     expect(sc.basisPriceType).toBe("BUYBACK_QUOTE");
@@ -467,7 +500,7 @@ describe("CSV", () => {
 
     for (const record of records) {
       deletePrice(db, item.id, record.id);
-      purgePrice(db, false, record.id);
+      purgePrice(db, false, record.id, listTrashedPrices(db, false, record.id)[0]!.revision);
     }
     const plan = planCsvImport(csv, TODAY, [], item);
     expect(plan.errors).toEqual([]);

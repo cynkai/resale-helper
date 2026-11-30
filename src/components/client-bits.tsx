@@ -252,6 +252,8 @@ export function CostPresetForm({ presetId, initial }: { presetId?: number; initi
   const e = state.errors ?? {};
   const p = presetId === undefined ? "preset-new" : `preset-${presetId}`;
   const [feeMode, setFeeMode] = useState(v.feeMode === "RATE" ? "RATE" : "AMOUNT");
+  const [feeAmount, setFeeAmount] = useState(v.feeAmount ?? "");
+  const [feeRate, setFeeRate] = useState(v.feeRate ?? "");
   const [seq, setSeq] = useState(0);
   const [seen, setSeen] = useState<FormState>(state);
   if (seen !== state) {
@@ -259,6 +261,8 @@ export function CostPresetForm({ presetId, initial }: { presetId?: number; initi
     if (state.ok && presetId === undefined) {
       setSeq(seq + 1);
       setFeeMode("AMOUNT");
+      setFeeAmount("");
+      setFeeRate("");
     }
   }
   const input = (name: string, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) => (
@@ -267,7 +271,7 @@ export function CostPresetForm({ presetId, initial }: { presetId?: number; initi
         id={`${p}-${name}`}
         name={name}
         className="input"
-        defaultValue={v[name] ?? ""}
+        defaultValue={props.value === undefined ? v[name] ?? "" : undefined}
         aria-invalid={e[name] ? true : undefined}
         aria-describedby={e[name] ? `${p}-${name}-error` : undefined}
         {...props}
@@ -291,8 +295,8 @@ export function CostPresetForm({ presetId, initial }: { presetId?: number; initi
           </label>
         </div>
         {feeMode === "AMOUNT"
-          ? input("feeAmount", "수수료 금액 (원)", { inputMode: "numeric", placeholder: "모르면 비워 두기" })
-          : input("feeRate", "수수료율 (%)", { inputMode: "decimal", placeholder: "예: 3.5" }, "판매처의 최신 공식 안내를 확인해 직접 입력하세요.")}
+          ? input("feeAmount", "수수료 금액 (원)", { inputMode: "numeric", placeholder: "모르면 비워 두기", value: feeAmount, onChange: (ev) => setFeeAmount(ev.target.value) })
+          : input("feeRate", "수수료율 (%)", { inputMode: "decimal", placeholder: "예: 3.5", value: feeRate, onChange: (ev) => setFeeRate(ev.target.value) }, "판매처의 최신 공식 안내를 확인해 직접 입력하세요.")}
       </fieldset>
       <div className="grid gap-3 sm:grid-cols-4">
         {input("shipping", "내가 내는 배송비", { inputMode: "numeric", placeholder: "모르면 비워 두기" })}

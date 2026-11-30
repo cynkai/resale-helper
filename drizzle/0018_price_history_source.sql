@@ -1,0 +1,1 @@
+ALTER TABLE `price_history` ADD `source_name` text;

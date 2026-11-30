@@ -6,13 +6,20 @@ import { buildResultsCsv } from "@/lib/domain/report-csv";
 import { scenarioLabel } from "@/lib/domain/scenario";
 import { SALE_METHOD_LABEL } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
+import { redirectStaleExport } from "@/lib/report-export";
 import { todayYmd } from "@/lib/today";
 
 // 판매 결과 돌아보기의 물건별 기록을 CSV로 내보낸다. 현재 모드의 자료만. 합계 행은 없다.
 export async function GET(req: Request) {
+  const query = new URL(req.url).searchParams;
+  const months = query.getAll("month");
+  if (months.length > 1 || (months.length === 1 && !isMonthKey(months[0]))) {
+    return new Response("잘못된 판매 월 조건입니다. YYYY-MM 형식의 월을 하나만 지정해 주세요.", { status: 400 });
+  }
+  const month = months[0] ?? null;
   const demo = await isDemoMode();
-  const raw = new URL(req.url).searchParams.get("month") ?? undefined;
-  const month = isMonthKey(raw) ? raw : null;
+  const redirect = redirectStaleExport("/results", query, demo, month ? `month=${month}` : "");
+  if (redirect) return redirect;
   const db = getDb();
   const posted = listPostedPricesByItem(db, demo);
   const rows = listSaleReviews(db, demo)

@@ -127,6 +127,27 @@
       "when": 1795384276697,
       "tag": "0017_chosen_estimate",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1795975384509,
+      "tag": "0018_price_history_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1795996800000,
+      "tag": "0019_listing_url_ports",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1795996800001,
+      "tag": "0020_sale_result_generation",
+      "breakpoints": true
     }
   ]
 }

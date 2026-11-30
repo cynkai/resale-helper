@@ -1,0 +1,34 @@
+import { expect, test } from "@playwright/test";
+
+test("기본 목록의 이전·다음 순서를 유지하고 직접 상세 링크는 등록 순서로 이동한다", async ({ page }, testInfo) => {
+  const names = ["기본 이동 첫 등록", "기본 이동 중간 등록", "기본 이동 마지막 등록"] as const;
+  const csv = ["category,name,condition,status", ...names.map(name => `BOOK,${name},GOOD,OWNED`)].join("\n");
+  await page.goto("/items/import");
+  await page.getByLabel("CSV 파일").setInputFiles({ name: "default-navigation.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.getByRole("button", { name: "가져오기", exact: true }).click();
+  await expect(page.getByText("물건 3개를 등록했습니다.")).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByRole("listitem").locator('a[href^="/items/"] p.font-semibold').filter({ hasText: "기본 이동" })).toHaveText([...names].reverse());
+  await page.getByRole("link", { name: new RegExp(names[1]) }).click();
+  await expect(page).toHaveURL(url => /^\/items\/\d+$/.test(url.pathname) && url.searchParams.get("list") === "sort=updated");
+  const itemPath = new URL(page.url()).pathname;
+  const nav = page.getByTestId("item-nav");
+  await expect(nav.getByRole("link", { name: "‹ 이전 물건" })).toHaveAttribute("title", names[2]);
+  await expect(nav.getByRole("link", { name: "다음 물건 ›" })).toHaveAttribute("title", names[0]);
+  await nav.getByRole("link", { name: "‹ 이전 물건" }).click();
+  await expect(page.getByRole("heading", { name: names[2], exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "‹ 이전 물건" })).toHaveCount(0);
+  await nav.getByRole("link", { name: "다음 물건 ›" }).click();
+  await expect(page.getByRole("heading", { name: names[1], exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "가격 자료 추가", exact: true }).click();
+  await page.getByRole("link", { name: "취소", exact: true }).click();
+  await expect(nav.getByRole("link", { name: "‹ 이전 물건" })).toHaveAttribute("title", names[2]);
+  await page.screenshot({ path: testInfo.outputPath("default-list-neighbors.png"), fullPage: false });
+  await nav.getByRole("link", { name: "← 보던 목록" }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/" && !url.searchParams.has("q") && !url.searchParams.has("step"));
+  await expect(page.getByRole("listitem").locator('a[href^="/items/"] p.font-semibold').filter({ hasText: "기본 이동" })).toHaveText([...names].reverse());
+  await page.goto(itemPath);
+  await expect(nav.getByRole("link", { name: "‹ 이전 물건" })).toHaveAttribute("title", names[0]);
+  await expect(nav.getByRole("link", { name: "다음 물건 ›" })).toHaveAttribute("title", names[2]);
+  await expect(nav.getByRole("link", { name: "← 내 물건" })).toHaveAttribute("href", "/");
+});

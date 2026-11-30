@@ -95,13 +95,17 @@ export function importRecords(db: Db, body: unknown, route: "CLIP" | "EXTERNAL",
       }
       const existing = saved.duplicate;
       const changed = existing.amountMinor !== v.value.amountMinor || existing.currency !== v.value.currency || existing.priceType !== v.value.priceType;
+      const comparison = changed ? "보낸 가격·유형이 저장된 값과 다릅니다." : "보낸 가격·유형이 저장된 값과 같습니다.";
+      let guidance = `보낸 자료의 확인일은 ${v.value.checkedDate}입니다. 기존 기록을 그대로 두었습니다.`;
+      if (v.value.checkedDate === today) {
+        guidance = changed
+          ? "가격이 바뀌었다면 앱에서 그 자료를 수정해 주세요(이전 값은 이력에 남습니다)."
+          : "오늘 출처에서 다시 확인했다면 앱에서 '오늘 다시 확인함'을 눌러 주세요.";
+      }
       return {
         index,
         ok: false,
-        error:
-          changed
-            ? "이미 등록된 매물인데 보낸 가격·유형이 저장된 값과 다릅니다. 저장하지 않았습니다. 가격이 바뀌었다면 앱에서 그 자료를 수정해 주세요(이전 값은 이력에 남습니다)."
-            : "이미 등록된 매물이고 가격·유형이 저장된 값과 같습니다. 저장하지 않았습니다. 다시 확인한 것이라면 앱에서 '오늘 다시 확인함'을 눌러 주세요.",
+        error: `이미 등록된 매물입니다. ${comparison} ${guidance}`,
         duplicateOf: existing.id,
         changed,
       };

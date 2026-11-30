@@ -3,22 +3,24 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { getDb, getSqlite, resolveDbPath } from "@/lib/db/client";
+import { getDb, getSqlite, resolveDbPath, type Db } from "@/lib/db/client";
 import { createSnapshot, deleteSnapshot, snapshotPath } from "@/lib/db/snapshots";
 import { validateBackup } from "@/lib/db/backup";
 import { checkDbHealth, type HealthReport } from "@/lib/db/health";
 import { clearImportEvents } from "@/lib/import/events";
 import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
+import { inventoryListContext } from "@/lib/db/inventory";
 import { seedDemo } from "@/lib/db/demo-seed";
 import * as repo from "@/lib/db/repo";
 import { processCsvImport, readCsvUpload, type CsvImportState } from "@/lib/db/csv-import";
 import { ITEM_FIELDS, validateItemInput, type ItemInputRaw } from "@/lib/domain/item-input";
 import { parseAmount, parsePercentToBp } from "@/lib/domain/money";
+import { itemDetailHref } from "@/lib/domain/next-step";
 import { isValidYmd, PRICE_FIELDS, validatePriceInput, type PriceInputRaw } from "@/lib/domain/price-input";
 import { validateCostPreset } from "@/lib/domain/cost-preset";
 import { validateTemplateInput } from "@/lib/domain/listing-template";
 import { validatePostedPriceInput } from "@/lib/domain/posted-price";
-import { OFFER_STATUSES, validateOfferInput, type OfferStatus } from "@/lib/domain/offer";
+import { OFFER_STATUSES, validateOfferInput } from "@/lib/domain/offer";
 import { COST_KEYS, resolveActualCostTotal } from "@/lib/domain/review";
 import { CHANNEL_MAX } from "@/lib/domain/scenario";
 import { validateTimeValue } from "@/lib/domain/settings-input";
@@ -107,9 +109,8 @@ export async function restoreItemAction(fd: FormData): Promise<void> {
 
 export async function purgeItemAction(fd: FormData): Promise<void> {
   const id = intId(s(fd, "itemId"));
-  if (id === null) return;
-  repo.purgeItem(getDb(), await isDemoMode(), id);
-  revalidatePath("/trash");
+  const removed = id !== null && repo.purgeItem(getDb(), await isDemoMode(), id, s(fd, "trashRevision"));
+  finishTrashPurge(removed);
 }
 
 export async function emptyTrashAction(fd: FormData): Promise<void> {
@@ -136,9 +137,13 @@ export async function restorePriceAction(fd: FormData): Promise<void> {
 
 export async function purgePriceAction(fd: FormData): Promise<void> {
   const id = intId(s(fd, "priceId"));
-  if (id === null) return;
-  repo.purgePrice(getDb(), await isDemoMode(), id);
+  const removed = id !== null && repo.purgePrice(getDb(), await isDemoMode(), id, s(fd, "trashRevision"));
+  finishTrashPurge(removed);
+}
+
+function finishTrashPurge(removed: boolean): never {
   revalidatePath("/trash");
+  redirect(removed ? "/trash" : "/trash?changed=row");
 }
 
 const BULK_ITEM_OPS = ["LISTED", "OWNED", "TRASH"] as const;
@@ -228,11 +233,13 @@ export async function savePriceAction(_prev: FormState, fd: FormData): Promise<F
   }
   revalidatePath(`/items/${item.id}`);
   // "저장하고 하나 더": 같은 출처의 매물을 연달아 넣을 때 유형·출처·통화만 이어 준다(금액과 매물 번호는 이어 주지 않는다).
+  const listQuery = priceId === null ? inventoryListContext(s(fd, "list")).listQuery : "";
   if (priceId === null && s(fd, "again") === "1") {
     const q = new URLSearchParams({ saved: "1", type: result.value.priceType, source: result.value.sourceName, currency: result.value.currency });
+    if (listQuery) q.set("list", listQuery);
     redirect(`/items/${item.id}/prices/new?${q.toString()}`);
   }
-  redirect(`/items/${item.id}#prices`);
+  redirect(`${itemDetailHref(item.id, listQuery)}#prices`);
 }
 
 export async function deletePriceAction(fd: FormData): Promise<void> {
@@ -243,12 +250,19 @@ export async function deletePriceAction(fd: FormData): Promise<void> {
 }
 
 /** 가격이 그대로인 것을 출처에서 다시 확인했을 때 확인일만 오늘로 바꾼다. */
-export async function recheckPriceAction(fd: FormData): Promise<void> {
+export async function recheckPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const { item, db } = await requireItem(s(fd, "itemId"));
   const priceId = intId(s(fd, "priceId"));
-  if (priceId !== null) repo.recheckPrice(db, item.id, priceId, todayYmd());
+  const revision = s(fd, "editRevision");
+  if (priceId === null || !/^[a-f0-9]{64}$/.test(revision)) {
+    return { message: "확인할 자료 정보가 없습니다. 화면을 새로 고친 뒤 다시 확인해 주세요." };
+  }
+  const result = repo.recheckReviewedPrices(db, item, [{ id: priceId, revision }], todayYmd());
   revalidatePath(`/items/${item.id}`);
   revalidatePath("/checkup");
+  return result.ok
+    ? { ok: true, message: result.updated ? "확인일을 오늘로 바꿨습니다." : "이미 오늘 이후 확인한 자료여서 확인일을 유지했습니다." }
+    : { message: "다른 탭에서 가격 자료가 바뀌거나 삭제되어 확인일을 바꾸지 않았습니다. 갱신된 금액·출처·확인일을 확인하고, 출처에서 다시 확인한 뒤 눌러 주세요." };
 }
 
 export async function togglePriceAction(fd: FormData): Promise<void> {
@@ -263,16 +277,27 @@ const BULK_PRICE_OPS = ["EXCLUDE", "INCLUDE", "DELETE", "RECHECK"] as const;
 const MAX_BULK_PRICES = 1000;
 
 /** 고른 가격 자료를 한꺼번에 비교에서 빼기·다시 포함·오늘 다시 확인함·삭제. 유형이나 금액은 바꾸지 않는다. */
-export async function bulkPriceAction(fd: FormData): Promise<void> {
+export async function bulkPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const { item, db } = await requireItem(s(fd, "itemId"));
   const op = s(fd, "op") as (typeof BULK_PRICE_OPS)[number];
-  if (!BULK_PRICE_OPS.includes(op)) return;
+  if (!BULK_PRICE_OPS.includes(op)) return {};
   const ids = [...new Set(fd.getAll("priceIds").map((v) => (typeof v === "string" ? intId(v) : null)))].filter((v): v is number => v !== null);
-  if (ids.length === 0 || ids.length > MAX_BULK_PRICES) return;
+  if (ids.length === 0 || ids.length > MAX_BULK_PRICES) return { message: "처리할 자료를 선택해 주세요(최대 1,000건)." };
   if (op === "DELETE") repo.deletePrices(db, item.id, ids);
-  else if (op === "RECHECK") repo.recheckPrices(db, item.id, ids, todayYmd());
-  else repo.setPricesIncluded(db, item.id, ids, op === "INCLUDE");
+  else if (op === "RECHECK") {
+    const selected = ids.map((id) => ({ id, revision: s(fd, `revision-${id}`) }));
+    if (selected.some(({ revision }) => !/^[a-f0-9]{64}$/.test(revision))) {
+      return { message: "확인할 자료 정보가 없습니다. 화면을 새로 고친 뒤 다시 선택해 주세요." };
+    }
+    const result = repo.recheckReviewedPrices(db, item, selected, todayYmd());
+    revalidatePath(`/items/${item.id}`);
+    revalidatePath("/checkup");
+    return result.ok
+      ? { ok: true, message: `${result.updated}건의 확인일을 오늘로 바꿨습니다. 이미 오늘 이후 확인한 자료는 그대로 두었습니다.` }
+      : { message: "선택한 자료가 다른 탭에서 바뀌거나 삭제되어 선택한 모든 자료의 확인일을 바꾸지 않았습니다. 갱신된 금액·출처·확인일을 살펴보고 출처에서 다시 확인한 자료만 선택해 다시 눌러 주세요." };
+  } else repo.setPricesIncluded(db, item.id, ids, op === "INCLUDE");
   revalidatePath(`/items/${item.id}`);
+  return {};
 }
 
 export type { CsvImportState } from "@/lib/db/csv-import";
@@ -559,15 +584,29 @@ export async function deleteTemplateAction(fd: FormData): Promise<void> {
 
 // ---- 내 판매글에 올린 가격 ----
 
+async function saveDatedEntry(fd: FormData, insert: (tx: Db, itemId: number) => void): Promise<FormState | null> {
+  const db = getDb();
+  const isDemo = await isDemoMode();
+  const itemId = intId(s(fd, "itemId"));
+  const savedId = db.transaction((tx) => {
+    const item = itemId === null ? undefined : repo.getItem(tx, isDemo, itemId);
+    if (!item) return null;
+    insert(tx, item.id);
+    return item.id;
+  }, { behavior: "immediate" });
+  if (savedId === null) return { values: values(fd), message: "물건을 찾을 수 없어 저장하지 않았습니다. 입력값은 남아 있습니다. 사용 모드를 확인하거나 다른 탭의 휴지통에서 물건을 되살린 뒤 다시 저장해 주세요. 완전히 삭제했다면 입력 내용을 복사해 새 물건에 기록해 주세요." };
+  revalidatePath(`/items/${savedId}`);
+  return null;
+}
+
 export async function savePostedPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
   const r = validatePostedPriceInput(
     { postedDate: s(fd, "postedDate"), amount: s(fd, "amount"), channel: s(fd, "channel"), memo: s(fd, "memo") },
     todayYmd(),
   );
   if (!r.ok) return { errors: r.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
-  repo.insertPostedPrice(db, item.id, r.value);
-  revalidatePath(`/items/${item.id}`);
+  const failure = await saveDatedEntry(fd, (tx, itemId) => { repo.insertPostedPrice(tx, itemId, r.value); });
+  if (failure) return failure;
   revalidatePath("/results");
   return { ok: true, message: "기록했습니다." };
 }
@@ -584,32 +623,43 @@ export async function deletePostedPriceAction(fd: FormData): Promise<void> {
 // ---- 받은 제안 ----
 
 export async function saveOfferAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
   const r = validateOfferInput(
     { receivedDate: s(fd, "receivedDate"), amount: s(fd, "amount"), channel: s(fd, "channel"), memo: s(fd, "memo") },
     todayYmd(),
   );
   if (!r.ok) return { errors: r.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
-  repo.insertOffer(db, item.id, r.value);
-  revalidatePath(`/items/${item.id}`);
+  const failure = await saveDatedEntry(fd, (tx, itemId) => { repo.insertOffer(tx, itemId, r.value); });
+  if (failure) return failure;
   return { ok: true, message: "제안을 기록했습니다." };
 }
 
-export async function setOfferStatusAction(fd: FormData): Promise<void> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
+export async function setOfferStatusAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const itemId = intId(s(fd, "itemId"));
   const id = intId(s(fd, "offerId"));
-  const status = s(fd, "status") as OfferStatus;
-  if (id === null || !OFFER_STATUSES.includes(status)) return;
-  repo.setOfferStatus(db, item.id, id, status);
-  revalidatePath(`/items/${item.id}`);
+  const status = OFFER_STATUSES.find((value) => value === s(fd, "status"));
+  const expectedStatus = OFFER_STATUSES.find((value) => value === s(fd, "expectedStatus"));
+  if (itemId === null || id === null || !status || !expectedStatus) {
+    return { stale: true, message: "제안 정보를 확인할 수 없어 변경하지 않았습니다. 최신 제안을 불러와 주세요." };
+  }
+  const changed = repo.setOfferStatus(getDb(), await isDemoMode(), { itemId, id, status, expectedStatus });
+  if (!changed) return { stale: true, message: "제안 상태가 바뀌었거나 기록을 찾을 수 없어 변경하지 않았습니다. 최신 제안을 확인해 주세요." };
+  revalidatePath(`/items/${itemId}`);
+  revalidatePath("/");
+  return { ok: true };
 }
 
-export async function deleteOfferAction(fd: FormData): Promise<void> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
+export async function deleteOfferAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const itemId = intId(s(fd, "itemId"));
   const id = intId(s(fd, "offerId"));
-  if (id === null) return;
-  repo.deleteOffer(db, item.id, id);
-  revalidatePath(`/items/${item.id}`);
+  const expectedStatus = OFFER_STATUSES.find((value) => value === s(fd, "expectedStatus"));
+  if (itemId === null || id === null || !expectedStatus) {
+    return { stale: true, message: "제안 정보를 확인할 수 없어 삭제하지 않았습니다. 최신 제안을 불러와 주세요." };
+  }
+  const changed = repo.deleteOffer(getDb(), await isDemoMode(), { itemId, id, expectedStatus });
+  if (!changed) return { stale: true, message: "제안 상태가 바뀌었거나 기록을 찾을 수 없어 삭제하지 않았습니다. 최신 제안을 확인해 주세요." };
+  revalidatePath(`/items/${itemId}`);
+  revalidatePath("/");
+  return { ok: true };
 }
 
 // ---- 배분: 시간당 가치 ----

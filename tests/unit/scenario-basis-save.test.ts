@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "@/lib/db/client";
-import { createItem, deletePrice, getItem, insertPrice, listScenarios, purgePrice, setPriceIncluded, trashItem, updatePrice } from "@/lib/db/repo";
+import { createItem, deletePrice, getItem, insertPrice, listScenarios, listTrashedPrices, purgePrice, setPriceIncluded, trashItem, updatePrice } from "@/lib/db/repo";
 import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
 import { validateItemInput } from "@/lib/domain/item-input";
 import { validatePriceInput } from "@/lib/domain/price-input";
@@ -82,7 +82,7 @@ describe("판매 계산의 기준 자료 명시 확인", () => {
     expect(save(target, basis)).toMatchObject({ ok: false, message: expect.stringContaining("찾을 수 없습니다") });
     expect(listScenarios(db, item.id)).toEqual([initial]);
 
-    purgePrice(db, false, basis.id);
+    purgePrice(db, false, basis.id, listTrashedPrices(db, false, basis.id)[0]!.revision);
     expect(save(target, { ...basis, id: null })).toMatchObject({ ok: false, field: "basisPriceRecordId" });
     expect(save(target, { kind: "manual", confirmed: false })).toMatchObject({ ok: false, field: "basisPriceRecordId" });
     expect(listScenarios(db, item.id)).toMatchObject([{ saleAmount: 13000, basisPriceRecordId: null, basisPriceType: "BUYBACK_QUOTE" }]);

@@ -152,6 +152,46 @@ it("팝업에 확장 ID와 버전을 보여 준다(문제 제보용)", () => {
   expect(document.getElementById("extVersion")?.textContent).toBe("0.1.0");
 });
 
+it("같은 모델의 두 물건을 번호와 현재 상태로 구별하고 선택한 물건에만 저장한다", async () => {
+  const common = { name: "내 게임기", identifier: "HEG-001", category: "CONSOLE" };
+  request.mockResolvedValueOnce(Response.json({ items: [
+    { ...common, id: 31, condition: "GOOD", status: "OWNED" },
+    { ...common, id: 32, condition: "BROKEN", status: "LISTED" },
+  ] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(document.querySelectorAll("#items label")).toHaveLength(2));
+  const labels = [...document.querySelectorAll<HTMLLabelElement>("#items label")];
+  expect(labels.map(label => label.textContent)).toEqual([
+    "#31 · 내 게임기 (HEG-001) · 보유 중 · 사용감 적음",
+    "#32 · 내 게임기 (HEG-001) · 판매 중 · 고장·부품용",
+  ]);
+  labels[1]?.querySelector("input")?.click();
+  prepareSave();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 75 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 32, label: "내 게임기 (HEG-001)" }));
+  const body = request.mock.calls.at(-1)?.[1]?.body;
+  if (typeof body !== "string") throw new Error("저장 본문 누락");
+  expect(JSON.parse(body)).toMatchObject({ itemId: 32, records: [{ amount: "1000" }] });
+  expect(JSON.parse(body).records[0]).not.toHaveProperty("condition");
+  expect(JSON.parse(body).records[0]).not.toHaveProperty("product_identifier");
+  expect(document.querySelector<HTMLAnchorElement>("#message a")?.href).toBe("http://127.0.0.1:3000/items/32#price-75");
+  const model = document.querySelector<HTMLInputElement>("#productIdentifier");
+  if (!model) throw new Error("매물 모델 입력란 누락");
+  model.value = "이전 매물의 모델";
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(document.querySelector("#items label")?.textContent).toBe("#32 · 내 게임기 (HEG-001) — 지난번에 고른 물건"));
+  expect(model.value).toBe("");
+});
+
+it("같은 물건 번호가 두 개면 어떤 결과도 선택하게 하지 않는다", async () => {
+  const first = { id: 7, name: "게임기", identifier: null };
+  request.mockResolvedValueOnce(Response.json({ items: [first, { ...first, name: "다른 게임기" }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("물건 목록 응답"));
+  expect(radio()).toBeNull();
+});
+
 function prepareSave(): HTMLInputElement {
   for (const [id, value] of [["priceType", "ASKING"], ["amount", "1000"], ["sourceName", "테스트 장터"]] as const) {
     const control = document.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
@@ -162,6 +202,51 @@ function prepareSave(): HTMLInputElement {
   confirmation.checked = true;
   return confirmation;
 }
+
+it.each([
+  ["amount", "12,000원", "amount", "12000"],
+  ["priceType", "SOLD_LISTING", "price_type", "SOLD_LISTING"],
+  ["sourceName", "새 장터", "source_name", "새 장터"],
+  ["checkedDate", "2026-01-01", "checked_date", "2026-01-01"],
+  ["componentsMatch", "NO", "components_match", "NO"],
+  ["productIdentifier", " HEG-002 ", "product_identifier", "HEG-002"],
+])("확인 뒤 %s을 수정하면 다시 대조한 값만 저장한다", async (id, updated, key, sent) => {
+  // Given
+  const confirmation = prepareSave();
+  const control = document.getElementById(id);
+  if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement)) throw new Error("미리보기 입력 누락");
+  request.mockResolvedValue(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 12 }] }));
+  // When
+  control.value = updated;
+  control.dispatchEvent(new Event("input", { bubbles: true }));
+  button("save")?.click();
+  await setImmediate();
+  // Then
+  expect(confirmation.checked).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+  expect(radio()?.checked).toBe(true);
+  expect(control.value).toBe(updated);
+  confirmation.click();
+  button("save")?.click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  const body = request.mock.calls[0]?.[1]?.body;
+  if (typeof body !== "string") throw new Error("저장 요청 본문 누락");
+  expect(JSON.parse(body)).toMatchObject({ itemId: 7, records: [{ [key]: sent }] });
+});
+
+it.each(["0", "12,3", "1,000,000,000,001"])("저장할 수 없는 원화 금액 %s는 팝업에서 바로 알려 준다", async (value) => {
+  // Given
+  prepareSave();
+  const input = document.querySelector<HTMLInputElement>("#amount");
+  if (!input) throw new Error("가격 입력 누락");
+  input.value = value;
+  // When
+  button("save")?.click();
+  await setImmediate();
+  // Then
+  expect(request).not.toHaveBeenCalled();
+  expect(document.getElementById("message")?.textContent).toContain("금액");
+});
 
 it("unconfirmed save outcome requires a fresh confirmation and links the original item", async () => {
   // Given

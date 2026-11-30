@@ -1,8 +1,9 @@
 // 로컬 앱(얼마에 팔까)과만 통신한다. 매물 사이트로는 어떤 요청도 보내지 않는다.
+import { CONDITIONS, ITEM_STATUSES, type Condition, type ItemStatus } from "../../src/lib/domain/types";
 
 export const APP_ORIGIN = "http://127.0.0.1:3000";
 
-export type AppItem = { id: number; name: string; identifier: string | null; category: string; condition: string; status: string };
+export type AppItem = { id: number; name: string; identifier: string | null; condition?: Condition; status?: ItemStatus };
 export type RowResult =
   | { readonly index: 0; readonly ok: true; readonly id: number }
   | { readonly index: 0; readonly ok: false; readonly error: string; readonly duplicateOf?: number; readonly changed?: boolean };
@@ -55,6 +56,8 @@ async function call(path: string, token: string, init: RequestInit = {}): Promis
       ...init,
       headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` },
       credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
     });
   } catch {
     if (init.method === "POST") throw new SaveOutcomeUnknown();
@@ -75,15 +78,25 @@ async function call(path: string, token: string, init: RequestInit = {}): Promis
 }
 
 export async function searchItems(token: string, q: string): Promise<AppItem[]> {
-  const body = (await call(`/api/import/items?q=${encodeURIComponent(q)}`, token)) as { items?: AppItem[] };
-  return body.items ?? [];
+  const body = await call(`/api/import/items?q=${encodeURIComponent(q)}`, token);
+  const invalid = "앱의 물건 목록 응답을 확인할 수 없습니다. 다시 찾아 주세요.";
+  if (!isObject(body) || !Array.isArray(body.items)) throw new AppError(invalid);
+  const seen = new Set<number>();
+  return body.items.map((item: unknown) => {
+    if (!isObject(item) || !isId(item.id) || seen.has(item.id) || typeof item.name !== "string" || !item.name.trim()
+      || (item.identifier != null && typeof item.identifier !== "string")) throw new AppError(invalid);
+    seen.add(item.id);
+    return {
+      id: item.id, name: item.name, identifier: item.identifier ?? null,
+      status: ITEM_STATUSES.find(value => value === item.status),
+      condition: CONDITIONS.find(value => value === item.condition),
+    };
+  });
 }
 
 export async function importOne(token: string, itemId: number, record: Record<string, string>): Promise<RowResult> {
   const body = await call("/api/import/prices", token, {
     method: "POST",
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ itemId, records: [record] }),
   });

@@ -53,6 +53,7 @@ export const items = sqliteTable(
     chosenNetAmount: integer("chosen_net_amount"), // 선택 당시 비용이 불완전했으면 null
     chosenAt: text("chosen_at"),
     chosenEstimate: text("chosen_estimate", { mode: "json" }).$type<ChosenEstimate>(),
+    saleResultGeneration: integer("sale_result_generation").notNull().default(0),
     // 휴지통에 넣은 시각(UTC). null = 살아 있음. 휴지통의 물건은 목록·계산·내보내기 어디에도 나오지 않는다.
     deletedAt: text("deleted_at"),
     ...timestamps,
@@ -113,8 +114,7 @@ export const priceRecords = sqliteTable(
 );
 
 /**
- * 같은 매물의 이전 값. 가격 자료를 고칠 때 금액이나 확인일이 바뀌면 바뀌기 전 값을 여기에 남긴다.
- * 유형은 가격 자료를 따른다(이력은 비교·요약에 쓰지 않고 보여 주기만 한다).
+ * 같은 매물에서 이전에 확인한 가격과 출처. 이력은 비교·요약의 표본으로 쓰지 않는다.
  */
 export const priceHistory = sqliteTable(
   "price_history",
@@ -124,6 +124,7 @@ export const priceHistory = sqliteTable(
       .notNull()
       .references(() => priceRecords.id, { onDelete: "cascade" }),
     priceType: text("price_type").$type<PriceType>().notNull(), // 바뀌기 전 유형
+    sourceName: text("source_name"), // 출처를 기록하기 전 버전의 이력은 null
     amountMinor: integer("amount_minor").notNull(),
     currency: text("currency").$type<Currency>().notNull(),
     checkedDate: text("checked_date").notNull(),

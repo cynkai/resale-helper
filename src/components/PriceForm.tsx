@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { savePriceAction, type FormState } from "@/app/actions";
 import { EditConflictNotice } from "./EditConflictNotice";
 import { Field } from "./ui";
 import { suggestFromUrl } from "@/lib/domain/url-suggest";
+import { itemDetailHref } from "@/lib/domain/next-step";
 import {
   BUNDLE_LABEL,
   BUNDLE_TYPES,
@@ -25,6 +26,7 @@ export function PriceForm({
   editRevision,
   initial,
   sourceNames = [],
+  listQuery = "",
 }: {
   itemId: number;
   priceId?: number;
@@ -32,6 +34,7 @@ export function PriceForm({
   initial: Record<string, string>;
   /** 전에 쓴 출처 이름(제안만, 고르지 않아도 된다). */
   sourceNames?: string[];
+  listQuery?: string;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(savePriceAction, {});
   const [openedRevision] = useState(editRevision);
@@ -42,23 +45,26 @@ export function PriceForm({
   const key = JSON.stringify(state.values ?? {}); // 오류로 돌아오면 입력값을 유지한 채 다시 그린다
   const [urlFilled, setUrlFilled] = useState<string | null>(null);
 
-  // 원문 URL을 붙이면 비어 있는 출처 이름·매물 번호만 주소 모양으로 채운다(앱은 그 주소에 접속하지 않는다).
-  const fillFromUrl = (ev: React.FocusEvent<HTMLInputElement>) => {
-    const s = suggestFromUrl(ev.currentTarget.value);
-    const form = ev.currentTarget.form;
-    if (!s || !form) return;
-    const filled: string[] = [];
-    const source = form.elements.namedItem("sourceName") as HTMLInputElement | null;
-    if (source && source.value.trim() === "") {
-      source.value = s.sourceName;
-      filled.push(`출처 이름 "${s.sourceName}"`);
+  const lastUrl = useRef(initial.sourceUrl ?? "");
+  const automatic = useRef<Partial<Record<"sourceName" | "externalId", string>>>({});
+
+  const fillFromUrl = (form: HTMLFormElement) => {
+    const url = form.elements.namedItem("sourceUrl") as HTMLInputElement;
+    if (lastUrl.current === url.value) return;
+    lastUrl.current = url.value;
+    const suggestion = suggestFromUrl(url.value);
+    const changes: string[] = [];
+    for (const name of ["sourceName", "externalId"] as const) {
+      const field = form.elements.namedItem(name) as HTMLInputElement;
+      if (field.value.trim() && field.value !== automatic.current[name]) continue;
+      const next = suggestion?.[name] ?? "";
+      if (field.value === next) continue;
+      field.value = next;
+      automatic.current[name] = next;
+      const label = name === "sourceName" ? "출처 이름" : "매물 번호";
+      changes.push(next ? `${label} “${next}”` : `${label} 지움`);
     }
-    const ext = form.elements.namedItem("externalId") as HTMLInputElement | null;
-    if (ext && ext.value.trim() === "" && s.externalId) {
-      ext.value = s.externalId;
-      filled.push(`매물 번호 "${s.externalId}"(추가 정보 안)`);
-    }
-    setUrlFilled(filled.length > 0 ? `주소에서 ${filled.join(", ")}을(를) 채웠습니다. 맞는지 확인해 주세요.` : null);
+    setUrlFilled(changes.length ? `${changes.join(", ")}. 맞는지 확인해 주세요.` : null);
   };
 
   const input = (name: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
@@ -74,8 +80,9 @@ export function PriceForm({
   );
 
   return (
-    <form action={action} className="space-y-4" noValidate key={key}>
+    <form action={action} onSubmitCapture={(ev) => fillFromUrl(ev.currentTarget)} className="space-y-4" noValidate key={key}>
       <input type="hidden" name="itemId" value={itemId} />
+      {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}
       {priceId !== undefined ? (
         <>
           <input type="hidden" name="priceId" value={priceId} />
@@ -149,6 +156,7 @@ export function PriceForm({
             placeholder: isQuote ? "예: ○○ 중고서점" : "예: ○○마켓",
             list: sourceNames.length > 0 ? "sourceName-suggestions" : undefined,
             autoComplete: "off",
+            onInput: () => { delete automatic.current.sourceName; },
           })}
           {sourceNames.length > 0 ? (
             <datalist id="sourceName-suggestions">
@@ -169,7 +177,7 @@ export function PriceForm({
         error={e.sourceUrl}
         hint="나중에 다시 확인하기 위한 기록입니다. 앱이 이 주소에 접속하지 않으며, URL이 있다고 검증된 가격이 되지도 않습니다."
       >
-        {input("sourceUrl", { type: "url", placeholder: "https://", onBlur: fillFromUrl })}
+        {input("sourceUrl", { type: "url", placeholder: "https://", onBlur: (ev) => { if (ev.currentTarget.form) fillFromUrl(ev.currentTarget.form); } })}
         {urlFilled ? (
           <p className="mt-1 text-xs text-teal-900" role="status" data-testid="url-filled">
             {urlFilled}
@@ -236,7 +244,7 @@ export function PriceForm({
         <summary className="cursor-pointer text-sm font-medium">추가 정보 (선택)</summary>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           <Field label="출처의 매물 번호" name="externalId" error={e.externalId} hint="같은 매물을 두 번 넣는 것을 막아 줍니다.">
-            {input("externalId")}
+            {input("externalId", { onInput: () => { delete automatic.current.externalId; } })}
           </Field>
           <Field label="거래일" name="tradeDate" error={e.tradeDate} hint="알고 있는 경우에만">
             {input("tradeDate", { type: "date" })}
@@ -276,7 +284,7 @@ export function PriceForm({
             저장하고 하나 더 추가
           </button>
         ) : null}
-        <Link href={`/items/${itemId}#prices`} className="btn">
+        <Link href={`${itemDetailHref(itemId, listQuery)}#prices`} className="btn">
           취소
         </Link>
       </div>

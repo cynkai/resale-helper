@@ -51,6 +51,37 @@ async function emptyTrash(page: Page) {
   await page.getByRole("button", { name: /^휴지통 비우기/ }).click();
 }
 
+test("개별 영구 삭제를 눌러도 다른 탭에서 물건과 함께 휴지통에 넣은 가격 자료가 보존된다", async ({ page, context }) => {
+  const item = "가격 이력을 보존할 기기";
+  const path = await registerItem(page, item);
+  await page.getByRole("link", { name: "가격 자료 추가" }).click();
+  await page.locator("#amount").fill("13000");
+  await page.locator("#sourceName").fill("개별 삭제 장터");
+  await page.getByRole("button", { name: "가격 자료 저장" }).click();
+  const price = page.getByRole("row").filter({ hasText: "개별 삭제 장터" });
+  page.once("dialog", dialog => void dialog.accept());
+  await price.getByRole("button", { name: "삭제", exact: true }).click();
+  await expect(page.getByTestId("trashed-prices-note")).toContainText("1건");
+  await page.goto("/trash");
+  const reviewed = page.getByRole("listitem").filter({ hasText: "개별 삭제 장터" });
+  await expect(reviewed).toContainText("13,000원");
+  await trashItem(await context.newPage(), path);
+
+  page.once("dialog", dialog => void dialog.accept());
+  await reviewed.getByRole("button", { name: "완전히 지우기" }).click();
+  const parent = page.getByRole("listitem").filter({ hasText: item });
+  await expect(parent).toContainText("가격 자료 1건");
+  const staleWarning = page.getByRole("alert").filter({ hasText: "완전히 지우지 않았습니다" });
+  await expect(staleWarning).toBeVisible();
+  await parent.getByRole("button", { name: "되살리기" }).click();
+  await expect(reviewed).toContainText("13,000원");
+
+  page.once("dialog", dialog => void dialog.accept());
+  await reviewed.getByRole("button", { name: "완전히 지우기" }).click();
+  await expect(page.getByTestId("trash-empty")).toBeVisible();
+  await expect(staleWarning).toHaveCount(0);
+});
+
 test("다른 탭에서 휴지통의 물건 하나를 다른 물건으로 바꾸면 다시 확인하기 전까지 지워지지 않는다", async ({ page, context }) => {
   const original = "처음 본 게임기";
   const replacement = "새로 옮긴 게임기";

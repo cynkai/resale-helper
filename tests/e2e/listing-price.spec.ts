@@ -41,6 +41,65 @@ async function changeSourceAmount(page: Page) {
   await expect(page.getByTestId("listing-price-warning")).toContainText("금액이 저장 후 바뀌었습니다");
 }
 
+async function addSecondScenario(page: Page) {
+  const add = page.getByTestId("add-scenario-DIRECT");
+  await add.locator("summary").click();
+  await add.locator("#direct-new-channel").fill("직거래 장터");
+  await add.locator("#direct-new-saleAmount").fill("24000");
+  await add.getByRole("button", { name: "새 계산 저장" }).click();
+  await expect(page.getByTestId(/^scenario-DIRECT-\d+$/)).toHaveCount(2);
+}
+
+async function deleteScenario(page: Page, channelLabel: string) {
+  const scenario = page.getByTestId(/^scenario-DIRECT-\d+$/).filter({ has: page.getByText(channelLabel, { exact: true }) });
+  await scenario.getByText("이 계산 고치기·지우기", { exact: true }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await scenario.getByRole("button", { name: "이 계산 지우기" }).click();
+}
+
+test("두 탭에서 모든 계산을 지워도 선택 당시 금액을 확인하고 선택을 취소할 수 있다", async ({ page, context }) => {
+  const itemPath = await createPriceBackedItem(page, "빈 계산 목록 확인 게임기");
+  await addSecondScenario(page);
+  const second = await context.newPage();
+  await second.goto(itemPath);
+  await expect(second.getByTestId(/^scenario-DIRECT-\d+$/)).toHaveCount(2);
+  await deleteScenario(page, "직거래 장터");
+  await expect(page.getByTestId(/^scenario-DIRECT-\d+$/)).toHaveCount(0);
+  await deleteScenario(second, "이름 없는 계산");
+  const choose = second.locator("#choose");
+  await expect(choose).toContainText("위 2단계에서 금액과 비용을 저장");
+  await expect(choose.getByTestId("chosen")).toContainText("선택 당시 금액 12,000원");
+  await expect(choose.getByTestId("choice-outdated")).toBeVisible();
+  await choose.getByRole("button", { name: "선택 취소" }).click();
+  await expect(choose.getByTestId("chosen")).toHaveCount(0);
+  await expect(choose.getByRole("button", { name: "선택 취소" })).toHaveCount(0);
+  await second.reload();
+  await expect(choose).toContainText("위 2단계에서 금액과 비용을 저장");
+  await expect(choose.getByTestId("chosen")).toHaveCount(0);
+  await expect(second.getByTestId("listing-price-warning")).toHaveCount(0);
+});
+
+test("선택한 계산을 지우면 새 판매처를 선택하기까지 판매글과 템플릿에서 가격을 뺀다", async ({ page }) => {
+  await page.goto("/templates");
+  const templateId = await createTemplate(page, "삭제된 계산 가격", "{이름}\n판매가 {가격}");
+  const itemPath = await createPriceBackedItem(page, "선택 삭제 확인 게임기");
+  await addSecondScenario(page);
+  await deleteScenario(page, "이름 없는 계산");
+  await expect(page.getByTestId("choice-outdated")).toBeVisible();
+  await expect(page.getByTestId("draft-body")).not.toContainText("희망 가격");
+  const template = page.getByTestId(`rendered-template-${templateId}`);
+  await expect(template.locator("pre")).toHaveText("선택 삭제 확인 게임기");
+  await template.getByRole("button").click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("선택 삭제 확인 게임기");
+  await page.goto(`/templates?preview=${itemPath.split("/").pop()}`);
+  await expect(page.getByTestId(`template-${templateId}`).locator("pre")).toHaveText("선택 삭제 확인 게임기");
+  await page.getByTestId("listing-price-warning").getByRole("link", { name: "판매 방법 선택" }).click();
+  await expect(page).toHaveURL(new RegExp(`${itemPath}#choose$`));
+  await page.getByRole("button", { name: "개인에게 직접 판매 · 직거래 장터로 정하기" }).click();
+  await expect(page.getByTestId("draft-body")).toContainText("희망 가격: 24,000원");
+  await expect(template.locator("pre")).toContainText("판매가 24,000원");
+});
+
 test("가격 자료가 바뀌면 공개용 복사와 템플릿 미리보기에서 금액을 빼고, 직접 확인한 뒤 다시 반영한다", async ({ page }) => {
   const itemName = "판매글 금액 확인용 게임기";
   const templateName = "금액 확인 판매글";

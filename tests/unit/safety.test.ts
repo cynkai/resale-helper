@@ -337,6 +337,21 @@ describe("가져오기 API 본문 처리", () => {
     });
   });
 
+  it("어제 관측한 중복은 원래 확인일을 안내하고, 오늘 관측한 중복에만 재확인을 안내한다", () => {
+    withDb((db, itemId) => {
+      const out = importRecords(db, { itemId, records: [
+        rec(), rec(), rec({ checked_date: TODAY }), rec({ amount: 15000 }), rec({ amount: 15000, checked_date: TODAY }),
+      ] }, "EXTERNAL", TODAY);
+      if (!out.ok) throw new Error(out.error);
+      expect(out.results[1]).toMatchObject({ changed: false, error: expect.stringContaining("2026-11-10") });
+      expect(out.results[1]).toMatchObject({ error: expect.not.stringContaining("오늘 다시 확인함") });
+      expect(out.results[2]).toMatchObject({ changed: false, error: expect.stringContaining("오늘 다시 확인함") });
+      expect(out.results[3]).toMatchObject({ changed: true, error: expect.stringContaining("2026-11-10") });
+      expect(out.results[4]).toMatchObject({ changed: true, error: expect.stringContaining("수정해 주세요") });
+      expect(listPrices(db, itemId).map((p) => p.checkedDate)).toEqual(["2026-11-10"]);
+    });
+  });
+
   it("휴지통에 있는 매물과 같으면 저장하지 않고, 고칠 수 없는 자료 번호(duplicateOf)는 주지 않는다", () => {
     withDb((db, itemId) => {
       const first = importRecords(db, { itemId, records: [rec()] }, "CLIP", TODAY);

@@ -1,12 +1,16 @@
 import Link from "next/link";
+import { priceEditRevision } from "@/lib/db/repo";
+import { PriceActionFeedbackProvider, PriceActionForm } from "./price-action-form";
 import { bulkPriceAction, deletePriceAction, recheckPriceAction, togglePriceAction } from "@/app/actions";
 import { ConfirmSubmit, CsvImportForm, SelectAllToggle } from "@/components/client-bits";
 import { convertToKrw, fxRateToPlain } from "@/lib/domain/fx";
+import { nextStepHref } from "@/lib/domain/next-step";
 import { Badge, PriceTypeBadge, Section } from "@/components/ui";
 import type { PriceRecord } from "@/lib/db/schema";
 import { daysBetween, EXCLUSION_LABEL, isQuoteExpired, PRICE_SORT_LABEL, PRICE_SORTS, sortForDisplay, WARNING_LABEL, type Classified } from "@/lib/domain/compare";
 import { CSV_COLUMNS } from "@/lib/domain/csv";
 import { formatMoney } from "@/lib/domain/money";
+import { sourceUrlHref } from "@/lib/domain/url";
 import { BUNDLE_LABEL, CONDITION_LABEL, DISCLAIMER, INPUT_ROUTE_LABEL, MIN_SAMPLES_FOR_SUMMARY, PRICE_TYPE_INFO, PRICE_TYPES } from "@/lib/domain/types";
 import { PriceStripFigure } from "./price-strip";
 import { WINDOWS } from "./shared";
@@ -16,6 +20,8 @@ export function PricesSection({ v }: { v: ItemView }) {
   const { item, today, windowParam, priceSort, hideExcluded, pricesHref, prices, history, comparison, pastSales, trashedPriceCount, priceStrip } = v;
   const priceRow = (c: Classified<PriceRecord>) => {
     const p = c.record;
+    const sourceHref = sourceUrlHref(p.sourceUrl);
+    const revision = priceEditRevision(p);
     const age = daysBetween(p.checkedDate, today);
     const expired = isQuoteExpired(p, today);
     return (
@@ -24,7 +30,7 @@ export function PricesSection({ v }: { v: ItemView }) {
           {formatMoney(p.amountMinor, p.currency)}
           {p.currency !== "KRW" && p.fxRateE4 !== null && p.fxDate !== null ? (
             <div className="mt-0.5 whitespace-normal text-xs font-normal text-stone-600" data-testid={`fx-${p.id}`}>
-              환산 참고 약 {formatMoney(convertToKrw(p.amountMinor, p.currency, p.fxRateE4))}
+              환산 참고 약 {convertToKrw(p.amountMinor, p.currency, p.fxRateE4).toLocaleString("ko-KR")}원
               <br />
               (내가 입력한 환율: 1 {p.currency} = {fxRateToPlain(p.fxRateE4)}원, 기준일 {p.fxDate})
             </div>
@@ -41,6 +47,7 @@ export function PricesSection({ v }: { v: ItemView }) {
                   <li key={h.id}>
                     {h.checkedDate} 확인: {formatMoney(h.amountMinor, h.currency)}
                     {h.priceType !== p.priceType ? ` (당시 유형: ${PRICE_TYPE_INFO[h.priceType].label})` : ""}
+                    {" · 당시 출처 "}{h.sourceName ?? "미기록"}
                   </li>
                 ))}
               </ul>
@@ -49,8 +56,8 @@ export function PricesSection({ v }: { v: ItemView }) {
           ) : null}
         </td>
         <td className="px-2 py-2 align-top">
-          {p.sourceUrl ? (
-            <a href={p.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline">
+          {sourceHref ? (
+            <a href={sourceHref} target="_blank" rel="noopener noreferrer nofollow" className="underline">
               {p.sourceName}
             </a>
           ) : (
@@ -93,6 +100,7 @@ export function PricesSection({ v }: { v: ItemView }) {
           ) : null}
         </td>
         <td className="px-2 py-2 align-top">
+          <input type="hidden" form="bulk-prices" name={`revision-${p.id}`} value={revision} />
           <label className="mb-1 flex items-center gap-1 text-xs text-stone-700">
             <input
               type="checkbox"
@@ -113,7 +121,8 @@ export function PricesSection({ v }: { v: ItemView }) {
               </button>
             </form>
             {age > 0 ? (
-              <form action={recheckPriceAction}>
+              <PriceActionForm action={recheckPriceAction}>
+                <input type="hidden" name="editRevision" value={revision} />
                 <input type="hidden" name="itemId" value={item.id} />
                 <input type="hidden" name="priceId" value={p.id} />
                 <ConfirmSubmit
@@ -122,7 +131,7 @@ export function PricesSection({ v }: { v: ItemView }) {
                 >
                   오늘 다시 확인함
                 </ConfirmSubmit>
-              </form>
+              </PriceActionForm>
             ) : null}
                         <Link href={`/items/${item.id}/prices/${p.id}/edit`} className="btn px-2 py-1 text-xs">
               수정
@@ -147,7 +156,7 @@ export function PricesSection({ v }: { v: ItemView }) {
       title="가격 자료와 비교"
       aside={
         <div className="flex flex-wrap gap-2">
-          <Link href={`/items/${item.id}/prices/new`} className="btn-primary">
+          <Link href={nextStepHref(item.id, "ADD_PRICES", v.listQuery)} className="btn-primary">
             가격 자료 추가
           </Link>
           {prices.length > 0 ? (
@@ -158,6 +167,7 @@ export function PricesSection({ v }: { v: ItemView }) {
         </div>
       }
     >
+      <PriceActionFeedbackProvider>
       <p className="notice">{DISCLAIMER}</p>
       {trashedPriceCount > 0 ? (
         <p className="mt-2 text-sm text-stone-700" data-testid="trashed-prices-note">
@@ -255,7 +265,7 @@ export function PricesSection({ v }: { v: ItemView }) {
           </p>
           {priceStrip ? <PriceStripFigure strip={priceStrip} /> : null}
 
-          <form id="bulk-prices" action={bulkPriceAction} className="mt-3 flex flex-wrap items-center gap-2 text-sm" data-testid="bulk-prices">
+          <PriceActionForm id="bulk-prices" action={bulkPriceAction} className="mt-3 flex flex-wrap items-center gap-2 text-sm" data-testid="bulk-prices">
             <input type="hidden" name="itemId" value={item.id} />
             <span className="text-stone-700">‘선택’으로 고른 자료를 한꺼번에:</span>
             <SelectAllToggle formId="bulk-prices" name="priceIds" />
@@ -281,7 +291,7 @@ export function PricesSection({ v }: { v: ItemView }) {
             >
               삭제
             </ConfirmSubmit>
-          </form>
+          </PriceActionForm>
 
           <div className="mt-3 space-y-5">
             {comparison.groups.map((g) => (
@@ -348,6 +358,7 @@ BUYBACK_QUOTE,6000,KRW,○○서점,,${today},GOOD,매장 방문 견적`}
           <CsvImportForm key={item.id} itemId={item.id} />
         </div>
       </details>
+      </PriceActionFeedbackProvider>
     </Section>
   );
 }

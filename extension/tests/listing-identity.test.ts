@@ -115,6 +115,50 @@ describe("일반 사이트의 쿼리 매물 번호", () => {
   });
 });
 
+describe("일반 사이트의 해시 경로 매물 번호", () => {
+  it.each(["#/item/42", "#!/item/42"])("현재 주소의 %s를 지운 공통 경로를 제안하지 않는다", (hash) => {
+    // Given
+    const doc = listing();
+    // When
+    const draft = buildDraft(extract(doc, `https://used.example/${hash}`), "2026-11-30");
+    // Then
+    expect(draft).toMatchObject({ amount: "", priceType: "", memo: "", sourceUrl: "", externalId: "" });
+    expect(toRecord(draft)).not.toHaveProperty("source_url");
+    expect(draft.problems.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["상품 주소", "/#/item/42", undefined],
+    ["제안 주소", undefined, "/#!/item/42"],
+  ])("%s에만 해시 경로가 있어도 공통 경로에 가격을 연결하지 않는다", (_label, productUrl, offerUrl) => {
+    // Given
+    const doc = listing(productUrl, offerUrl);
+    // When
+    const draft = buildDraft(extract(doc, "https://used.example/"), "2026-11-30");
+    // Then
+    expect(draft).toMatchObject({ amount: "", priceType: "", memo: "", sourceUrl: "", externalId: "" });
+  });
+
+  it("상품 정보가 없는 해시 경로 페이지도 공통 주소를 제안하지 않는다", () => {
+    // Given
+    const doc = new DOMParser().parseFromString("<html></html>", "text/html");
+    // When
+    const draft = buildDraft(extract(doc, "https://used.example/#/item/42"), "2026-11-30");
+    // Then
+    expect(draft.sourceUrl).toBe("");
+    expect(draft.problems.length).toBeGreaterThan(0);
+  });
+
+  it("주입 실패 후 원본 탭 주소에도 해시 경로가 있으면 공통 주소를 제안하지 않는다", () => {
+    // Given
+    const result = { supported: false, url: "https://used.example/#!/item/42" } as const;
+    // When
+    const draft = buildDraft(result, "2026-11-30");
+    // Then
+    expect(draft.sourceUrl).toBe("");
+  });
+});
+
 describe("상품 정보가 없는 페이지의 쿼리 주소", () => {
   it("쿼리로만 매물을 구분하는 주소는 비우고, 미리보기는 일반 안내 대신 그 이유를 알린다", () => {
     // Given: 상품 정보가 없는(지원하지 않는) 페이지
@@ -123,7 +167,7 @@ describe("상품 정보가 없는 페이지의 쿼리 주소", () => {
     const result = extract(doc, "https://used.example/view?item=synthetic-private-42");
     const draft = buildDraft(result, "2026-11-27");
     // Then
-    expect(result).toEqual({ supported: false, url: "", queryIdentity: true });
+    expect(result).toEqual({ supported: false, url: "", identityProblem: QUERY_IDENTITY_NOTE });
     expect(draft.sourceUrl).toBe("");
     expect(draft.problems).toEqual([QUERY_IDENTITY_NOTE]);
     expect(JSON.stringify(draft)).not.toContain("synthetic-private");

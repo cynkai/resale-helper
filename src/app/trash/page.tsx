@@ -34,6 +34,9 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
           휴지통의 내용이나 사용 모드가 바뀌었습니다. 아래 목록을 다시 확인한 뒤 비워 주세요.
         </p>
       ) : null}
+      {changed === "row" ? (
+        <p className="warn" role="alert">휴지통에서 선택한 자료나 사용 모드가 바뀌어 완전히 지우지 않았습니다. 아래 목록을 다시 확인해 주세요.</p>
+      ) : null}
       {failed === "1" ? (
         <p className="warn" role="alert">휴지통을 비우지 못했습니다. 아래 목록을 확인하고 다시 시도해 주세요.</p>
       ) : null}
@@ -53,7 +56,7 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
           </form>
           {rows.length > 0 ? <h2 className="text-base font-semibold">물건</h2> : null}
           <ul className="space-y-2">
-            {rows.map(({ item, priceCount, scenarioCount, resultCount, historyCount, offerCount, postedCount }) => (
+            {rows.map(({ item, priceCount, scenarioCount, resultCount, historyCount, offerCount, postedCount, revision }) => (
               <li key={item.id} className="card" data-testid={`trashed-${item.id}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -80,6 +83,7 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
                   </form>
                   <form action={purgeItemAction}>
                     <input type="hidden" name="itemId" value={item.id} />
+                    <input type="hidden" name="trashRevision" value={revision} />
                     <ConfirmSubmit message="이 물건과 딸린 자료를 완전히 지웁니다. 되돌릴 수 없습니다. 계속할까요?">완전히 지우기</ConfirmSubmit>
                   </form>
                 </div>
@@ -92,7 +96,7 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
                 가격 자료
               </h2>
               <ul className="space-y-2">
-                {prices.map(({ p, itemName, historyCount }) => (
+                {prices.map(({ p, itemName, historyCount, revision }) => (
                   <li key={p.id} className="card" data-testid={`trashed-price-${p.id}`}>
                     <div className="flex flex-wrap items-center gap-2">
                       <PriceTypeBadge type={p.priceType} />
@@ -116,6 +120,7 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
                       </form>
                       <form action={purgePriceAction}>
                         <input type="hidden" name="priceId" value={p.id} />
+                        <input type="hidden" name="trashRevision" value={revision} />
                         <ConfirmSubmit message="이 가격 자료를 완전히 지웁니다. 이 자료를 기준으로 한 계산에는 '기준 자료 삭제됨' 경고가 남습니다. 되돌릴 수 없습니다. 계속할까요?">
                           완전히 지우기
                         </ConfirmSubmit>

@@ -1,10 +1,10 @@
-import { deleteOfferAction, setOfferStatusAction } from "@/app/actions";
-import { ConfirmSubmit, OfferForm } from "@/components/client-bits";
+import { OfferActions } from "@/components/OfferActions";
+import { OfferForm } from "@/components/client-bits";
 import { Badge, Section } from "@/components/ui";
 import { evaluateOffer, OFFER_STATUS_LABEL, OFFER_STATUSES, pickOfferScenario } from "@/lib/domain/offer";
 import { formatMoney } from "@/lib/domain/money";
 import { COST_LABEL } from "@/lib/domain/net";
-import { needsPrimary, scenarioLabel } from "@/lib/domain/scenario";
+import { BASIS_ISSUE_LABEL, needsPrimary, scenarioLabel } from "@/lib/domain/scenario";
 import { SALE_METHOD_LABEL } from "@/lib/domain/types";
 import { signed } from "./shared";
 import type { ItemView } from "../view";
@@ -27,6 +27,7 @@ export function OffersSection({ v }: { v: ItemView }) {
             {offers.map((o) => {
               const sc = pickOfferScenario(scenarios, item, o.channel);
               const ev = sc ? evaluateOffer(o.amount, sc, offerBuybackNet) : null;
+              const basisIssue = sc && v.issuesOf.get(sc.id)?.[0];
               return (
                 <li key={o.id} className="space-y-1 py-3" data-testid={`offer-${o.id}`}>
                   <div className="flex flex-wrap items-center gap-2">
@@ -41,10 +42,17 @@ export function OffersSection({ v }: { v: ItemView }) {
                   </div>
                   {sc && ev ? (
                     <ul className="list-disc space-y-0.5 pl-5 text-stone-700">
-                      <li>
-                        {scenarioLabel(SALE_METHOD_LABEL.DIRECT, sc.channel)} 계산의 예상 판매금액 {formatMoney(sc.saleAmount)}보다{" "}
-                        {ev.vsPlanned === 0 ? "같음" : signed(ev.vsPlanned)}
-                      </li>
+                      {basisIssue === undefined ? (
+                        <li>
+                          {scenarioLabel(SALE_METHOD_LABEL.DIRECT, sc.channel)} 계산의 예상 판매금액 {formatMoney(sc.saleAmount)}보다{" "}
+                          {ev.vsPlanned === 0 ? "같음" : signed(ev.vsPlanned)}
+                        </li>
+                      ) : (
+                        <li className="text-amber-900">
+                          {scenarioLabel(SALE_METHOD_LABEL.DIRECT, sc.channel)} 계산의 예상 판매금액을 다시 확인해 주세요.{" "}
+                          {BASIS_ISSUE_LABEL[basisIssue]} <a href="#net" className="underline">기준 금액 확인</a>
+                        </li>
+                      )}
                       <li>
                         이 금액에 팔면 예상 실수령액{" "}
                         {ev.net.complete ? (
@@ -64,30 +72,12 @@ export function OffersSection({ v }: { v: ItemView }) {
                   ) : (
                     <p className="text-amber-900">
                       {needsPrimary(scenarios, "DIRECT")
-                        ? "개인 판매 계산이 여러 개입니다. 제안에 판매처 이름을 적거나 2단계에서 기준 계산을 정하면 따져 볼 수 있습니다."
+                        ? "제안에 적용할 개인 판매 계산이 여러 개입니다. 2단계에서 기준 계산을 정하면 실수령액을 볼 수 있습니다."
                         : "개인 판매 금액·비용을 2단계에서 저장하면 이 제안의 실수령액을 따져 볼 수 있습니다."}
                     </p>
                   )}
                   {o.memo ? <p className="whitespace-pre-wrap text-stone-700">메모: {o.memo}</p> : null}
-                  <div className="flex flex-wrap gap-2">
-                    {OFFER_STATUSES.filter((st) => st !== o.status).map((st) => (
-                      <form key={st} action={setOfferStatusAction}>
-                        <input type="hidden" name="itemId" value={item.id} />
-                        <input type="hidden" name="offerId" value={o.id} />
-                        <input type="hidden" name="status" value={st} />
-                        <button type="submit" className="btn px-2 py-0.5 text-xs">
-                          {st === "OPEN" ? "답하지 않음으로 되돌리기" : `${OFFER_STATUS_LABEL[st]}으로 표시`}
-                        </button>
-                      </form>
-                    ))}
-                    <form action={deleteOfferAction}>
-                      <input type="hidden" name="itemId" value={item.id} />
-                      <input type="hidden" name="offerId" value={o.id} />
-                      <ConfirmSubmit message="이 제안 기록을 지울까요?" className="btn-danger px-2 py-0.5 text-xs">
-                        지우기
-                      </ConfirmSubmit>
-                    </form>
-                  </div>
+                  <OfferActions key={`${o.id}-${o.status}`} itemId={item.id} offerId={o.id} status={o.status} />
                 </li>
               );
             })}

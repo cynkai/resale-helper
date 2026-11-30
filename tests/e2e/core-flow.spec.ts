@@ -476,12 +476,17 @@ test("가격 자료를 고치면 바뀌기 전 값이 '이전 값'으로 남는�
 
   await page.getByRole("link", { name: "수정", exact: true }).click();
   await page.locator("#amount").fill("17000");
+  await page.locator("#sourceName").fill("변경한 장터");
   await page.getByRole("button", { name: "가격 자료 저장" }).click();
   await page.waitForURL(/\/items\/\d+(#prices)?$/);
   const hist = page.locator('[data-testid^="price-history-"]');
   await expect(hist).toHaveCount(1);
   await hist.locator("summary").click();
   await expect(hist).toContainText("20,000원");
+  await expect(hist).toContainText("가상장터");
+  const timeline = page.getByTestId("timeline");
+  await expect(timeline.locator("li").filter({ hasText: "20,000원" })).toContainText("가상장터");
+  await expect(timeline.locator("li").filter({ hasText: "17,000원" })).toContainText("변경한 장터");
   await expect(page.getByText("17,000원").first()).toBeVisible();
 });
 
@@ -594,7 +599,7 @@ test("물건 목록은 물건마다 다음에 할 일 한 가지를 보여 준�
   await page.goto("/");
   await expect(page.getByTestId(`next-step-${id}`)).toHaveText("다음: 가격 자료 넣기");
   await page.getByTestId(`next-step-${id}`).click();
-  await expect(page).toHaveURL(new RegExp(`/items/${id}/prices/new$`));
+  await expect(page).toHaveURL(url => url.pathname === `/items/${id}/prices/new` && url.searchParams.get("list") === "sort=updated");
   await page.goBack();
   // 할 일로 걸러 보기
   const filter = page.getByTestId("step-filter");
@@ -1472,7 +1477,7 @@ test("화면마다 브라우저 탭 제목이 다르다", async ({ page }) => {
     await page.goto(href);
     const name = (await page.locator("h1").textContent())!.trim();
     await expect(page).toHaveTitle(`${name} · 얼마에 팔까`);
-    await page.goto(`${href}/summary`);
+    await page.goto(`${new URL(href, page.url()).pathname}/summary`);
     await expect(page).toHaveTitle(`${name} 한 장 요약 · 얼마에 팔까`);
   }
   await page.goto("/items/999999");
@@ -1484,7 +1489,7 @@ test("인쇄: 데모 띠는 안내 문장만 남고, 머리말과 화면 조작 
   await page.getByRole("button", { name: /가상 데이터로 둘러보기/ }).click();
   await expect(page.getByText("데모 모드", { exact: true })).toBeVisible();
   const href = (await page.locator('a[href^="/items/"]').filter({ hasText: "(데모)" }).first().getAttribute("href"))!;
-  await page.goto(`${href}/summary`);
+  await page.goto(`${new URL(href, page.url()).pathname}/summary`);
   await page.emulateMedia({ media: "print" });
   await expect(page.getByText("데모 모드", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "데모 초기화" })).toBeHidden();
@@ -1573,7 +1578,7 @@ test("물건 배분 거르기: 판단별로 보면 그 판단의 물건만 나�
   await expect(page.getByTestId("triage-shown")).toHaveCount(0);
 });
 
-test("가격 자료 폼: 원문 URL을 붙이면 비어 있는 출처 이름·매물 번호만 주소 모양으로 채운다", async ({ page }) => {
+test("가격 자료 폼: 주소를 고치면 자동 입력한 값만 바뀌고 직접 입력한 값은 유지된다", async ({ page }) => {
   await page.goto("/items/new");
   await page.locator("#category").selectOption("CONSOLE");
   await page.locator("#name").fill("주소 제안 게임기");
@@ -1587,12 +1592,44 @@ test("가격 자료 폼: 원문 URL을 붙이면 비어 있는 출처 이름·�
   await expect(page.locator("#sourceName")).toHaveValue("번개장터");
   await expect(page.locator("#externalId")).toHaveValue("987654");
   await expect(page.getByTestId("url-filled")).toContainText("확인해 주세요");
-  // 이미 적은 값은 덮어쓰지 않는다
-  await page.locator("#sourceName").fill("내가 적은 출처");
+  await page.locator("#sourceUrl").fill("");
+  await page.locator("#sourceUrl").blur();
+  await expect(page.locator("#sourceName")).toHaveValue("");
+  await expect(page.locator("#externalId")).toHaveValue("");
   await page.locator("#sourceUrl").fill("https://web.joongna.com/product/555");
   await page.locator("#sourceUrl").blur();
+  await expect(page.locator("#sourceName")).toHaveValue("중고나라");
+  await expect(page.locator("#externalId")).toHaveValue("555");
+  await page.getByText("추가 정보 (선택)", { exact: true }).click();
+  await page.locator("#externalId").fill("직접-555");
+  await page.locator("#sourceUrl").fill("https://m.bunjang.co.kr/products/333");
+  await page.locator("#sourceUrl").blur();
+  await expect(page.locator("#sourceName")).toHaveValue("번개장터");
+  await expect(page.locator("#externalId")).toHaveValue("직접-555");
+  await page.locator("#externalId").fill("");
+  await page.locator("#sourceUrl").fill("https://web.joongna.com/product/666");
+  await page.locator("#sourceUrl").blur();
+  await expect(page.locator("#externalId")).toHaveValue("666");
+  await page.locator("#sourceName").fill("내가 적은 출처");
+  await page.locator("#sourceUrl").fill("https://example.com/listing");
+  await page.locator("#sourceUrl").blur();
   await expect(page.locator("#sourceName")).toHaveValue("내가 적은 출처");
-  await expect(page.locator("#externalId")).toHaveValue("987654");
+  await expect(page.locator("#externalId")).toHaveValue("");
+  await page.locator("#sourceUrl").fill("https://m.bunjang.co.kr/products/77");
+  await page.locator("#sourceUrl").press("Enter");
+  await expect(page.locator("#amount")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#externalId")).toHaveValue("77");
+  await page.locator("#amount").fill("15000");
+  await page.locator("#sourceUrl").fill("https://web.joongna.com/product/123");
+  await page.locator("#sourceUrl").press("Enter");
+  await expect(page).toHaveURL(new RegExp(itemPath + "(?:[?#].*)?$"));
+  const saved = await page.request.get("/api/export/all");
+  expect(saved.ok()).toBe(true);
+  const backup = await saved.json();
+  const item = backup.items.find((row: { id: number }) => row.id === Number(itemPath.split("/").pop()));
+  expect(item.prices).toEqual([expect.objectContaining({
+    sourceName: "내가 적은 출처", sourceUrl: "https://web.joongna.com/product/123", externalId: "123",
+  })]);
 });
 
 test("CSRF: 다른 사이트에서 보낸 화면 폼 제출(서버 액션)은 물건을 바꾸지 못한다", async ({ page, request }) => {
