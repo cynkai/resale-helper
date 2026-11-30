@@ -4,7 +4,7 @@ import { buildTriageCsv } from "@/lib/domain/report-csv";
 import { triageReportRows } from "@/lib/domain/triage";
 import { filterTriageRows, readTriageFilters, triageFilterQuery } from "@/lib/domain/triage-filters";
 import { isDemoMode } from "@/lib/mode";
-import { redirectStaleReportExport } from "@/lib/report-export";
+import { redirectStaleExport } from "@/lib/report-export";
 import { todayYmd } from "@/lib/today";
 
 // 배분 화면의 물건별 판단을 CSV로 내보낸다. 현재 모드의 자료만, 화면과 같은 순서로. 합계 행은 없다.
@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   const { filters, invalid } = readTriageFilters({ verdict: params.getAll("verdict"), category: params.getAll("category") });
   if (invalid) return new Response("잘못된 배분 조건입니다. 판단과 카테고리는 각각 하나만 지정해 주세요.", { status: 400 });
   const demo = await isDemoMode();
-  const redirect = redirectStaleReportExport("triage", params, demo, triageFilterQuery(filters));
+  const redirect = redirectStaleExport("/triage", params, demo, triageFilterQuery(filters));
   if (redirect) return redirect;
   const db = getDb();
   const today = todayYmd();

@@ -54,7 +54,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
     <div className="inventory space-y-4">
       {exportModeChanged ? (
         <p className="warn" role="alert" data-testid="inventory-export-mode-changed">
-          사용 모드가 바뀌어 CSV를 받지 않았습니다. 현재 목록을 확인하고 다시 받아 주세요.
+          사용 모드가 바뀌어 파일을 받지 않았습니다. 현재 목록을 확인하고 다시 받아 주세요.
         </p>
       ) : null}
       {bulkDone ? (

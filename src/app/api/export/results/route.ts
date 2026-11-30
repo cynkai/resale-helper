@@ -6,7 +6,7 @@ import { buildResultsCsv } from "@/lib/domain/report-csv";
 import { scenarioLabel } from "@/lib/domain/scenario";
 import { SALE_METHOD_LABEL } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
-import { redirectStaleReportExport } from "@/lib/report-export";
+import { redirectStaleExport } from "@/lib/report-export";
 import { todayYmd } from "@/lib/today";
 
 // 판매 결과 돌아보기의 물건별 기록을 CSV로 내보낸다. 현재 모드의 자료만. 합계 행은 없다.
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   }
   const month = months[0] ?? null;
   const demo = await isDemoMode();
-  const redirect = redirectStaleReportExport("results", query, demo, month ? `month=${month}` : "");
+  const redirect = redirectStaleExport("/results", query, demo, month ? `month=${month}` : "");
   if (redirect) return redirect;
   const db = getDb();
   const posted = listPostedPricesByItem(db, demo);

@@ -8,7 +8,8 @@ import { isDemoMode } from "@/lib/mode";
 
 export const metadata: Metadata = { title: "물건 CSV 등록" };
 
-export default async function ImportItemsPage() {
+export default async function ImportItemsPage({ searchParams }: { searchParams: Promise<{ exportModeChanged?: string }> }) {
+  const { exportModeChanged } = await searchParams;
   const demo = await isDemoMode();
   const codes = <T extends string>(list: readonly T[], label: Record<T, string>) => list.map((c) => `${c}(${label[c]})`).join(", ");
   return (
@@ -17,6 +18,9 @@ export default async function ImportItemsPage() {
         <Link href="/" className="underline">← 내 물건</Link>
       </p>
       <h1 className="text-xl font-bold">물건 한꺼번에 등록 (CSV)</h1>
+      {exportModeChanged === "1" ? (
+        <p className="warn" role="alert">사용 모드가 바뀌어 CSV를 받지 않았습니다. 현재 모드를 확인하고 다시 받아 주세요.</p>
+      ) : null}
       <p className="notice">
         팔 물건이 많을 때 표로 정리해 둔 목록을 한 번에 등록합니다. 물건 정보만 들어가며 시세·판매 가격은 들어가지 않습니다(내가 산 가격만 선택으로 적을 수 있습니다). 가격 자료는 물건마다
         직접 확인해 넣어 주세요.
@@ -54,7 +58,7 @@ CONSOLE,예시 게임기,ABC-100,FAIR,,스틱 쏠림`}
       </Section>
 
       <p className="text-sm">
-        <a href="/api/export/items" className="underline" download>
+        <a href={`/api/export/items?mode=${demo ? "demo" : "real"}`} className="underline">
           지금 등록된 물건 목록을 CSV로 받기
         </a>{" "}
         — 같은 형식이라 다른 컴퓨터의 앱으로 옮길 때 쓸 수 있습니다(물건 정보만).
