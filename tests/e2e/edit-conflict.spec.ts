@@ -57,14 +57,24 @@ test("물건을 다른 탭에서 먼저 고치면 초안을 유지하고 최신 
 });
 
 test("가격 수정 충돌은 새 금액과 이력을 보존하고 확인 후 메모만 다시 저장할 수 있다", async ({ page, context }) => {
-  const id = await createItem(page, "두 탭 가격 편집 게임기");
+  const name = "두 탭 가격 편집 게임기";
+  const id = await createItem(page, name);
   await page.getByRole("link", { name: "가격 자료 추가" }).click();
   await page.locator("#priceType").selectOption("ASKING");
   await page.locator("#amount").fill("12000");
   await page.locator("#sourceName").fill("가격 편집 장터");
   await page.getByRole("button", { name: "가격 자료 저장" }).click();
-  await page.getByRole("row", { name: /가격 편집 장터/ }).getByRole("link", { name: "수정" }).click();
-  await expect(page).toHaveURL(/\/prices\/\d+\/edit$/);
+  const filters = new URLSearchParams({ q: "두 탭 가격 편집", category: "CONSOLE", sort: "name" }).toString();
+  const detail = `/items/${id}?${new URLSearchParams({ list: filters })}#prices`;
+  await page.goto(detail);
+  const edit = page.getByRole("row", { name: /가격 편집 장터/ }).getByRole("link", { name: "수정" });
+  await edit.click();
+  await expect(page).toHaveURL(url => /\/prices\/\d+\/edit$/.test(url.pathname) && url.searchParams.get("list") === filters);
+  await expect(page.getByRole("link", { name: `← ${name}` })).toHaveAttribute("href", detail);
+  await page.getByRole("link", { name: "취소", exact: true }).click();
+  await expect(page).toHaveURL(detail);
+  await edit.click();
+  await expect(page).toHaveURL(url => /\/prices\/\d+\/edit$/.test(url.pathname) && url.searchParams.get("list") === filters);
   const stale = await context.newPage();
   await stale.goto(page.url());
   const draft = "배송비 포함 여부 다시 확인";
@@ -83,6 +93,8 @@ test("가격 수정 충돌은 새 금액과 이력을 보존하고 확인 후 �
   await save.click();
   const warning = stale.getByTestId("edit-conflict");
   await expect(warning).toBeVisible();
+  const staleUrl = new URL(stale.url());
+  await expect(warning.getByRole("link", { name: "최신 내용을 새 탭에서 보기" })).toHaveAttribute("href", staleUrl.pathname + staleUrl.search);
   await expect(save).toBeDisabled();
   await expect(stale.locator("#amount")).toHaveValue("12000");
   await expect(stale.locator("#memo")).toHaveValue(draft);
@@ -99,8 +111,11 @@ test("가격 수정 충돌은 새 금액과 이력을 보존하고 확인 후 �
   await expect(stale.locator("#memo")).toHaveValue("");
   await stale.locator("#memo").fill(draft);
   await save.click();
-  await expect(stale).toHaveURL(/#prices$/);
+  await expect(stale).toHaveURL(detail);
   expect((await exportedItem(stale, id)).prices).toEqual([{ ...beforeRetry, memo: draft }]);
+  await stale.getByRole("link", { name: "← 보던 목록" }).click();
+  await expect(stale).toHaveURL(`/?${filters}`);
+  await expect(stale.getByRole("link", { name: new RegExp(name) })).toBeVisible();
 });
 
 test("거래 취소 전에 열었던 물건 편집창에서 판매 완료로 되돌릴 수 없다", async ({ page, context }) => {

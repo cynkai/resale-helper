@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState, useRef, useState } from "react";
 import { savePriceAction, type FormState } from "@/app/actions";
 import { EditConflictNotice } from "./EditConflictNotice";
 import { Field } from "./ui";
 import { suggestFromUrl } from "@/lib/domain/url-suggest";
-import { itemDetailHref } from "@/lib/domain/next-step";
+import { itemDetailHref, priceEditHref } from "@/lib/domain/next-step";
 import {
   BUNDLE_LABEL,
   BUNDLE_TYPES,
@@ -90,7 +89,7 @@ export function PriceForm({
         </>
       ) : null}
       {state.stale && state.message && priceId !== undefined ? (
-        <EditConflictNotice message={state.message} href={`/items/${itemId}/prices/${priceId}/edit`} />
+        <EditConflictNotice message={state.message} href={priceEditHref(itemId, priceId, listQuery)} />
       ) : state.message ? (
         <p role="alert" className="warn">
           {state.message}
@@ -284,9 +283,9 @@ export function PriceForm({
             저장하고 하나 더 추가
           </button>
         ) : null}
-        <Link href={`${itemDetailHref(itemId, listQuery)}#prices`} className="btn">
+        <a href={`${itemDetailHref(itemId, listQuery)}#prices`} className="btn">
           취소
-        </Link>
+        </a>
       </div>
     </form>
   );
