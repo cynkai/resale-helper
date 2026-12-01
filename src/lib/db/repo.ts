@@ -334,11 +334,11 @@ export function listAllItems(db: Db, isDemo: boolean): Item[] {
 /** 휴지통에 없는 가격 자료. 비교·점검·내보내기 등 자료를 읽는 곳은 모두 이 조건을 쓴다. */
 const livePrice = isNull(priceRecords.deletedAt);
 
-export function listPrices(db: Db, itemId: number): PriceRecord[] {
+export function listPrices(db: Db, itemId: number, isDemo?: boolean): PriceRecord[] {
   return db
     .select()
     .from(priceRecords)
-    .where(and(eq(priceRecords.itemId, itemId), livePrice))
+    .where(and(eq(priceRecords.itemId, itemId), livePrice, isDemo === undefined ? undefined : eq(priceRecords.isDemo, isDemo)))
     .orderBy(asc(priceRecords.priceType), desc(priceRecords.checkedDate), asc(priceRecords.id))
     .all();
 }

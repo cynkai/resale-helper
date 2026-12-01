@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { parseCsv } from "../../src/lib/domain/csv";
 
@@ -6,12 +7,13 @@ test.describe.configure({ mode: "serial" });
 
 let itemUrl = "";
 
-async function addPrice(page: Page, f: { type: string; amount: string; source: string; externalId?: string; memo?: string }) {
+async function addPrice(page: Page, f: { type: string; amount: string; source: string; externalId?: string; memo?: string; checkedDate?: string }) {
   await page.getByRole("link", { name: "가격 자료 추가" }).click();
   await expect(page.getByRole("heading", { name: "가격 자료 추가" })).toBeVisible();
   await page.locator("#priceType").selectOption(f.type);
   await page.locator("#amount").fill(f.amount);
   await page.locator("#sourceName").fill(f.source);
+  if (f.checkedDate) await page.locator("#checkedDate").fill(f.checkedDate);
   if (f.externalId) {
     await page.getByText("추가 정보 (선택)").click();
     await page.locator("#externalId").fill(f.externalId);
@@ -1082,6 +1084,8 @@ test("가격 자료 목록: 보기 순서를 바꾸고 제외된 자료를 숨�
   await page.locator("#condition").selectOption("GOOD");
   await page.getByRole("button", { name: "저장" }).click();
   await expect(page).toHaveURL(/\/items\/\d+$/);
+  await addPrice(page, { type: "SOLD_LISTING", amount: "10000", source: "지난 거래", checkedDate: "2000-02-02" });
+  await expect(page).toHaveURL(/\/items\/\d+(#prices)?$/);
   for (const [amount, source] of [["15000", "가 장터"], ["9000", "나 장터"], ["12000", "다 장터"]] as const) {
     await addPrice(page, { type: "ASKING", amount, source });
     await expect(page).toHaveURL(/\/items\/\d+(#prices)?$/);
@@ -1112,8 +1116,35 @@ test("가격 자료 목록: 보기 순서를 바꾸고 제외된 자료를 숨�
   await expect(firstCells()).toHaveCount(3);
   await expect(group).toContainText("포함 3건 · 제외 1건");
   expect(await group.locator("h3").innerText()).toBe(summaryBefore);
+  async function sourcesFromDownload(label: string) {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: label, exact: true }).click()]);
+    const path = await download.path();
+    if (!path) throw new Error("가격 자료 CSV를 내려받지 못했습니다.");
+    const [header, ...rows] = parseCsv(await readFile(path, "utf8"));
+    const sourceIndex = header?.indexOf("source_name") ?? -1;
+    expect(sourceIndex).toBeGreaterThanOrEqual(0);
+    return rows.map(row => row[sourceIndex]);
+  }
+  const view = page.getByRole("link", { name: "현재 보기 CSV", exact: true });
+  await expect(view).toBeVisible();
+  expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터"]);
+  expect(await sourcesFromDownload("전체 자료 CSV")).toEqual(["지난 거래", "가 장터", "나 장터", "다 장터", "해외 장터"]);
+  const href = await view.getAttribute("href");
+  if (!href) throw new Error("현재 보기 주소가 없습니다.");
+  for (const query of ["&sort=unknown", "&days=45", "&hide=all", "&scope=full", "&itemId=1"]) {
+    const response = await page.request.get(href + query);
+    expect(response.status()).toBe(400);
+    expect(response.headers()["content-disposition"]).toBeUndefined();
+  }
+  const stale = await page.request.get(href.replace("mode=real", "mode=demo"), { maxRedirects: 0 });
+  expect(stale.status()).toBe(303);
+  expect(stale.headers()["content-disposition"]).toBeUndefined();
   await page.getByTestId("toggle-excluded").click();
   await expect(firstCells()).toHaveCount(4);
+  expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터", "해외 장터", "지난 거래"]);
+  await page.getByTestId("toggle-excluded").click();
+  await page.getByRole("link", { name: "전체 기간", exact: true }).click();
+  expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터", "지난 거래"]);
 });
 
 test("휴지통: 삭제한 물건은 목록에서 빠지고, 되살리면 자료가 그대로 돌아오며, 완전히 지우면 사라진다", async ({ page }) => {

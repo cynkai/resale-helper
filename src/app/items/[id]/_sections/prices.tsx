@@ -7,17 +7,20 @@ import { convertToKrw, fxRateToPlain } from "@/lib/domain/fx";
 import { nextStepHref, priceEditHref } from "@/lib/domain/next-step";
 import { Badge, PriceTypeBadge, Section } from "@/components/ui";
 import type { PriceRecord } from "@/lib/db/schema";
-import { daysBetween, EXCLUSION_LABEL, isQuoteExpired, PRICE_SORT_LABEL, PRICE_SORTS, sortForDisplay, WARNING_LABEL, type Classified } from "@/lib/domain/compare";
+import { daysBetween, EXCLUSION_LABEL, isQuoteExpired, PRICE_SORT_LABEL, PRICE_SORTS, WARNING_LABEL, type Classified } from "@/lib/domain/compare";
 import { CSV_COLUMNS } from "@/lib/domain/csv";
 import { formatMoney } from "@/lib/domain/money";
 import { sourceUrlHref } from "@/lib/domain/url";
 import { BUNDLE_LABEL, CONDITION_LABEL, DISCLAIMER, INPUT_ROUTE_LABEL, MIN_SAMPLES_FOR_SUMMARY, PRICE_TYPE_INFO, PRICE_TYPES } from "@/lib/domain/types";
 import { PriceStripFigure } from "./price-strip";
-import { WINDOWS } from "./shared";
+import { PRICE_WINDOWS, priceViewParams, visiblePriceRows } from "@/lib/domain/price-view";
 import type { ItemView } from "../view";
 
 export function PricesSection({ v }: { v: ItemView }) {
   const { item, today, windowParam, priceSort, hideExcluded, pricesHref, prices, history, comparison, pastSales, trashedPriceCount, priceStrip } = v;
+  const fullExport = new URLSearchParams({ itemId: String(item.id), mode: v.demo ? "demo" : "real" });
+  const viewExport = priceViewParams(windowParam, priceSort, hideExcluded);
+  viewExport.set("scope", "visible");
   const priceRow = (c: Classified<PriceRecord>) => {
     const p = c.record;
     const sourceHref = sourceUrlHref(p.sourceUrl);
@@ -154,9 +157,10 @@ export function PricesSection({ v }: { v: ItemView }) {
             가격 자료 추가
           </Link>
           {prices.length > 0 ? (
-            <a href={`/api/export/prices?itemId=${item.id}`} className="btn">
-              CSV 내보내기
-            </a>
+            <>
+              <a href={`/api/export/prices?${fullExport}&${viewExport}`} className="btn">현재 보기 CSV</a>
+              <a href={`/api/export/prices?${fullExport}`} className="btn">전체 자료 CSV</a>
+            </>
           ) : null}
         </div>
       }
@@ -221,7 +225,7 @@ export function PricesSection({ v }: { v: ItemView }) {
         <>
           <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
             <span className="text-stone-700">기준 기간(확인일):</span>
-            {WINDOWS.map((w) => (
+            {PRICE_WINDOWS.map((w) => (
               <Link
                 key={w.value}
                 href={pricesHref({ days: w.value })}
@@ -324,7 +328,7 @@ export function PricesSection({ v }: { v: ItemView }) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-200">
-                      {[...sortForDisplay(g.eligible, priceSort), ...(hideExcluded ? [] : sortForDisplay(g.excluded, priceSort))].map(priceRow)}
+                      {visiblePriceRows(g, priceSort, hideExcluded).map(priceRow)}
                     </tbody>
                   </table>
                 </div>

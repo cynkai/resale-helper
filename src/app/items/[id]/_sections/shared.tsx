@@ -8,14 +8,6 @@ import { COST_LABEL, type NetResult } from "@/lib/domain/net";
 import { BASIS_ISSUE_LABEL, UNAVAILABLE_BASIS, basisRevision, type BasisIssue } from "@/lib/domain/scenario";
 import { PRICE_TYPE_INFO, type TriState } from "@/lib/domain/types";
 
-export const WINDOWS = [
-  { value: "30", label: "최근 30일" },
-  { value: "90", label: "최근 90일" },
-  { value: "180", label: "최근 180일" },
-  { value: "365", label: "최근 1년" },
-  { value: "all", label: "전체 기간" },
-];
-
 export const TRI_TEXT: Record<TriState, string> = { YES: "있음", NO: "없음", UNKNOWN: "모름" };
 
 export function signed(n: number): string {

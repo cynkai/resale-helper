@@ -10,7 +10,8 @@ import { positionAmong, postedDeltas, summarizePosted } from "@/lib/domain/poste
 import { buildTimeline } from "@/lib/domain/timeline";
 import { COST_KEYS, costItemDiffs } from "@/lib/domain/review";
 import { countOfferStatuses } from "@/lib/domain/offer";
-import { buildComparison, PRICE_SORTS, type PriceSort } from "@/lib/domain/compare";
+import { buildComparison, type PriceSort } from "@/lib/domain/compare";
+import { priceViewParams, readPriceView } from "@/lib/domain/price-view";
 import { buildListingDraft, resolveListingPrice } from "@/lib/domain/listing";
 import { formatMoney } from "@/lib/domain/money";
 import { computeNet, netDifference, type NetResult } from "@/lib/domain/net";
@@ -18,31 +19,24 @@ import { basisIssues, basisOptionIssue, basisRevision, chosenScenario, isChoiceO
 import { MIN_SAMPLES_FOR_SUMMARY, PRICE_TYPE_INFO, SALE_METHOD_LABEL, SALE_METHODS, type SaleMethod } from "@/lib/domain/types";
 import type { Db } from "@/lib/db/client";
 import type { Item } from "@/lib/db/schema";
-import { scenarioInitial, WINDOWS } from "./_sections/shared";
+import { scenarioInitial } from "./_sections/shared";
 
 /**
  * 물건 화면이 보여 줄 값을 한 번에 계산한다(조회와 순수 계산만, 화면 조각은 _sections에 있다).
  * 구역 컴포넌트는 여기서 만든 값만 받아 그린다.
  */
 export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<string, string | string[] | undefined>, today: string, listQuery: string) {
-  const windowParam = WINDOWS.find((w) => w.value === sp.days)?.value ?? "180";
-  const windowDays = windowParam === "all" ? null : Number(windowParam);
-  // 가격 자료 목록의 보기 순서와 제외 자료 숨김. 보기만 바꾸며 요약·비교에는 영향이 없다.
-  const priceSort: PriceSort = PRICE_SORTS.includes(sp.sort as PriceSort) ? (sp.sort as PriceSort) : "default";
-  const hideExcluded = sp.hide === "excluded";
+  const { windowParam, windowDays, priceSort, hideExcluded } = readPriceView(sp);
   const pricesHref = (over: { days?: string; sort?: PriceSort; hide?: boolean }) => {
     const days = over.days ?? windowParam;
     const sort = over.sort ?? priceSort;
     const hide = over.hide ?? hideExcluded;
-    const q = new URLSearchParams();
+    const q = priceViewParams(days, sort, hide);
     if (listQuery) q.set("list", listQuery);
-    if (days !== "180") q.set("days", days);
-    if (sort !== "default") q.set("sort", sort);
-    if (hide) q.set("hide", "excluded");
     const qs = q.toString();
     return `/items/${item.id}${qs ? `?${qs}` : ""}#prices`;
   };
-  const prices = listPrices(db, item.id);
+  const prices = listPrices(db, item.id, demo);
   const trashedPriceCount = countTrashedPrices(db, demo, item.id);
   const history = listPriceHistory(db, item.id);
   const comparison = buildComparison(item, prices, today, windowDays);

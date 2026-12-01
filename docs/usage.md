@@ -255,6 +255,7 @@ SOLD_LISTING,13000,KRW,예시마켓,https://example.com/items/77,77,2026-10-20,G
 BUYBACK_QUOTE,6000,KRW,예시서점,,,2026-11-05,GOOD,SINGLE,UNKNOWN,2026-11-12,필기 발견 시 감액,매장 방문 견적
 ```
 
+- 물건 상세의 **현재 보기 CSV**는 가격 자료 표의 유형별 순서와 정렬을 따릅니다. 기준 기간 밖의 행도 표에 보이면 함께 담기며, **제외된 자료 숨기기**를 선택하면 숨긴 행은 파일에서도 빠집니다. **전체 자료 CSV**는 이 물건의 모든 가격 자료를 등록 순서로 담습니다. 두 파일 모두 휴지통의 자료는 제외합니다.
 - 필수 열: `price_type`, `amount`, `source_name`, `checked_date`
 - 선택 열: `currency`(기본 KRW), `fx_rate`·`fx_date`(외화 자료의 환산 참고용 환율과 기준일. 함께 넣어야 하며 원화 자료에는 넣을 수 없음), `source_url`, `external_id`, `trade_date`, `product_identifier`, `condition`, `components`, `components_match`(구성이 내 물건과 같은지: YES/NO/UNKNOWN, NO면 비교에서 제외), `bundle_type`(SINGLE/BUNDLE), `shipping_included`(YES/NO/UNKNOWN), `verification_method`, `quote_valid_until`, `deduction_terms`, `memo`
 - `price_type`: `ASKING`, `SOLD_LISTING`, `BUYBACK_QUOTE`, `USER_REPORTED`. **`VERIFIED_SALE`은 가져올 수 없습니다.**
