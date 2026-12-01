@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { buildFullExport } from "../../src/lib/domain/full-export";
+import type { FullExport } from "../../src/lib/domain/full-export";
 
 async function switchMode(page: Page, demo: boolean) {
   await page.goto("/");
@@ -9,11 +9,26 @@ async function switchMode(page: Page, demo: boolean) {
   await expect(demo ? leave : enter).toBeVisible();
 }
 
-async function matchingItems(page: Page, name: string) {
+async function currentLibrary(page: Page): Promise<FullExport> {
   const response = await page.request.get("/api/export/all");
   expect(response.ok()).toBe(true);
-  const data: ReturnType<typeof buildFullExport> = await response.json();
+  return response.json();
+}
+
+async function matchingItems(page: Page, name: string) {
+  const data = await currentLibrary(page);
   return data.items.filter(item => item.name === name);
+}
+
+async function setTimeValue(page: Page, value: string) {
+  await page.goto("/triage");
+  const input = page.locator("#timeValuePerHour");
+  const previous = await input.inputValue();
+  await input.fill(value);
+  const form = page.getByRole("region", { name: "시간당 가치" });
+  await form.getByRole("button").click();
+  await expect(form.getByRole("status")).not.toBeEmpty();
+  return previous;
 }
 
 for (const demo of [false, true]) {
@@ -42,6 +57,75 @@ for (const demo of [false, true]) {
     await save.click();
     await expect(page).toHaveURL(/\/items\/\d+$/);
     expect(await matchingItems(other, name)).toMatchObject([{ category: "CONSOLE", condition: "GOOD", memo: "저장 전에 기록한 메모" }]);
+  });
+
+  test(`${mode}에서 작성한 템플릿과 비용 묶음은 원래 모드로 돌아와야 등록된다`, async ({ page, context }) => {
+    const other = await context.newPage();
+    if (demo) await switchMode(other, true);
+    await page.goto("/templates");
+    const presetPage = await context.newPage();
+    await presetPage.goto("/presets");
+    const name = `${mode} 보관함 등록 확인`;
+    const body = "{이름} 택배 거래 가능합니다.";
+    const template = page.locator("#new form");
+    const preset = presetPage.locator("#new form");
+    await template.getByLabel("템플릿 이름").fill(name);
+    await template.getByLabel("본문").fill(body);
+    await preset.getByLabel("묶음 이름").fill(name);
+    await preset.getByLabel("비율(%)").check();
+    await preset.getByLabel("수수료율 (%)").fill("3.5");
+    await preset.getByLabel("내가 내는 배송비").fill("3500");
+
+    await switchMode(other, !demo);
+    for (const form of [template, preset]) {
+      await form.getByRole("button").click();
+      await expect(form.getByRole("status")).not.toBeEmpty();
+    }
+    const switched = await currentLibrary(other);
+    expect(switched.listingTemplates.filter(row => row.name === name)).toEqual([]);
+    expect(switched.costPresets.filter(row => row.name === name)).toEqual([]);
+    await expect(template.getByLabel("본문")).toHaveValue(body);
+    await expect(preset.getByLabel("수수료율 (%)")).toHaveValue("3.5");
+    await expect(preset.getByLabel("내가 내는 배송비")).toHaveValue("3500");
+
+    await switchMode(other, demo);
+    for (const form of [template, preset]) {
+      await form.getByRole("button").click();
+      await expect(form.locator('[name="name"]')).toBeEmpty();
+    }
+    const original = await currentLibrary(other);
+    expect(original.listingTemplates.filter(row => row.name === name)).toEqual([{ name, body }]);
+    expect(original.costPresets.filter(row => row.name === name)).toMatchObject([{ feeRateBp: 350, shipping: 3500 }]);
+  });
+
+  test(`${mode}에서 고친 시간당 가치는 모드를 바꾸면 두 보관함의 기존 금액을 유지한다`, async ({ page, context }) => {
+    const other = await context.newPage();
+    if (demo) await switchMode(other, true);
+    const previous = await setTimeValue(page, "6000");
+    await page.reload();
+    const draft = demo ? "" : "0";
+    const input = page.locator("#timeValuePerHour");
+    await input.fill(draft);
+    const form = page.getByRole("region", { name: "시간당 가치" });
+
+    await switchMode(other, !demo);
+    const otherPrevious = await setTimeValue(other, "8000");
+    await form.getByRole("button").click();
+    await expect(form.getByRole("status")).not.toBeEmpty();
+    await other.reload();
+    await expect(other.locator("#timeValuePerHour")).toHaveValue("8000");
+    await expect(input).toHaveValue(draft);
+
+    await switchMode(other, demo);
+    await other.goto("/triage");
+    await expect(other.locator("#timeValuePerHour")).toHaveValue("6000");
+    await form.getByRole("button").click();
+    await expect(form.getByRole("status")).toHaveText(demo ? /비워 두었습니다/ : "저장했습니다.");
+    await other.reload();
+    await expect(other.locator("#timeValuePerHour")).toHaveValue(draft);
+    await setTimeValue(other, previous);
+    await switchMode(other, !demo);
+    await setTimeValue(other, otherPrevious);
   });
 }
 

@@ -52,7 +52,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
       </Section>
 
       <Section id="new" title="새 템플릿">
-        <TemplateForm initial={{}} />
+        <TemplateForm isDemo={demo} initial={{}} />
       </Section>
 
       <Section id="list" title={`내 템플릿 ${templates.length}개`}>
@@ -86,7 +86,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
           <ul className="divide-y divide-stone-200">
             {templates.map((t) => (
               <li key={t.id} className="space-y-3 py-4" data-testid={`template-${t.id}`}>
-                <TemplateForm templateId={t.id} initial={{ name: t.name, body: t.body }} />
+                <TemplateForm isDemo={demo} templateId={t.id} initial={{ name: t.name, body: t.body }} />
                 {preview
                   ? (() => {
                       const r = renderTemplate(t.body, preview.item, preview.price.amount);

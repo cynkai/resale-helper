@@ -55,6 +55,19 @@ function intId(raw: string): number | null {
   return /^\d{1,12}$/.test(raw) ? Number(raw) : null;
 }
 
+function formModeConflict(fd: FormData, isDemo: boolean, field = "formMode"): FormState | null {
+  const openedMode = s(fd, field);
+  if (openedMode === (isDemo ? "demo" : "real")) return null;
+  if (openedMode !== "demo" && openedMode !== "real") {
+    return { message: "작성할 때의 사용 모드를 확인할 수 없습니다. 입력 내용을 복사한 뒤 화면을 다시 열어 주세요.", values: values(fd) };
+  }
+  const original = openedMode === "demo" ? "데모 모드" : "실제 사용 모드";
+  return {
+    message: `사용 모드가 바뀌어 저장하지 않았습니다. 입력한 내용은 이 화면에 남아 있습니다. 다른 탭에서 ${original}로 돌아간 뒤 다시 저장해 주세요.`,
+    values: values(fd),
+  };
+}
+
 async function requireItem(rawId: string) {
   const id = intId(rawId);
   const isDemo = await isDemoMode();
@@ -86,17 +99,8 @@ export async function saveItemAction(_prev: FormState, fd: FormData): Promise<Fo
       : { message: missing, values: values(fd) };
     id = existingId;
   } else {
-    const openedMode = s(fd, "newItemMode");
-    if (openedMode !== "real" && openedMode !== "demo") {
-      return { message: "등록할 사용 모드를 확인할 수 없습니다. 물건 등록 화면을 다시 열어 주세요.", values: values(fd) };
-    }
-    if (openedMode !== (isDemo ? "demo" : "real")) {
-      const original = openedMode === "demo" ? "데모 모드" : "실제 사용 모드";
-      return {
-        message: `사용 모드가 바뀌어 물건을 저장하지 않았습니다. 입력한 내용은 이 화면에 남아 있습니다. 다른 탭에서 ${original}로 돌아간 뒤 다시 저장해 주세요.`,
-        values: values(fd),
-      };
-    }
+    const conflict = formModeConflict(fd, isDemo, "newItemMode");
+    if (conflict) return conflict;
     id = repo.createItem(db, isDemo, result.value);
   }
   revalidatePath("/");
@@ -559,6 +563,8 @@ export async function deleteSaleResultAction(_prev: FormState, fd: FormData): Pr
 
 export async function saveCostPresetAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const isDemo = await isDemoMode();
+  const conflict = formModeConflict(fd, isDemo);
+  if (conflict) return conflict;
   const r = validateCostPreset(values(fd));
   if (!r.ok) return { errors: r.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
   const idRaw = s(fd, "presetId");
@@ -583,6 +589,8 @@ export async function deleteCostPresetAction(fd: FormData): Promise<void> {
 
 export async function saveTemplateAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const isDemo = await isDemoMode();
+  const conflict = formModeConflict(fd, isDemo);
+  if (conflict) return conflict;
   const r = validateTemplateInput({ name: s(fd, "name"), body: s(fd, "body") });
   if (!r.ok) return { errors: r.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
   const idRaw = s(fd, "templateId");
@@ -777,9 +785,12 @@ export async function movePhotoToPositionAction(_previous: string, fd: FormData)
 // ---- 배분: 시간당 가치 ----
 
 export async function saveTimeValueAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const isDemo = await isDemoMode();
+  const conflict = formModeConflict(fd, isDemo);
+  if (conflict) return conflict;
   const r = validateTimeValue(s(fd, "timeValuePerHour"));
   if (!r.ok) return { errors: { timeValuePerHour: r.error }, values: values(fd), message: "입력 내용을 확인해 주세요." };
-  repo.setTimeValuePerHour(getDb(), await isDemoMode(), r.value);
+  repo.setTimeValuePerHour(getDb(), isDemo, r.value);
   revalidatePath("/triage");
   return {
     ok: true,

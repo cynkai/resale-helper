@@ -246,8 +246,9 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
 }
 
 /** 내 비용 묶음 만들기·고치기. 빈칸은 모름으로 저장한다. */
-export function CostPresetForm({ presetId, initial }: { presetId?: number; initial: Record<string, string> }) {
+export function CostPresetForm({ presetId, initial, isDemo }: { presetId?: number; initial: Record<string, string>; isDemo: boolean }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveCostPresetAction, {});
+  const [openedMode] = useState(state.values?.formMode ?? (isDemo ? "demo" : "real"));
   const v = state.values ?? initial;
   const e = state.errors ?? {};
   const p = presetId === undefined ? "preset-new" : `preset-${presetId}`;
@@ -280,6 +281,7 @@ export function CostPresetForm({ presetId, initial }: { presetId?: number; initi
   );
   return (
     <form action={action} className="space-y-3" noValidate key={`${seq}-${JSON.stringify(state.values ?? {})}`}>
+      <input type="hidden" name="formMode" value={openedMode} />
       {presetId !== undefined ? <input type="hidden" name="presetId" value={presetId} /> : null}
       {input("name", "묶음 이름", { maxLength: 50 }, "예: 택배 거래, 편의점 택배, 직거래")}
       <fieldset>
@@ -383,8 +385,9 @@ export function DbHealthButton() {
 }
 
 /** 판매글 템플릿 만들기·고치기. */
-export function TemplateForm({ templateId, initial }: { templateId?: number; initial: Record<string, string> }) {
+export function TemplateForm({ templateId, initial, isDemo }: { templateId?: number; initial: Record<string, string>; isDemo: boolean }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveTemplateAction, {});
+  const [openedMode] = useState(state.values?.formMode ?? (isDemo ? "demo" : "real"));
   const v = state.values ?? initial;
   const e = state.errors ?? {};
   const p = templateId === undefined ? "tpl-new" : `tpl-${templateId}`;
@@ -396,6 +399,7 @@ export function TemplateForm({ templateId, initial }: { templateId?: number; ini
   }
   return (
     <form action={action} className="space-y-3" noValidate key={`${seq}-${JSON.stringify(state.values ?? {})}`}>
+      <input type="hidden" name="formMode" value={openedMode} />
       {templateId !== undefined ? <input type="hidden" name="templateId" value={templateId} /> : null}
       <Field label="템플릿 이름" name={`${p}-name`} error={e.name} required hint="예: 짧은 채팅용, 택배 거래용">
         <input
@@ -549,12 +553,14 @@ export function PostedPriceForm(props: DatedAmountFormProps) {
 }
 
 /** 배분 화면의 시간당 가치 입력. 비워 두면 모름(null), 0은 "시간을 공짜로 본다". */
-export function TimeValueForm({ initial }: { initial: number | null }) {
+export function TimeValueForm({ initial, isDemo }: { initial: number | null; isDemo: boolean }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveTimeValueAction, {});
+  const [openedMode] = useState(state.values?.formMode ?? (isDemo ? "demo" : "real"));
   const value = state.values?.timeValuePerHour ?? (initial === null ? "" : String(initial));
   const error = state.errors?.timeValuePerHour;
   return (
     <form action={action} className="flex flex-wrap items-end gap-3" noValidate key={JSON.stringify(state.values ?? {})}>
+      <input type="hidden" name="formMode" value={openedMode} />
       <div className="min-w-0 flex-1 sm:max-w-xs">
         <Field
           label="내 시간은 시간당 (원)"
