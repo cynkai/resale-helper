@@ -166,6 +166,7 @@ pnpm test:e2e
 **수동 기능**
 
 - 가격 자료는 사람이 확인해 넣습니다: **직접 입력**, **CSV**, 또는 보고 있던 매물 한 건을 버튼으로 저장하는 **브라우저 확장 "직접 담기"**.
+- 가격을 직접 입력할 때에는 매물에서 확인한 ISBN·모델명과 상태를 기록하세요. 식별정보를 비워 두거나 상태를 ‘모름’으로 두면 비교표에 해당 항목이 ‘미확인’으로 표시됩니다.
 - 모델 번호 확인: 물건 등록·수정에서 게임기 또는 전자기기를 고르고 기기에 적힌 모델 번호를 입력하면, Nintendo Switch·PlayStation 계열과 Apple 기기(iPhone·iPad·Apple Watch·AirPods)의 지원 제품명을 보여 줍니다. ‘모델 정보 적용’을 누르면 표준 모델 번호를 넣고, 이름이 비어 있으면 제품명도 채웁니다. 작성 중 다른 기기 번호로 바꾸면 방금 적용한 제품명은 지워지고, 직접 입력한 이름은 유지됩니다. 인터넷 연결 없이 동작하며, 사전에 없는 기기는 직접 입력할 수 있습니다. 저장 용량·색상·케이스 소재는 모델 번호로 구분되지 않으니 기기를 확인해 직접 적어 주세요.
   - PlayStation: PS5·PS5 Pro·PS4·PS4 Pro와 PlayStation Portal을 구분합니다. PS5는 번호 끝 글자로 디스크 드라이브를 단 모델(A)과 디지털 에디션(B)을, 번호로 슬림 모델을 구분하므로 끝 글자까지 적어 주세요. 끝 글자가 없으면 안내하지 않습니다. PS5 번호는 세웠을 때 바닥, PS4 번호는 뒷면에 있습니다. PS5는 Sony 지역별 사용설명서 목록에 실린 번호만, PS4는 Sony가 안내하는 시리즈(CUH-10xx·11xx·12xx, 슬림 모델 20xx·21xx·22xx, Pro 70xx·71xx·72xx)로 확인합니다. 일본에서만 파는 CFI-2200은 일본 계정으로만 쓸 수 있어 제품명에 ‘일본어 전용’을 붙입니다. 30주년 기념판 같은 한정판은 구분하지 않습니다. [PS5 모델 번호 위치](https://www.playstation.com/ko-kr/support/hardware/ps5-find-serial-model-numbers/) · [PS4 모델 번호 위치](https://www.playstation.com/ko-kr/support/hardware/ps4-find-serial-and-model-numbers/) · [사용설명서 목록](https://www.playstation.com/ko-kr/support/hardware/manuals/)
   - iPhone: 1세대부터 mini·Plus·Pro·SE·Air 등 지역별 모델 번호를 구분합니다. 설정 → 일반 → 정보에서 ‘모델 번호’ 옆의 값을 탭하면 `A`로 시작하는 번호가 나타납니다. [모델 번호 찾기](https://support.apple.com/ko-kr/106343) · [iPhone 모델 목록](https://support.apple.com/ko-kr/108044)
