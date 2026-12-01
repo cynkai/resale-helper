@@ -305,3 +305,73 @@ it("keeps duplicate-result navigation to the saved record", async () => {
   // Then
   await vi.waitFor(() => expect(document.querySelector<HTMLAnchorElement>("#message a")?.href).toBe("http://127.0.0.1:3000/items/7/prices/12/edit"));
 });
+
+const sourceField = (id: string) => {
+  const field = document.getElementById(id);
+  if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) return field;
+  throw new Error(`미리보기 필드 누락: ${id}`);
+};
+
+function changeField(id: string, value: string) {
+  const field = sourceField(id);
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+async function readSourceFixture() {
+  vi.spyOn(chrome.scripting, "executeScript").mockImplementation(async () => [{ frameId: 0, result: {
+    supported: true, clip: { sourceName: "중고나라", externalId: "101", url: "https://web.joongna.com/product/101",
+      title: "첫 매물", price: 30000, status: "ON_SALE", problems: [] },
+  } }]);
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("externalId").value).toBe("101"));
+  radio()?.click();
+}
+
+it("원문 주소가 다른 매물이 되면 이전 페이지에서 읽은 값으로 전송할 수 없다", async () => {
+  await readSourceFixture();
+  changeField("sourceUrl", "https://m.bunjang.co.kr/products/202");
+  expect(sourceField("externalId").value).toBe("202");
+  expect(sourceField("sourceName").value).toBe("번개장터");
+  for (const field of ["amount", "priceType", "memo"]) expect(sourceField(field).value).toBe("");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  button("save")?.click();
+  await setImmediate();
+  expect(request).not.toHaveBeenCalled();
+
+  changeField("amount", "18000");
+  changeField("priceType", "SOLD_LISTING");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 42 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  const payload = JSON.parse(String(request.mock.calls[0]?.[1]?.body));
+  expect(payload.records[0]).toMatchObject({ external_id: "202", source_name: "번개장터", amount: "18000", price_type: "SOLD_LISTING" });
+  expect(payload.records[0]).not.toHaveProperty("memo");
+});
+
+it("선택 사항인 URL만 비우면 확인한 매물의 값은 유지하고, 다른 URL을 넣으면 새 매물을 확인한다", async () => {
+  await readSourceFixture();
+  changeField("sourceUrl", "");
+  expect(["sourceName", "externalId", "amount", "priceType", "memo"].map(id => sourceField(id).value))
+    .toEqual(["중고나라", "101", "30000", "ASKING", "첫 매물"]);
+  changeField("sourceUrl", "https://m.bunjang.co.kr/products/202");
+  expect(["sourceName", "externalId", "amount"].map(id => sourceField(id).value)).toEqual(["번개장터", "202", ""]);
+});
+
+it("같은 매물의 추적 주소는 읽은 값을 유지하고 다른 주소에서는 직접 수정한 값과 빈칸을 보존한다", async () => {
+  await readSourceFixture();
+  changeField("sourceUrl", "https://web.joongna.com/product/101/?utm_source=fixture#detail");
+  expect(["amount", "priceType", "memo", "externalId"].map(id => sourceField(id).value)).toEqual(["30000", "ASKING", "첫 매물", "101"]);
+  changeField("sourceName", "직접 확인한 출처");
+  changeField("amount", "17000");
+  changeField("externalId", "");
+  changeField("sourceUrl", "https://m.bunjang.co.kr/products/203");
+  expect(["sourceName", "amount", "externalId", "priceType", "memo"].map(id => sourceField(id).value))
+    .toEqual(["직접 확인한 출처", "17000", "", "", ""]);
+
+  await readSourceFixture();
+  changeField("sourceUrl", "https://fixture.example/item?id=7");
+  expect(["sourceName", "externalId", "amount"].map(id => sourceField(id).value)).toEqual(["fixture.example", "", ""]);
+});

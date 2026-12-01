@@ -1,14 +1,17 @@
 // 팝업. 모든 동작은 사용자의 클릭에서만 시작한다(백그라운드 스크립트·콘텐츠 스크립트 없음).
 import { APP_ORIGIN, AppError, SaveOutcomeUnknown, editUrl, importOne, searchItems } from "./api";
+import { suggestFromUrl } from "../../src/lib/domain/url-suggest";
 import { parseAmount } from "../../src/lib/domain/money";
 import { CONDITION_LABEL, ITEM_STATUS_LABEL } from "../../src/lib/domain/types";
 import type { ExtractResult } from "./parsers";
-import { buildDraft, parseLastItem, toRecord, type LastItem, type PreviewDraft } from "./suggest";
+import { buildDraft, parseLastItem, samePreviewSource, toRecord, type LastItem, type PreviewDraft } from "./suggest";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const TOKEN_KEY = "importToken";
 const LAST_ITEM_KEY = "lastItem";
 let itemRevision = 0;
+let previewSource = "";
+const edited = new Set<string>();
 
 function resetComparison(): void {
   $<HTMLSelectElement>("componentsMatch").value = "";
@@ -67,6 +70,8 @@ async function readActiveTab(): Promise<ExtractResult> {
 }
 
 function fill(d: PreviewDraft): void {
+  previewSource = d.sourceUrl;
+  edited.clear();
   ($("priceType") as HTMLSelectElement).value = d.priceType;
   $("typeNote").textContent = d.priceType
     ? "페이지에 표시된 판매 상태에서 제안한 값입니다. 맞는지 확인해 주세요."
@@ -90,6 +95,27 @@ function fill(d: PreviewDraft): void {
   );
   list.hidden = d.problems.length === 0;
   $("preview").hidden = false;
+}
+
+function updatePreviewSource(): void {
+  const url = $<HTMLInputElement>("sourceUrl").value.trim();
+  // URL만 빼고 저장할 수 있다. 나중에 다른 주소를 넣을 때는 마지막 매물과 비교한다.
+  if (!url) return;
+  const previous = previewSource;
+  previewSource = url;
+  if (samePreviewSource(previous, url)) return;
+
+  const suggestion = suggestFromUrl(url);
+  for (const id of ["sourceName", "externalId", "priceType", "amount", "memo"] as const) {
+    if (edited.has(id)) continue;
+    const field = $<HTMLInputElement | HTMLSelectElement>(id);
+    field.value = id === "sourceName" || id === "externalId" ? suggestion?.[id] ?? "" : "";
+  }
+  $("problems").replaceChildren();
+  $("problems").hidden = true;
+  $("typeNote").textContent = "새 주소의 매물을 보고 가격 유형을 확인해 주세요.";
+  $<HTMLInputElement>("confirm").checked = false;
+  say("원문 URL이 바뀌었습니다. 새 매물의 가격·유형과 직접 입력한 값을 다시 확인해 주세요.");
 }
 
 function itemRadio(id: number, name: string, detail: string): HTMLLabelElement {
@@ -139,6 +165,7 @@ async function save(ev: Event): Promise<void> {
   ev.preventDefault();
   const button = $<HTMLButtonElement>("save");
   if (button.disabled) return;
+  updatePreviewSource();
   button.disabled = true;
   const panels = [$("setup"), $("read"), $("preview")];
   for (const panel of panels) panel.inert = true;
@@ -253,7 +280,9 @@ $("itemQuery").addEventListener("keydown", (event) => {
   void findItems();
 });
 $("findItems").addEventListener("click", () => void findItems());
+$("sourceUrl").addEventListener("change", updatePreviewSource);
 $("preview").addEventListener("input", (event) => {
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) edited.add(event.target.id);
   const confirmation = $<HTMLInputElement>("confirm");
   if (event.target !== confirmation && confirmation.checked) {
     confirmation.checked = false;
