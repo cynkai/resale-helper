@@ -43,6 +43,7 @@
 - **Host 검증**: `localhost`, `*.localhost`, `127.0.0.1`, `[::1]`이 아닌 `Host` 헤더 요청은 403으로 거부합니다(DNS 리바인딩 방어).
 - **Origin 및 토큰 검증**: 쓰기 API는 설정에서 발급한 토큰 해시를 확인하며, 일반 웹사이트에서 온 요청은 토큰이 맞아도 거부합니다(등록된 단일 브라우저 확장 또는 Origin이 없는 로컬 도구만 허용).
 - **CSP 및 응답 헤더**: 스크립트는 요청마다 새 nonce로만 실행하고, 운영 빌드에는 `unsafe-eval`이 없습니다. 또한 `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`를 붙입니다.
+- **사진 메타데이터 제거**: 물건 사진은 저장하기 전에 서버가 다시 인코딩해 촬영 위치(GPS)·기기 정보·촬영 시각을 남기지 않습니다. 파일 서명으로 JPEG·PNG·WebP만 받고, 현재 모드의 물건에 딸린 사진만 같은 출처로 내줍니다.
 - **CSV 수식 실행 방지**: CSV 내보내기 시 `=`, `+`, `-`, `@`, 탭, CR로 시작하는 글자 칸 앞에 `'`를 붙여 스프레드시트가 수식으로 실행하지 않게 합니다. 글자 칸만 처리하고 금액 같은 숫자 칸은 숫자로 둡니다.
 
 ---
@@ -92,6 +93,7 @@ pnpm dev
 
 - **No scrapers.** Price records come from manual entry, CSV import, a token-protected local API (`POST /api/import/prices`), or a browser extension that reads only the open tab when you click it and sends nothing to marketplaces.
 - **Conservative math.** Price types (asking price, sold listing, buyback quote, user-reported sale) are never averaged together. A blank cost means "unknown", not 0, so the result is shown as incomplete. The `/triage` view compares the extra money per extra hour of direct selling with your own hourly value, and withholds a verdict when any cost, time or hourly value is missing.
+- **Item photos.** Up to 20 JPEG/PNG/WebP photos per item, stored inside the SQLite file so a backup is still one file. The server re-encodes each photo before saving it, which removes GPS location, device details and other metadata, and shrinks it to 2048px on the long edge. Photos are never posted to marketplaces; you download the cleaned copies yourself.
 - **Local security.** The server listens on `127.0.0.1` only and rejects requests whose `Host` is not `localhost`, `*.localhost`, `127.0.0.1` or `[::1]` (DNS rebinding). The import API checks a token (stored only as a hash) and the request `Origin`. Scripts run only with a per-request CSP nonce (no `unsafe-eval` in production builds), and CSV exports escape text cells that a spreadsheet could run as formulas.
 - **Language and sites.** The UI is in Korean. The extension has site-specific parsers for Daangn, Bunjang (listing number and URL only) and Joongna; on other sites it reads a page only when it publishes a single schema.org Product.
 

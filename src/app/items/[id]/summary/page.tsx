@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PrintButton } from "@/components/client-bits";
+import { PhotoImage } from "@/components/PhotoImage";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
+import { listPhotos } from "@/lib/db/photos";
 import { getItem, listPrices, listScenarios } from "@/lib/db/repo";
 import { isQuoteExpired } from "@/lib/domain/compare";
 import { formatMoney } from "@/lib/domain/money";
+import { photoHref } from "@/lib/domain/photo";
 import { computeNet } from "@/lib/domain/net";
 import { BASIS_ISSUE_LABEL, basisIssues, chosenScenario, isChoiceOutdated, scenarioLabel } from "@/lib/domain/scenario";
 import { CATEGORY_LABEL, CONDITION_LABEL, PRICE_TYPE_INFO, SALE_METHOD_LABEL, type TriState } from "@/lib/domain/types";
@@ -14,6 +17,8 @@ import { todayYmd } from "@/lib/today";
 import { itemTitle } from "../meta";
 
 const TRI: Record<TriState, string | null> = { YES: "있음", NO: "없음", UNKNOWN: null };
+/** 한 장에 넣는 사진 수(앞에서부터). */
+const SUMMARY_PHOTOS = 4;
 
 // 물건 한 장 요약. 매입 매장에 가져가거나 인쇄해 두는 용도라 내 메모와 산 가격은 넣지 않는다.
 
@@ -34,6 +39,7 @@ export default async function ItemSummaryPage({ params }: { params: Promise<{ id
   const scenarios = listScenarios(db, item.id);
   const chosen = chosenScenario(item, scenarios);
   const choiceOutdated = isChoiceOutdated(item, chosen);
+  const photos = listPhotos(db, item.id);
   const facts: [string, string | null][] = [
     ["품목", CATEGORY_LABEL[item.category]],
     [item.category === "BOOK" ? "ISBN" : "모델명", item.identifier],
@@ -82,6 +88,31 @@ export default async function ItemSummaryPage({ params }: { params: Promise<{ id
             ))}
         </dl>
       </section>
+
+      {photos.length > 0 ? (
+        <section className="card" aria-labelledby="s-photos">
+          <h2 id="s-photos" className="mb-2 font-semibold">
+            사진{" "}
+            <span className="text-sm font-normal text-stone-600">
+              {photos.length > SUMMARY_PHOTOS ? `(${photos.length}장 중 앞의 ${SUMMARY_PHOTOS}장)` : `(${photos.length}장)`}
+            </span>
+          </h2>
+          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="summary-photos">
+            {photos.slice(0, SUMMARY_PHOTOS).map((p, i) => (
+              <li key={p.id}>
+                <PhotoImage
+                  src={photoHref(item.id, p.id, "thumb")}
+                  width={p.thumbWidth}
+                  height={p.thumbHeight}
+                  alt={`${item.name} 사진 ${i + 1}`}
+                  className="aspect-square w-full rounded border border-stone-200 bg-stone-100 object-contain"
+                  eager
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="card overflow-x-auto print:overflow-visible" aria-labelledby="s-quotes">
         <h2 id="s-quotes" className="mb-2 font-semibold">받은 매입 견적</h2>

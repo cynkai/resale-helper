@@ -184,7 +184,7 @@ export default async function SettingsPage() {
             합치지 않습니다.
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[480px] border-collapse" data-testid="data-stats">
+            <table className="w-full min-w-[560px] border-collapse" data-testid="data-stats">
               <caption className="sr-only">모드별 자료 건수</caption>
               <thead className="text-xs text-stone-600">
                 <tr className="border-b border-stone-300 text-left">
@@ -192,6 +192,7 @@ export default async function SettingsPage() {
                   <th scope="col" className="px-2 py-1 text-right font-medium">물건</th>
                   <th scope="col" className="px-2 py-1 text-right font-medium">가격 자료</th>
                   <th scope="col" className="px-2 py-1 text-right font-medium">판매 결과</th>
+                  <th scope="col" className="px-2 py-1 text-right font-medium">사진</th>
                   <th scope="col" className="py-1 pl-2 text-right font-medium">휴지통(물건 · 가격 자료)</th>
                 </tr>
               </thead>
@@ -202,6 +203,9 @@ export default async function SettingsPage() {
                     <td className="px-2 py-1 text-right">{m.items}개</td>
                     <td className="px-2 py-1 text-right">{m.prices}건</td>
                     <td className="px-2 py-1 text-right">{m.results}건</td>
+                    <td className="px-2 py-1 text-right">
+                      {m.photos}장{m.photos > 0 ? ` (${kb(m.photoBytes)})` : ""}
+                    </td>
                     <td className="py-1 pl-2 text-right">
                       {m.trashedItems}개 · {m.trashedPrices}건
                     </td>

@@ -1,0 +1,146 @@
+import fs from "node:fs";
+import path from "node:path";
+import sharp from "sharp";
+import { expect, test, type Page } from "@playwright/test";
+
+async function registerItem(page: Page, name: string) {
+  await page.goto("/items/new");
+  await page.locator("#category").selectOption("CONSOLE");
+  await page.locator("#name").fill(name);
+  await page.locator("#condition").selectOption("GOOD");
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(page).toHaveURL(/\/items\/\d+$/);
+  const itemPath = new URL(page.url()).pathname;
+  return { itemPath, itemId: Number(itemPath.split("/").pop()) };
+}
+
+/** 가로 픽셀에 EXIF 방향 6(세로로 돌려 보기)과 촬영 위치·기기 정보를 붙인 휴대전화 사진 */
+async function phonePhoto(file: string) {
+  const data = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: "#2a6fdb" } })
+    .jpeg({ quality: 90 })
+    .withExif({
+      IFD0: { Make: "TestPhoneMaker", Model: "TP-1" },
+      IFD3: { GPSLatitudeRef: "N", GPSLatitude: "37/1 33/1 0/1", GPSLongitudeRef: "E", GPSLongitude: "126/1 58/1 0/1" },
+    })
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+  fs.writeFileSync(file, data);
+  return file;
+}
+
+async function upload(page: Page, files: string | string[]) {
+  await page.locator("#photo-files").setInputFiles(files);
+  await page.getByRole("button", { name: "사진 올리기" }).click();
+  await expect(page.getByRole("button", { name: "사진 올리기" })).toBeEnabled();
+}
+
+test("올린 사진은 위치 정보를 지운 JPEG로 저장하고, 대표 사진·내려받기·삭제를 한다", async ({ page }, testInfo) => {
+  const dir = testInfo.outputPath("photos");
+  fs.mkdirSync(dir, { recursive: true });
+  const phone = await phonePhoto(path.join(dir, "phone.jpg"));
+  const screen = path.join(dir, "screen.png");
+  fs.writeFileSync(screen, await sharp({ create: { width: 640, height: 480, channels: 4, background: "#ffcc00" } }).png().toBuffer());
+  const fake = path.join(dir, "not-a-photo.jpg");
+  fs.writeFileSync(fake, '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+
+  const { itemPath, itemId } = await registerItem(page, "사진을 올릴 게임기");
+  await expect(page.getByTestId("photo-count")).toHaveText("0/20장");
+  await upload(page, [phone, screen, fake]);
+  const status = page.getByTestId("photo-upload-status");
+  await expect(status).toContainText("사진 2장을 저장했습니다.");
+  await expect(status).toContainText("not-a-photo.jpg — JPEG·PNG·WebP 사진만 올릴 수 있습니다.");
+  const photos = page.getByTestId("photo-list").locator(":scope > li");
+  await expect(photos).toHaveCount(2);
+  await expect(page.getByTestId("photo-count")).toHaveText("2/20장");
+  await expect(page.getByRole("link", { name: "사진 2", exact: true })).toBeVisible();
+  await expect(page.getByTestId("listing-photos")).toContainText("판매글에 올릴 사진 2장");
+
+  // 세로로 돌린 뒤 긴 변 2048px로 줄였고, 촬영 위치·기기 정보는 남지 않았다.
+  const fullHref = (await photos.nth(0).getByRole("link", { name: /사진 1/ }).getAttribute("href"))!;
+  const full = await page.request.get(fullHref);
+  expect(full.status()).toBe(200);
+  expect(full.headers()["content-type"]).toBe("image/jpeg");
+  expect(full.headers()["cross-origin-resource-policy"]).toBe("same-origin");
+  const body = await full.body();
+  const meta = await sharp(body).metadata();
+  expect([meta.format, meta.width, meta.height]).toEqual(["jpeg", 1365, 2048]);
+  expect(meta.exif).toBeUndefined();
+  expect(body.includes(Buffer.from("TestPhoneMaker"))).toBe(false);
+  await expect(photos.nth(0)).toContainText("1365×2048");
+  // 같은 사진을 다시 확인하면 304
+  const again = await page.request.get(fullHref, { headers: { "If-None-Match": full.headers()["etag"]! } });
+  expect(again.status()).toBe(304);
+
+  const download = page.waitForEvent("download");
+  await photos.nth(0).getByRole("link", { name: "내려받기" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(new RegExp(`^item-${itemId}-photo-\\d+\\.jpg$`));
+  const saved = fs.readFileSync((await file.path())!);
+  expect((await sharp(saved).metadata()).exif).toBeUndefined();
+
+  // 같은 사진은 다시 저장하지 않는다
+  await upload(page, phone);
+  await expect(status).toContainText("이 물건에 이미 있는 사진 1장은 건너뛰었습니다.");
+  await expect(photos).toHaveCount(2);
+
+  const secondId = (await photos.nth(1).getAttribute("data-testid"))!.replace("photo-", "");
+  await photos.nth(1).getByRole("button", { name: "대표 사진으로" }).click();
+  await expect(photos.nth(0)).toHaveAttribute("data-testid", `photo-${secondId}`);
+  await expect(photos.nth(0)).toContainText("대표 사진");
+
+  // 내 물건 목록에는 대표 사진이 작게 보인다
+  await page.goto("/");
+  const cover = page.locator("li", { hasText: "사진을 올릴 게임기" }).locator("img");
+  await expect(cover).toHaveAttribute("src", `/api/items/${itemId}/photos/${secondId}?size=thumb`);
+  await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+
+  // 한 장 요약에도 사진이 들어간다
+  await page.goto(`${itemPath}/summary`);
+  await expect(page.getByTestId("summary-photos").locator("img")).toHaveCount(2);
+
+  await page.goto(itemPath);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await photos.nth(0).getByRole("button", { name: "삭제" }).click();
+  await expect(photos).toHaveCount(1);
+  await expect(page.getByTestId("photo-count")).toHaveText("1/20장");
+  expect((await page.request.get(`/api/items/${itemId}/photos/${secondId}`)).status()).toBe(404);
+});
+
+test("10MB가 넘는 사진도 잘리지 않고 올라간다", async ({ page }, testInfo) => {
+  const big = testInfo.outputPath("big.jpg");
+  // 압축되지 않는 잡음 사진(약 15MB). 프록시가 요청 본문을 10MB에서 자르면 저장되지 않는다.
+  const data = await sharp({ create: { width: 2800, height: 2000, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 60 } } })
+    .jpeg({ quality: 100, chromaSubsampling: "4:4:4" })
+    .toBuffer();
+  expect(data.length).toBeGreaterThan(10 * 1024 * 1024);
+  expect(data.length).toBeLessThan(20 * 1024 * 1024);
+  fs.writeFileSync(big, data);
+
+  await registerItem(page, "큰 사진을 올릴 물건");
+  await upload(page, big);
+  await expect(page.getByTestId("photo-upload-status")).toContainText("사진 1장을 저장했습니다.");
+  await expect(page.getByTestId("photo-list").locator(":scope > li")).toContainText("2048×1463");
+});
+
+test("다른 모드·휴지통·다른 웹사이트에서는 사진을 내주지 않는다", async ({ page, context, baseURL }, testInfo) => {
+  const phone = await phonePhoto(testInfo.outputPath("phone.jpg"));
+  const { itemPath, itemId } = await registerItem(page, "격리를 확인할 물건");
+  await upload(page, phone);
+  const photo = page.getByTestId("photo-list").locator(":scope > li").first();
+  const href = (await photo.getByRole("link", { name: /사진 1/ }).getAttribute("href"))!;
+  expect((await page.request.get(href)).status()).toBe(200);
+  expect((await page.request.get(href, { headers: { "Sec-Fetch-Site": "cross-site" } })).status()).toBe(403);
+
+  await context.addCookies([{ name: "resale_mode", value: "demo", url: baseURL! }]);
+  expect((await page.request.get(href)).status()).toBe(404);
+  await context.clearCookies({ name: "resale_mode" });
+  expect((await page.request.get(href)).status()).toBe(200);
+
+  await page.goto(itemPath);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "물건 삭제" }).click();
+  await expect(page.getByTestId("trashed-notice")).toBeVisible();
+  expect((await page.request.get(href)).status()).toBe(404);
+  await page.goto("/trash");
+  await expect(page.getByTestId(`trashed-${itemId}`)).toContainText("사진 1장");
+});

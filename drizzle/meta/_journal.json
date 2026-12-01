@@ -148,6 +148,13 @@
       "when": 1795996800001,
       "tag": "0020_sale_result_generation",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796127514929,
+      "tag": "0021_item_photos",
+      "breakpoints": true
     }
   ]
 }

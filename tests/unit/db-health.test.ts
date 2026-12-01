@@ -30,7 +30,7 @@ describe("DB 점검", () => {
     seedDemo(db, "2026-11-18");
     const r = checkDbHealth(sqlite);
     expect(r.checks.filter((c) => !c.ok)).toEqual([]);
-    expect(r.checks.map((c) => c.key)).toEqual(["integrity", "foreign_keys", "demo_isolation", "verified_sale", "amounts", "primary", "basis_owner"]);
+    expect(r.checks.map((c) => c.key)).toEqual(["integrity", "foreign_keys", "demo_isolation", "verified_sale", "amounts", "primary", "basis_owner", "photos"]);
   });
 
   it("앱 규칙이 깨진 자료를 찾아 건수로 알려 주고, 아무것도 고치지 않는다", () => {
@@ -44,6 +44,10 @@ describe("DB 점검", () => {
     sqlite.pragma("foreign_keys = OFF");
     sqlite.prepare("insert into offers (item_id, amount, received_date, status) values (999999, 1000, '2026-11-18', 'OPEN')").run();
     sqlite.pragma("foreign_keys = ON");
+    // 기록한 크기와 실제 길이가 다르고 JPEG로 시작하지 않는 사진
+    sqlite
+      .prepare("insert into item_photos (item_id, position, width, height, byte_size, thumb_width, thumb_height, sha256, thumb, data) values (?, 1, 1, 1, 9, 1, 1, 'x', x'FFD8FFE0', x'0102030405')")
+      .run(other);
 
     const r = checkDbHealth(sqlite);
     const bad = Object.fromEntries(r.checks.filter((c) => !c.ok).map((c) => [c.key, c.detail]));
@@ -55,6 +59,7 @@ describe("DB 점검", () => {
       amounts: "0보다 작은 금액 1건",
       primary: "기준 계산이 둘 이상인 물건·방식 1곳",
       basis_owner: "다른 물건의 가격 자료를 기준으로 한 계산 1개",
+      photos: "크기나 형식이 맞지 않는 사진 1장",
     });
     // 읽기만 한다
     expect((sqlite.prepare("select price_type from price_records where id = ?").get(priceId) as { price_type: string }).price_type).toBe("VERIFIED_SALE");
@@ -76,7 +81,7 @@ describe("내 자료 현황", () => {
     trashItem(db, false, b);
     const st = dataStats(sqlite, "/x.db", (f) => (f === "/x.db" ? 4096 : f === "/x.db-wal" ? 1024 : 0));
     expect(st.fileBytes).toBe(5120);
-    expect(st.modes[0]).toEqual({ isDemo: false, items: 1, trashedItems: 1, prices: 1, trashedPrices: 2, results: 0 });
+    expect(st.modes[0]).toEqual({ isDemo: false, items: 1, trashedItems: 1, prices: 1, trashedPrices: 2, results: 0, photos: 0, photoBytes: 0 });
     expect(st.modes[1]!.isDemo).toBe(true);
     expect(st.modes[1]!.items).toBeGreaterThan(0);
     expect(st.modes[1]!.trashedItems).toBe(0);
