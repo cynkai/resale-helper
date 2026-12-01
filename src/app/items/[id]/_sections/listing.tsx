@@ -7,6 +7,7 @@ import { RenderedTemplateBody } from "@/components/RenderedTemplateBody";
 import { Section } from "@/components/ui";
 import { renderTemplate } from "@/lib/domain/listing-template";
 import { charCount, listingCopyText } from "@/lib/domain/listing";
+import { withInventoryList } from "@/lib/domain/next-step";
 import { formatMoney } from "@/lib/domain/money";
 import { signed } from "./shared";
 import type { ItemView } from "../view";
@@ -39,7 +40,7 @@ export function ListingSection({ v }: { v: ItemView }) {
       {draft.missing.length > 0 ? (
         <p className="warn mt-2">
           초안에 빠진 내용: {draft.missing.join(", ")}.{" "}
-          <Link href={`/items/${item.id}/edit`} className="underline">
+          <Link href={withInventoryList(`/items/${item.id}/edit`, v.listQuery)} className="underline">
             물건 정보에서 입력
           </Link>
           하면 반영됩니다.

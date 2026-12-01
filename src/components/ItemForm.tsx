@@ -6,6 +6,7 @@ import { saveItemAction, type FormState } from "@/app/actions";
 import { EditConflictNotice } from "./EditConflictNotice";
 import { IsbnScanner } from "./IsbnScanner";
 import { Field } from "./ui";
+import { itemDetailHref, withInventoryList } from "@/lib/domain/next-step";
 import { lookupDeviceModel } from "@/lib/domain/model-lookup";
 import {
   CATEGORIES,
@@ -32,11 +33,12 @@ function modelFor(category: string | undefined, identifier = "") {
   if (category === "CONSOLE" || category === "ELECTRONICS") return lookupDeviceModel(category, identifier);
 }
 
-export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false }: {
+export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false, listQuery = "" }: {
   initial: Record<string, string>;
   itemId?: number;
   editRevision?: string;
   hasSaleResult?: boolean;
+  listQuery?: string;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveItemAction, {});
   const [openedRevision] = useState(editRevision);
@@ -142,12 +144,13 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
     <form action={action} className="space-y-4" noValidate>
       {itemId !== undefined ? (
         <>
+          {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}
           <input type="hidden" name="id" value={itemId} />
           <input type="hidden" name="editRevision" value={openedRevision ?? ""} />
         </>
       ) : null}
       {state.stale && state.message && itemId !== undefined ? (
-        <EditConflictNotice message={state.message} href={`/items/${itemId}/edit`} />
+        <EditConflictNotice message={state.message} href={withInventoryList(`/items/${itemId}/edit`, listQuery)} />
       ) : state.message ? (
         <p role="alert" className="warn">
           {state.message}
@@ -348,7 +351,7 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
         <button type="submit" className="btn-primary" disabled={pending || state.stale}>
           {pending ? "저장 중…" : "저장"}
         </button>
-        <Link href={itemId !== undefined ? `/items/${itemId}` : "/"} className="btn">
+        <Link href={itemId !== undefined ? itemDetailHref(itemId, listQuery) : "/"} className="btn">
           취소
         </Link>
       </div>

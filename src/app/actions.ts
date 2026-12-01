@@ -18,7 +18,7 @@ import * as repo from "@/lib/db/repo";
 import { processCsvImport, readCsvUpload, type CsvImportState } from "@/lib/db/csv-import";
 import { ITEM_FIELDS, validateItemInput, type ItemInputRaw } from "@/lib/domain/item-input";
 import { parseAmount, parsePercentToBp } from "@/lib/domain/money";
-import { itemDetailHref } from "@/lib/domain/next-step";
+import { itemDetailHref, withInventoryList } from "@/lib/domain/next-step";
 import { isValidYmd, PRICE_FIELDS, validatePriceInput, type PriceInputRaw } from "@/lib/domain/price-input";
 import { validateCostPreset } from "@/lib/domain/cost-preset";
 import { validateTemplateInput } from "@/lib/domain/listing-template";
@@ -89,7 +89,8 @@ export async function saveItemAction(_prev: FormState, fd: FormData): Promise<Fo
     id = repo.createItem(db, isDemo, result.value);
   }
   revalidatePath("/");
-  redirect(`/items/${id}`);
+  const { listQuery } = inventoryListContext(s(fd, "list"));
+  redirect(itemDetailHref(id, listQuery));
 }
 
 export async function deleteItemAction(fd: FormData): Promise<void> {
@@ -97,7 +98,10 @@ export async function deleteItemAction(fd: FormData): Promise<void> {
   // 바로 지우지 않고 휴지통으로 옮긴다(딸린 자료는 그대로 두므로 되살릴 수 있다).
   repo.trashItem(db, isDemo, item.id);
   revalidatePath("/");
-  redirect("/?trashed=1");
+  const { listQuery } = inventoryListContext(s(fd, "list"));
+  const back = new URLSearchParams(listQuery);
+  back.set("trashed", "1");
+  redirect(`/?${back}`);
 }
 
 // ---- 휴지통 ----
@@ -188,7 +192,8 @@ export async function duplicateItemAction(fd: FormData): Promise<void> {
   const id = repo.duplicateItem(db, isDemo, item.id);
   if (id === null) throw new Error("물건을 찾을 수 없습니다.");
   revalidatePath("/");
-  redirect(`/items/${id}/edit?copied=1`);
+  const { listQuery } = inventoryListContext(s(fd, "list"));
+  redirect(withInventoryList(`/items/${id}/edit?copied=1`, listQuery));
 }
 
 // ---- 가격 자료 ----
