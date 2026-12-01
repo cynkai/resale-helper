@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 const html = readFileSync(path.resolve(import.meta.dirname, "../static/popup.html"), "utf8");
 const storage: Record<string, unknown> = {};
 const request = vi.fn<typeof fetch>();
+const confirmReread = vi.fn<Window["confirm"]>();
 const button = (id: string) => document.querySelector<HTMLButtonElement>(`#${id}`);
 const radio = () => document.querySelector<HTMLInputElement>('input[name="item"]');
 let extractScript = "";
@@ -27,6 +28,7 @@ beforeAll(() => {
 beforeEach(async () => {
   vi.resetModules();
   request.mockReset();
+  confirmReread.mockReset().mockReturnValue(true);
   for (const key of Object.keys(storage)) delete storage[key];
   Object.assign(storage, { importToken: "old", lastItem: { id: 7, label: "이전 기기" } });
   const template = document.createElement("template");
@@ -34,6 +36,7 @@ beforeEach(async () => {
   template.content.querySelectorAll("script, link").forEach((node) => node.remove());
   document.body.replaceChildren(template.content);
   vi.stubGlobal("fetch", request);
+  vi.stubGlobal("confirm", confirmReread);
   vi.stubGlobal("chrome", {
     runtime: { id: "fixture", getManifest: () => ({ version: "0.1.0" }) },
     tabs: { query: async () => [{ id: 1 }] },
@@ -406,4 +409,108 @@ it("없는 번호와 번호 조회를 지원하지 않는 앱의 응답은 다�
   button("findItems")?.click();
   await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("번호 조회"));
   expect(radio()).toBeNull();
+});
+
+it("수정한 초안의 재읽기를 취소하면 입력·선택·확인을 유지하고 페이지를 읽지 않는다", async () => {
+  await readSourceFixture();
+  changeField("productIdentifier", "HEG-001");
+  changeField("condition", "GOOD");
+  changeField("componentsMatch", "YES");
+  changeField("memo", "충전기 확인함");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  const preview = document.getElementById("preview")!;
+  const previous = preview.innerHTML;
+  const message = document.getElementById("message")!.textContent;
+  const read = vi.spyOn(chrome.scripting, "executeScript");
+  const tabs = vi.spyOn(chrome.tabs, "query");
+  read.mockClear();
+  confirmReread.mockReturnValue(false);
+  button("readPage")?.click();
+  await setImmediate();
+  expect(confirmReread).toHaveBeenCalledTimes(1);
+  expect(read).not.toHaveBeenCalled();
+  expect(tabs).not.toHaveBeenCalled();
+  expect(preview.hidden).toBe(false);
+  expect(preview.innerHTML).toBe(previous);
+  expect(["productIdentifier", "condition", "componentsMatch", "memo"].map(id => sourceField(id).value))
+    .toEqual(["HEG-001", "GOOD", "YES", "충전기 확인함"]);
+  expect(radio()?.checked).toBe(true);
+  expect(document.querySelector<HTMLInputElement>("#confirm")?.checked).toBe(true);
+  expect(document.getElementById("message")!.textContent).toBe(message);
+});
+
+it("재읽기 취소는 진행 중이던 저장 대상 검색 결과도 유지한다", async () => {
+  changeField("memo", "검색 중 작성한 메모");
+  let finish: (response: Response) => void = () => { throw new Error("검색 요청 없음"); };
+  request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  confirmReread.mockReturnValue(false);
+  button("readPage")?.click();
+  finish(Response.json({ items: [{ id: 18, name: "새로 찾은 기기", identifier: null }] }));
+  await vi.waitFor(() => expect(radio()?.value).toBe("18"));
+  expect(sourceField("memo").value).toBe("검색 중 작성한 메모");
+});
+
+it("초안을 버리는 데 동의하면 지원하지 않는 페이지도 새 미리보기로 읽는다", async () => {
+  await readSourceFixture();
+  changeField("productIdentifier", "HEG-001");
+  const read = vi.spyOn(chrome.scripting, "executeScript").mockImplementationOnce(async () => [
+    { frameId: 0, result: { supported: false, url: "https://example.com/new" } },
+  ]);
+  read.mockClear();
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("sourceUrl").value).toBe("https://example.com/new"));
+  expect(confirmReread).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(sourceField("productIdentifier").value).toBe("");
+  expect(radio()?.checked).toBe(false);
+});
+
+it("검색어·확인 표시만 바꾸거나 입력을 원래대로 돌리면 재읽기 확인을 요구하지 않는다", async () => {
+  await readSourceFixture();
+  changeField("memo", "수정");
+  changeField("memo", "첫 매물");
+  changeField("itemQuery", "#7");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("itemQuery").value).toBe(""));
+  expect(confirmReread).not.toHaveBeenCalled();
+});
+
+it("수정한 초안을 저장하면 재읽기 확인을 생략하고 저장 뒤 새로 고친 값은 보호한다", async () => {
+  await readSourceFixture();
+  changeField("productIdentifier", "HEG-001");
+  changeField("componentsMatch", "YES");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 12 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(button("save")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("저장했습니다."));
+  changeField("itemQuery", "#8");
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("productIdentifier").value).toBe(""));
+  expect(confirmReread).not.toHaveBeenCalled();
+  changeField("productIdentifier", "HEG-002");
+  confirmReread.mockReturnValue(false);
+  button("readPage")?.click();
+  await setImmediate();
+  expect(confirmReread).toHaveBeenCalledTimes(1);
+  expect(sourceField("productIdentifier").value).toBe("HEG-002");
+});
+
+it.each(["rejected", "unknown"])("저장이 %s 상태면 수정한 초안을 계속 보호한다", async outcome => {
+  await readSourceFixture();
+  changeField("memo", "저장할 메모");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  if (outcome === "unknown") request.mockRejectedValueOnce(new TypeError("connection lost"));
+  else request.mockResolvedValueOnce(Response.json({ imported: 0, rejected: 1, results: [{ index: 0, ok: false, error: "등록 거절" }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(button("save")?.disabled).toBe(false));
+  confirmReread.mockReturnValue(false);
+  button("readPage")?.click();
+  await setImmediate();
+  expect(confirmReread).toHaveBeenCalledTimes(1);
+  expect(sourceField("memo").value).toBe("저장할 메모");
 });

@@ -12,6 +12,15 @@ const LAST_ITEM_KEY = "lastItem";
 let itemRevision = 0;
 let previewSource = "";
 const edited = new Set<string>();
+const draftBaseline = new Map<string, string>();
+const draftEdits = new Set<string>();
+
+function rememberDraft(): void {
+  draftEdits.clear();
+  for (const id of ["priceType", "amount", "productIdentifier", "condition", "componentsMatch", "checkedDate", "sourceName", "sourceUrl", "externalId", "memo"]) {
+    draftBaseline.set(id, $<HTMLInputElement | HTMLSelectElement>(id).value);
+  }
+}
 
 function resetComparison(): void {
   $<HTMLSelectElement>("componentsMatch").value = "";
@@ -95,6 +104,7 @@ function fill(d: PreviewDraft): void {
   );
   list.hidden = d.problems.length === 0;
   $("preview").hidden = false;
+  rememberDraft();
 }
 
 function updatePreviewSource(): void {
@@ -209,6 +219,7 @@ async function save(ev: Event): Promise<void> {
     );
     if (revision !== itemRevision) return;
     if (row.ok) {
+      rememberDraft();
       $<HTMLInputElement>("confirm").checked = false;
       const link = { href: `${APP_ORIGIN}/items/${picked.value}#price-${row.id}`, label: "앱에서 저장한 가격 자료 열기" };
       say("저장했습니다.", "ok", link);
@@ -266,6 +277,8 @@ $("saveToken").addEventListener("click", () => {
 });
 $("clearToken").addEventListener("click", () => void updateToken(null));
 $("readPage").addEventListener("click", async () => {
+  const changed = [...draftEdits].some(id => draftBaseline.get(id) !== $<HTMLInputElement | HTMLSelectElement>(id).value);
+  if (!$("preview").hidden && changed && !window.confirm("이 화면에서 직접 수정한 내용을 지우고 페이지를 다시 읽을까요?")) return;
   const revision = clearItemChoices();
   $("preview").hidden = true;
   $<HTMLInputElement>("itemQuery").value = "";
@@ -288,7 +301,10 @@ $("itemQuery").addEventListener("keydown", (event) => {
 $("findItems").addEventListener("click", () => void findItems());
 $("sourceUrl").addEventListener("change", updatePreviewSource);
 $("preview").addEventListener("input", (event) => {
-  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) edited.add(event.target.id);
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) {
+    edited.add(event.target.id);
+    if (draftBaseline.has(event.target.id)) draftEdits.add(event.target.id);
+  }
   const confirmation = $<HTMLInputElement>("confirm");
   if (event.target !== confirmation && confirmation.checked) {
     confirmation.checked = false;
