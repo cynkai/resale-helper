@@ -87,12 +87,34 @@ export function checkDbHealth(sqlite: Database.Database): HealthReport {
     detail: foreignBasis === 0 ? "이상 없음" : `다른 물건의 가격 자료를 기준으로 한 계산 ${foreignBasis}개`,
   });
 
+  // 사진은 서버가 다시 인코딩한 JPEG만 저장한다. 크기 기록과 실제 길이, JPEG 시작 표시를 확인한다.
+  const badPhotos = count(
+    sqlite,
+    "select count(*) as n from item_photos where length(data) <> byte_size or hex(substr(data, 1, 3)) <> 'FFD8FF' or hex(substr(thumb, 1, 3)) <> 'FFD8FF'",
+  );
+  checks.push({
+    key: "photos",
+    label: "저장한 사진이 온전한지",
+    ok: badPhotos === 0,
+    detail: badPhotos === 0 ? "이상 없음" : `크기나 형식이 맞지 않는 사진 ${badPhotos}장`,
+  });
+
   return { ok: checks.every((c) => c.ok), checks };
 }
 
 export type DataStats = {
   /** 모드별(실제·데모) 건수. 금액은 담지 않는다. */
-  modes: { isDemo: boolean; items: number; trashedItems: number; prices: number; trashedPrices: number; results: number }[];
+  modes: {
+    isDemo: boolean;
+    items: number;
+    trashedItems: number;
+    prices: number;
+    trashedPrices: number;
+    results: number;
+    /** 살아 있는 물건의 사진 수와 그 사진(작은 사진 포함)이 차지하는 바이트. */
+    photos: number;
+    photoBytes: number;
+  }[];
   /** DB 파일과 보조 파일(-wal, -shm)을 합친 크기(바이트). 파일이 없으면 0. */
   fileBytes: number;
 };
@@ -113,6 +135,11 @@ export function dataStats(sqlite: Database.Database, dbFile: string, fileSize: (
       isDemo,
     ),
     results: n("select count(*) as n from sale_results r join items i on i.id = r.item_id where i.is_demo = ? and i.deleted_at is null", isDemo),
+    photos: n("select count(*) as n from item_photos ph join items i on i.id = ph.item_id where i.is_demo = ? and i.deleted_at is null", isDemo),
+    photoBytes: n(
+      "select coalesce(sum(ph.byte_size + length(ph.thumb)), 0) as n from item_photos ph join items i on i.id = ph.item_id where i.is_demo = ? and i.deleted_at is null",
+      isDemo,
+    ),
   }));
   const fileBytes = ["", "-wal", "-shm"].reduce((sum, x) => sum + fileSize(`${dbFile}${x}`), 0);
   return { modes, fileBytes };

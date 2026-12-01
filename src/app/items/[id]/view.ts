@@ -4,6 +4,7 @@ import { breakEvenDirectSale } from "@/lib/domain/break-even";
 import { buildPriceStrip } from "@/lib/domain/price-strip";
 import { type BasisOption, type CopyOption } from "@/components/ScenarioForm";
 import { countTrashedPrices, getSaleResult, listSameIdentifierItems, listChannelNames, listCostPresets, listOffers, listPastSalesForSameIdentifier, listPostedPrices, listPriceHistory, listPrices, listScenarios, listTemplates } from "@/lib/db/repo";
+import { listPhotos } from "@/lib/db/photos";
 import { presetFormValues } from "@/lib/domain/cost-preset";
 import { positionAmong, postedDeltas, summarizePosted } from "@/lib/domain/posted-price";
 import { buildTimeline } from "@/lib/domain/timeline";
@@ -151,9 +152,11 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
   const pastSales = listPastSalesForSameIdentifier(db, demo, item);
   // 같은 식별자로 등록한 다른 물건(아직 안 판 것). 두 번 등록했는지 알아차리게 한다.
   const siblings = listSameIdentifierItems(db, demo, item);
+  const photos = listPhotos(db, item.id);
 
   return {
     item,
+    photos,
     listQuery,
     pastSales,
     siblings,

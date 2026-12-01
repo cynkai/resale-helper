@@ -20,6 +20,7 @@ import {
   type PriceHistoryRow,
   type PriceRecord,
 } from "./schema";
+import { listPhotosByItem } from "./photos";
 import { computeNet } from "../domain/net";
 import { plannedCostItems } from "../domain/review";
 import { basisIssues } from "../domain/scenario";
@@ -120,6 +121,8 @@ export function listItems(db: Db, isDemo: boolean, f: ItemFilter = {}) {
       scenarioCount: sql<number>`(select count(*) from cost_scenarios c where c.item_id = "items"."id")`,
       resultCount: sql<number>`(select count(*) from sale_results r where r.item_id = "items"."id")`,
       openOfferCount: sql<number>`(select count(*) from offers o where o.item_id = "items"."id" and o.status = 'OPEN')`,
+      // 대표 사진(맨 앞 사진)의 번호. 사진이 없으면 null.
+      coverPhotoId: sql<number | null>`(select ph.id from item_photos ph where ph.item_id = "items"."id" order by ph.position, ph.id limit 1)`,
     })
     .from(items)
     .where(and(...conds))
@@ -260,6 +263,7 @@ export function listTrashedItems(db: Db, isDemo: boolean, id?: number) {
       historyCount: sql<number>`(select count(*) from price_history h join price_records p on p.id = h.price_record_id where p.item_id = "items"."id")`,
       offerCount: sql<number>`(select count(*) from offers o where o.item_id = "items"."id")`,
       postedCount: sql<number>`(select count(*) from posted_prices p where p.item_id = "items"."id")`,
+      photoCount: sql<number>`(select count(*) from item_photos ph where ph.item_id = "items"."id")`,
     })
     .from(items)
     .where(and(trashed(isDemo), id === undefined ? undefined : eq(items.id, id)))
@@ -296,7 +300,7 @@ export function createItems(db: Db, isDemo: boolean, values: ValidItemInput[]): 
 
 /**
  * 같은 물건을 하나 더 등록한다(책 두 권, 같은 기기 두 대). 물건 정보만 베끼고 상태는 보유 중으로 둔다.
- * 가격 자료·계산·선택·판매 결과·제안·올린 가격·산 가격은 베끼지 않는다(물건마다 따로 확인해야 하는 값이다).
+ * 가격 자료·계산·선택·판매 결과·제안·올린 가격·산 가격·사진은 베끼지 않는다(물건마다 따로 확인해야 하는 값이다).
  */
 export function duplicateItem(db: Db, isDemo: boolean, id: number): number | null {
   const src = getItem(db, isDemo, id);
@@ -1201,6 +1205,7 @@ export function listFullExportSources(db: Db, isDemo: boolean) {
   const scsBy = byItem(scs);
   const resultBy = new Map(results.map((r) => [r.itemId, r]));
   const offersBy = byItem(offerRows);
+  const photos = listPhotosByItem(db, isDemo);
   return its.map((item) => ({
     item,
     prices: pricesBy.get(item.id) ?? [],
@@ -1209,5 +1214,6 @@ export function listFullExportSources(db: Db, isDemo: boolean) {
     saleResult: resultBy.get(item.id),
     offers: offersBy.get(item.id) ?? [],
     postedPrices: posted.get(item.id) ?? [],
+    photos: photos.get(item.id) ?? [],
   }));
 }

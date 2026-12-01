@@ -56,7 +56,7 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
           </form>
           {rows.length > 0 ? <h2 className="text-base font-semibold">물건</h2> : null}
           <ul className="space-y-2">
-            {rows.map(({ item, priceCount, scenarioCount, resultCount, historyCount, offerCount, postedCount, revision }) => (
+            {rows.map(({ item, priceCount, scenarioCount, resultCount, historyCount, offerCount, postedCount, photoCount, revision }) => (
               <li key={item.id} className="card" data-testid={`trashed-${item.id}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -69,6 +69,7 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
                       {historyCount > 0 ? `, 가격 변경 기록 ${historyCount}건` : ""}
                       {offerCount > 0 ? `, 받은 제안 ${offerCount}건` : ""}
                       {postedCount > 0 ? `, 올린 가격 ${postedCount}건` : ""}
+                      {photoCount > 0 ? `, 사진 ${photoCount}장` : ""}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">

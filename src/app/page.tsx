@@ -3,11 +3,13 @@ import { scenarioLabel } from "@/lib/domain/scenario";
 import Link from "next/link";
 import { bulkItemsAction, enterDemoAction } from "@/app/actions";
 import { ConfirmSubmit, SelectAllToggle } from "@/components/client-bits";
+import { PhotoImage } from "@/components/PhotoImage";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
 import { DEFAULT_INVENTORY_QUERY, inventoryFilterParams, inventoryRows, parseInventoryFilter } from "@/lib/db/inventory";
 import { listCheckupSources, countTrashedItems, countTrashedPrices, ITEM_SORT_LABEL, ITEM_SORTS } from "@/lib/db/repo";
 import { checkupItem, needsAttention } from "@/lib/domain/checkup";
+import { photoHref } from "@/lib/domain/photo";
 import { countNextSteps, itemDetailHref, NEXT_STEP_CODES, NEXT_STEP_LABEL, nextStepHref, type NextStepCode } from "@/lib/domain/next-step";
 import {
   CATEGORIES,
@@ -211,16 +213,27 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           </ConfirmSubmit>
         </form>
         <ul className="space-y-2">
-          {rows.map(({ item, priceCount, step, openOfferCount }) => {
+          {rows.map(({ item, priceCount, step, openOfferCount, coverPhotoId }) => {
             return (
             <li key={item.id} className="card min-w-0 p-0">
               <Link href={itemDetailHref(item.id, detailListQuery)} className="block rounded-t-lg p-4 hover:bg-stone-50">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="wrap-anywhere font-semibold">{item.name}</p>
-                    <p className="mt-0.5 wrap-anywhere text-sm text-stone-600">
-                      {[item.identifier, item.edition, CONDITION_LABEL[item.condition]].filter(Boolean).join(" · ")}
-                    </p>
+                  <div className="flex min-w-0 items-start gap-3">
+                    {coverPhotoId !== null ? (
+                      <PhotoImage
+                        src={photoHref(item.id, coverPhotoId, "thumb")}
+                        width={56}
+                        height={56}
+                        alt=""
+                        className="size-14 shrink-0 rounded border border-stone-200 bg-stone-100 object-cover"
+                      />
+                    ) : null}
+                    <div className="min-w-0">
+                      <p className="wrap-anywhere font-semibold">{item.name}</p>
+                      <p className="mt-0.5 wrap-anywhere text-sm text-stone-600">
+                        {[item.identifier, item.edition, CONDITION_LABEL[item.condition]].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {item.isDemo ? <Badge tone="amber">가상 데이터</Badge> : null}

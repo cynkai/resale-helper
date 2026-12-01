@@ -11,6 +11,9 @@ import { clearImportEvents } from "@/lib/import/events";
 import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
 import { inventoryListContext } from "@/lib/db/inventory";
 import { seedDemo } from "@/lib/db/demo-seed";
+import { deletePhoto, insertPhoto, movePhotoFirst } from "@/lib/db/photos";
+import { PHOTO_ERROR_MESSAGE, PHOTO_MAX_BYTES, PHOTOS_PER_ITEM } from "@/lib/domain/photo";
+import { processPhoto } from "@/lib/photos/process";
 import * as repo from "@/lib/db/repo";
 import { processCsvImport, readCsvUpload, type CsvImportState } from "@/lib/db/csv-import";
 import { ITEM_FIELDS, validateItemInput, type ItemInputRaw } from "@/lib/domain/item-input";
@@ -660,6 +663,90 @@ export async function deleteOfferAction(_prev: FormState, fd: FormData): Promise
   revalidatePath(`/items/${itemId}`);
   revalidatePath("/");
   return { ok: true };
+}
+
+// ---- 사진 ----
+
+export type PhotoUploadResult = {
+  saved: number;
+  /** 이 물건에 이미 있는 사진과 같아 건너뛴 수 */
+  duplicates: number;
+  failures: { name: string; message: string }[];
+  /** 더 저장할 수 없어 멈춘 이유(물건을 찾을 수 없음·장수 한도). 그 뒤의 파일은 저장하지 않았다. */
+  stopped?: string;
+};
+
+const PHOTO_ITEM_MISSING =
+  "물건을 찾을 수 없어 사진을 저장하지 않았습니다. 사용 모드를 확인하거나 다른 탭의 휴지통에서 물건을 되살린 뒤 다시 올려 주세요.";
+const PHOTO_LIMIT_REACHED = `사진은 물건마다 ${PHOTOS_PER_ITEM}장까지 둘 수 있습니다. 다른 사진을 지운 뒤 올려 주세요.`;
+
+/** 결과 안내에 보여 줄 파일 이름(사용자가 고른 이름 그대로, 저장하지 않는다). */
+function photoFileName(file: File): string {
+  const name = file.name.trim() || "이름 없는 파일";
+  return name.length > 80 ? `${name.slice(0, 79)}…` : name;
+}
+
+function revalidatePhotoPages(itemId: number) {
+  revalidatePath(`/items/${itemId}`);
+  revalidatePath(`/items/${itemId}/summary`);
+  revalidatePath("/");
+}
+
+/**
+ * 사진을 물건에 붙인다. 화면은 요청 크기 한도 안에서 한 장씩 차례로 보내고, 스크립트 없이 보낸 폼은 여러 장을 한 번에 보낸다.
+ * 사진마다 서버에서 다시 인코딩해 위치 정보 같은 메타데이터를 지운 JPEG만 저장한다. 원래 파일 이름은 저장하지 않는다.
+ */
+export async function uploadPhotosAction(fd: FormData): Promise<PhotoUploadResult> {
+  const result: PhotoUploadResult = { saved: 0, duplicates: 0, failures: [] };
+  const db = getDb();
+  const isDemo = await isDemoMode();
+  const itemId = intId(s(fd, "itemId"));
+  if (itemId === null || !repo.getItem(db, isDemo, itemId)) return { ...result, stopped: PHOTO_ITEM_MISSING };
+  // 파일을 고르지 않고 보낸 폼에는 이름도 내용도 없는 항목이 하나 들어 있다.
+  const files = fd.getAll("photo").filter((v): v is File => typeof v !== "string" && !(v.size === 0 && v.name === ""));
+  for (const file of files) {
+    if (file.size > PHOTO_MAX_BYTES) {
+      result.failures.push({ name: photoFileName(file), message: PHOTO_ERROR_MESSAGE.TOO_LARGE });
+      continue;
+    }
+    const processed = await processPhoto(new Uint8Array(await file.arrayBuffer()));
+    if (!processed.ok) {
+      result.failures.push({ name: photoFileName(file), message: PHOTO_ERROR_MESSAGE[processed.error] });
+      continue;
+    }
+    const saved = insertPhoto(db, isDemo, itemId, processed.photo);
+    if (saved.ok) result.saved += 1;
+    else if (saved.reason === "DUPLICATE") result.duplicates += 1;
+    else {
+      result.stopped = saved.reason === "LIMIT" ? PHOTO_LIMIT_REACHED : PHOTO_ITEM_MISSING;
+      break;
+    }
+  }
+  if (result.saved > 0) revalidatePhotoPages(itemId);
+  return result;
+}
+
+/** 스크립트가 아직 없을 때 제출된 폼용. 결과는 다시 그린 물건 화면의 사진 목록으로 확인한다. */
+export async function uploadPhotosFormAction(fd: FormData): Promise<void> {
+  await uploadPhotosAction(fd);
+}
+
+/** 사진 한 장을 지운다. 다른 탭에서 이미 지웠어도 화면은 최신 목록으로 다시 그린다. */
+export async function deletePhotoAction(fd: FormData): Promise<void> {
+  const itemId = intId(s(fd, "itemId"));
+  const photoId = intId(s(fd, "photoId"));
+  if (itemId === null || photoId === null) return;
+  deletePhoto(getDb(), await isDemoMode(), itemId, photoId);
+  revalidatePhotoPages(itemId);
+}
+
+/** 사진을 대표 사진(맨 앞)으로 옮긴다. */
+export async function movePhotoFirstAction(fd: FormData): Promise<void> {
+  const itemId = intId(s(fd, "itemId"));
+  const photoId = intId(s(fd, "photoId"));
+  if (itemId === null || photoId === null) return;
+  movePhotoFirst(getDb(), await isDemoMode(), itemId, photoId);
+  revalidatePhotoPages(itemId);
 }
 
 // ---- 배분: 시간당 가치 ----

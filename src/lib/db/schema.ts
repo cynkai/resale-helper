@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type {
   BundleType,
   Category,
@@ -226,6 +226,35 @@ export const postedPrices = sqliteTable(
   (t) => [index("posted_prices_item_idx").on(t.itemId)],
 );
 
+/**
+ * 물건 사진. 백업이 DB 파일 하나로 끝나도록 파일이 아니라 DB에 둔다.
+ * 저장 전에 서버가 다시 인코딩한 JPEG만 담는다(촬영 위치·기기 정보 같은 메타데이터 없음, 원래 파일 이름도 저장하지 않음).
+ * 데모 여부와 휴지통은 물건을 따른다. 큰 값(thumb·data)은 맨 뒤에 두어 앞쪽 열만 읽는 조회가 건너뛰지 않게 한다.
+ */
+export const itemPhotos = sqliteTable(
+  "item_photos",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(), // 작은 수가 앞. 맨 앞 사진이 대표 사진
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    thumbWidth: integer("thumb_width").notNull(),
+    thumbHeight: integer("thumb_height").notNull(),
+    sha256: text("sha256").notNull(), // 저장한 JPEG의 해시. 같은 사진을 두 번 올리는 것을 막고 캐시 확인에 쓴다
+    createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+    thumb: blob("thumb", { mode: "buffer" }).$type<Buffer>().notNull(),
+    data: blob("data", { mode: "buffer" }).$type<Buffer>().notNull(),
+  },
+  (t) => [
+    index("item_photos_item_idx").on(t.itemId, t.position),
+    uniqueIndex("item_photos_item_sha_uq").on(t.itemId, t.sha256),
+  ],
+);
+
 /** 내 비용 묶음: 사용자가 저장해 둔 비용 조합. 데모와 실제 모드가 따로 가진다. null = 모름. */
 export const costPresets = sqliteTable(
   "cost_presets",
@@ -310,6 +339,7 @@ export type CostScenario = typeof costScenarios.$inferSelect;
 export type SaleResult = typeof saleResults.$inferSelect;
 export type Offer = typeof offers.$inferSelect;
 export type PostedPrice = typeof postedPrices.$inferSelect;
+export type ItemPhoto = Omit<typeof itemPhotos.$inferSelect, "thumb" | "data">;
 export type ListingTemplate = typeof listingTemplates.$inferSelect;
 export type CostPreset = typeof costPresets.$inferSelect;
 export type ImportEvent = typeof importEvents.$inferSelect;

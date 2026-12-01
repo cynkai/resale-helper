@@ -13,6 +13,7 @@ import { CATEGORY_LABEL, ITEM_STATUS_LABEL } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
 import { InfoSection } from "./_sections/info";
+import { PhotosSection } from "./_sections/photos";
 import { PricesSection } from "./_sections/prices";
 import { NetSection } from "./_sections/net";
 import { ChooseSection } from "./_sections/choose";
@@ -112,6 +113,7 @@ export default async function ItemPage({
       <nav aria-label="진행 단계" className="flex flex-wrap gap-2 text-sm">
         {[
           ["#info", "물건 정보"],
+          ["#photos", v.photos.length > 0 ? `사진 ${v.photos.length}` : "사진"],
           ["#prices", "1. 가격 자료·비교"],
           ["#net", "2. 실수령액"],
           ["#choose", "3. 판매 방법"],
@@ -127,6 +129,7 @@ export default async function ItemPage({
       </nav>
 
       <InfoSection v={v} />
+      <PhotosSection v={v} />
       <PricesSection v={v} />
       <NetSection v={v} />
       <ChooseSection v={v} />

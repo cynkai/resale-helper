@@ -12,12 +12,23 @@ import { signed } from "./shared";
 import type { ItemView } from "../view";
 
 export function ListingSection({ v }: { v: ItemView }) {
-  const { item, today, channelNames, breakEven, templates, posted, postedSummary, postedDelta, postedVsAsking, askingEligibleCount, listingPrice, draft } = v;
+  const { item, photos, today, channelNames, breakEven, templates, posted, postedSummary, postedDelta, postedVsAsking, askingEligibleCount, listingPrice, draft } = v;
 
   return (
     <Section id="listing" step={4} title="판매글 초안">
       <p className="text-sm text-stone-700">
         입력한 사실만으로 만든 초안입니다. 입력하지 않은 내용은 쓰지 않았으니 복사한 뒤 직접 다듬어 주세요. 판매처에 자동으로 등록되지 않습니다.
+      </p>
+      <p className="mt-1 text-sm text-stone-700" data-testid="listing-photos">
+        {photos.length > 0 ? (
+          <>
+            판매글에 올릴 사진 {photos.length}장은 <a href="#photos" className="underline">사진</a>에서 내려받으세요. 위치 정보를 지운 사진입니다.
+          </>
+        ) : (
+          <>
+            판매글에 쓸 사진은 <a href="#photos" className="underline">사진</a>에 모아 둘 수 있습니다.
+          </>
+        )}
       </p>
       <ListingPriceNote price={listingPrice} />
       {listingPrice.kind === "missing" ? (

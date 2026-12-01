@@ -3,7 +3,7 @@
 // - "모름"은 null로 싣는다(0으로 바꾸지 않는다).
 // - 설정(가져오기 토큰 해시 등)은 싣지 않는다.
 
-import type { CostScenario, Item, Offer, PostedPrice, PriceHistoryRow, PriceRecord, SaleResult } from "../db/schema";
+import type { CostScenario, Item, ItemPhoto, Offer, PostedPrice, PriceHistoryRow, PriceRecord, SaleResult } from "../db/schema";
 import type { ValidCostPreset } from "./cost-preset";
 import { convertToKrw, fxRateToPlain } from "./fx";
 import { computeNet } from "./net";
@@ -32,6 +32,8 @@ export type FullExportSource = {
   offers?: Offer[];
   /** 내 판매글에 올린 가격 기록(날짜순). 없으면 빈 목록으로 본다. */
   postedPrices?: PostedPrice[];
+  /** 물건 사진(맨 앞이 대표 사진). 사진 자체는 싣지 않고 크기와 순서만 싣는다. 없으면 빈 목록으로 본다. */
+  photos?: Pick<ItemPhoto, "width" | "height" | "byteSize" | "createdAt">[];
 };
 
 export function buildFullExport(input: {
@@ -56,6 +58,7 @@ export function buildFullExport(input: {
       "scenarios의 channel은 사용자가 적은 판매처 이름이고(''은 이름 없음), isPrimary는 같은 방식의 계산이 여러 개일 때 사용자가 기준으로 표시한 것입니다.",
       "previousValues는 같은 매물을 고치기 전의 값이며 별도 표본이 아닙니다.",
       "판매 결과는 사용자가 기록한 값이며 외부에서 검증된 체결가가 아닙니다.",
+      "photos에는 사진의 크기와 순서만 담고 사진 파일은 담지 않습니다. 사진은 DB 백업 파일에 들어 있습니다.",
       ...(input.demo ? ["데모 모드의 가상 자료입니다. 실제 시세가 아닙니다."] : []),
     ],
     listingTemplates: (input.templates ?? []).map((t) => ({ name: t.name, body: t.body })),
@@ -70,7 +73,7 @@ export function buildFullExport(input: {
       expectedMinutes: p.expectedMinutes,
     })),
     itemCount: input.sources.length,
-    items: input.sources.map(({ item, prices, history, scenarios, saleResult, offers, postedPrices }) => {
+    items: input.sources.map(({ item, prices, history, scenarios, saleResult, offers, postedPrices, photos }) => {
       return {
         id: item.id,
         category: item.category,
@@ -164,6 +167,8 @@ export function buildFullExport(input: {
         offers: (offers ?? []).map((o) => ({ receivedDate: o.receivedDate, amount: o.amount, channel: o.channel, status: o.status, memo: o.memo })),
         // 내 판매글에 올린 가격 기록. 사용자가 적은 값이며 가격 자료가 아니다.
         postedPrices: (postedPrices ?? []).map((p) => ({ postedDate: p.postedDate, amount: p.amount, channel: p.channel, memo: p.memo })),
+        // 사진은 크기와 순서만(맨 앞이 대표 사진). 위치 정보 같은 메타데이터는 저장할 때 이미 지웠다.
+        photos: (photos ?? []).map((ph) => ({ width: ph.width, height: ph.height, bytes: ph.byteSize, addedAt: ph.createdAt })),
         saleResult: saleResult
           ? {
               channel: saleResult.channel,
