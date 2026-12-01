@@ -137,7 +137,7 @@ export function listItems(db: Db, isDemo: boolean, f: ItemFilter = {}) {
 }
 
 /** 가져오기 대상 선택에 필요한 실제 물건 정보만 최근 수정 순으로 반환한다. */
-export function listImportTargets(db: Db, q: string) {
+export function listImportTargets(db: Db, q: string | number) {
   return db
     .select({
       id: items.id,
@@ -148,7 +148,7 @@ export function listImportTargets(db: Db, q: string) {
       status: items.status,
     })
     .from(items)
-    .where(and(live(false), itemSearch(q, basicItemSearchColumns)))
+    .where(and(live(false), typeof q === "number" ? eq(items.id, q) : itemSearch(q, basicItemSearchColumns)))
     .orderBy(desc(items.updatedAt), desc(items.id))
     .limit(50)
     .all();

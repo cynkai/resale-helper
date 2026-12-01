@@ -375,3 +375,35 @@ it("같은 매물의 추적 주소는 읽은 값을 유지하고 다른 주소�
   changeField("sourceUrl", "https://fixture.example/item?id=7");
   expect(["sourceName", "externalId", "amount"].map(id => sourceField(id).value)).toEqual(["fixture.example", "", ""]);
 });
+
+
+it("물건 검색이 50건이면 번호 검색 방법을 보여 주고 같은 이름의 오래된 물건을 찾을 수 있다", async () => {
+  request.mockResolvedValueOnce(Response.json({ items: Array.from({ length: 50 }, (_, i) => ({ id: i + 2, name: "같은 게임기", identifier: null })) }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("50건"));
+  expect(document.getElementById("message")?.textContent).toContain("#물건번호");
+  changeField("itemQuery", "#1");
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 1, name: "같은 게임기", identifier: null }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("1"));
+  expect(document.querySelectorAll("#items input")).toHaveLength(1);
+  expect(radio()?.checked).toBe(false);
+  radio()?.click();
+  prepareSave();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 20 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 1, label: "같은 게임기" }));
+  expect(JSON.parse(String(request.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ itemId: 1 });
+});
+
+it("없는 번호와 번호 조회를 지원하지 않는 앱의 응답은 다른 물건을 선택하게 하지 않는다", async () => {
+  changeField("itemQuery", "#1");
+  request.mockResolvedValueOnce(Response.json({ items: [] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("이 번호"));
+  expect(radio()).toBeNull();
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 2, name: "다른 물건", identifier: null }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("번호 조회"));
+  expect(radio()).toBeNull();
+});

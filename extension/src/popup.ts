@@ -154,7 +154,13 @@ async function findItems(): Promise<void> {
         return itemRadio(it.id, name, status + condition);
       }),
     );
-    say(items.length === 0 ? "조건에 맞는 물건이 없습니다. 앱에서 물건을 먼저 등록해 주세요." : "");
+    if (items.length === 0) {
+      say(/^#\d+$/.test(query.trim())
+        ? "이 번호의 실제 물건을 찾지 못했습니다. 앱에서 번호와 휴지통을 확인해 주세요."
+        : "조건에 맞는 물건이 없습니다. 검색어를 바꾸거나 앱에서 물건을 확인해 주세요.");
+    } else {
+      say(items.length === 50 ? "최근 물건 50건을 표시했습니다. 이름·모델명으로 좁히거나 #물건번호로 찾아 주세요." : "");
+    }
   } catch (e) {
     if (revision !== itemRevision) return;
     say(e instanceof AppError ? e.message : "물건 목록을 가져오지 못했습니다.", "error");
