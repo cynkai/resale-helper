@@ -166,7 +166,8 @@ pnpm test:e2e
 **수동 기능**
 
 - 가격 자료는 사람이 확인해 넣습니다: **직접 입력**, **CSV**, 또는 보고 있던 매물 한 건을 버튼으로 저장하는 **브라우저 확장 "직접 담기"**.
-- 모델 번호 확인: 물건 등록·수정에서 게임기 또는 전자기기를 고르고 기기에 적힌 모델 번호를 입력하면, Nintendo Switch 계열과 Apple 기기(iPhone·iPad·Apple Watch·AirPods)의 지원 제품명을 보여 줍니다. ‘모델 정보 적용’을 누르면 표준 모델 번호를 넣고, 이름이 비어 있으면 제품명도 채웁니다. 작성 중 다른 기기 번호로 바꾸면 방금 적용한 제품명은 지워지고, 직접 입력한 이름은 유지됩니다. 인터넷 연결 없이 동작하며, 사전에 없는 기기는 직접 입력할 수 있습니다. 저장 용량·색상·케이스 소재는 모델 번호로 구분되지 않으니 기기를 확인해 직접 적어 주세요.
+- 모델 번호 확인: 물건 등록·수정에서 게임기 또는 전자기기를 고르고 기기에 적힌 모델 번호를 입력하면, Nintendo Switch·PlayStation 계열과 Apple 기기(iPhone·iPad·Apple Watch·AirPods)의 지원 제품명을 보여 줍니다. ‘모델 정보 적용’을 누르면 표준 모델 번호를 넣고, 이름이 비어 있으면 제품명도 채웁니다. 작성 중 다른 기기 번호로 바꾸면 방금 적용한 제품명은 지워지고, 직접 입력한 이름은 유지됩니다. 인터넷 연결 없이 동작하며, 사전에 없는 기기는 직접 입력할 수 있습니다. 저장 용량·색상·케이스 소재는 모델 번호로 구분되지 않으니 기기를 확인해 직접 적어 주세요.
+  - PlayStation: PS5·PS5 Pro·PS4·PS4 Pro와 PlayStation Portal을 구분합니다. PS5는 번호 끝 글자로 디스크 드라이브를 단 모델(A)과 디지털 에디션(B)을, 번호로 슬림 모델을 구분하므로 끝 글자까지 적어 주세요. 끝 글자가 없으면 안내하지 않습니다. PS5 번호는 세웠을 때 바닥, PS4 번호는 뒷면에 있습니다. PS5는 Sony 지역별 사용설명서 목록에 실린 번호만, PS4는 Sony가 안내하는 시리즈(CUH-10xx·11xx·12xx, 슬림 모델 20xx·21xx·22xx, Pro 70xx·71xx·72xx)로 확인합니다. 일본에서만 파는 CFI-2200은 일본 계정으로만 쓸 수 있어 제품명에 ‘일본어 전용’을 붙입니다. 30주년 기념판 같은 한정판은 구분하지 않습니다. [PS5 모델 번호 위치](https://www.playstation.com/ko-kr/support/hardware/ps5-find-serial-model-numbers/) · [PS4 모델 번호 위치](https://www.playstation.com/ko-kr/support/hardware/ps4-find-serial-and-model-numbers/) · [사용설명서 목록](https://www.playstation.com/ko-kr/support/hardware/manuals/)
   - iPhone: 1세대부터 mini·Plus·Pro·SE·Air 등 지역별 모델 번호를 구분합니다. 설정 → 일반 → 정보에서 ‘모델 번호’ 옆의 값을 탭하면 `A`로 시작하는 번호가 나타납니다. [모델 번호 찾기](https://support.apple.com/ko-kr/106343) · [iPhone 모델 목록](https://support.apple.com/ko-kr/108044)
   - iPad: 세대와 함께 Apple이 번호마다 적어 둔 연결 방식(Wi-Fi, Wi-Fi + Cellular 등)을 보여 줍니다. Apple이 연결 방식을 적지 않은 번호는 제품명만 보여 줍니다. 번호는 iPhone과 같은 설정 화면이나 뒷면에 있습니다. [iPad 모델 목록](https://support.apple.com/ko-kr/108043)
   - Apple Watch: 연결 방식(GPS, GPS + Cellular)과 케이스 크기를 보여 줍니다. 알루미늄·티타늄 같은 케이스 소재와 Nike·Hermès 모델은 같은 번호를 쓰므로 구분하지 않습니다. iPhone의 Watch 앱 → 나의 시계 → 일반 → 정보에서 ‘모델 번호’를 탭하면 `A`로 시작하는 번호가 나타납니다. [Apple Watch 모델 목록](https://support.apple.com/ko-kr/108056)
@@ -207,7 +208,7 @@ pnpm test:e2e
 **미구현**
 
 - 가격 자동 조회·자동 수집(어떤 출처도 연동되어 있지 않고, 수집기를 제공하지 않음), `VERIFIED_SALE` 자료 생성
-- Nintendo Switch 계열과 Apple 기기(iPhone·iPad·Apple Watch·AirPods) 밖의 모델 식별, 저장 용량·색상 구분, 구성품에 따른 가격 보정
+- Nintendo Switch·PlayStation 계열과 Apple 기기(iPhone·iPad·Apple Watch·AirPods) 밖의 모델 식별, 저장 용량·색상·한정판 구분, 구성품에 따른 가격 보정
 - 환율 자동 조회, 외화 자료를 원화 비교에 넣기(외화 자료는 비교에서 제외. 직접 입력한 환율이 있으면 환산 참고값만 보여 줌)
 - 계정, 판매처 자동 게시(사진 포함), 공개 배포, 사진 편집(자르기·가리기)
 

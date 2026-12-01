@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPLE_MODEL_ENTRIES, lookupDeviceModel } from "@/lib/domain/model-lookup";
+import { APPLE_MODEL_ENTRIES, lookupDeviceModel, PLAYSTATION_MODEL_ENTRIES } from "@/lib/domain/model-lookup";
 
 describe("기기 모델 확인", () => {
   it.each([
@@ -86,6 +86,75 @@ describe("기기 모델 확인", () => {
     expect(lookupDeviceModel("ELECTRONICS", "A5329")).toBeUndefined();
   });
 
+  it.each([
+    ["cfi-1218a", "CFI-1218A", "PlayStation 5"],
+    ["CFI 1218 B", "CFI-1218B", "PlayStation 5 디지털 에디션"],
+    ["CFI-1015A", "CFI-1015A", "PlayStation 5"],
+    ["cfi1000b", "CFI-1000B", "PlayStation 5 디지털 에디션"],
+    ["CFI-2018A", "CFI-2018A", "PlayStation 5 (슬림 모델)"],
+    ["CFI-2016B", "CFI-2016B", "PlayStation 5 디지털 에디션 (슬림 모델)"],
+    // 사용설명서에 끝 글자 없이 실린 슬림 개정판도 같은 규칙으로 구분한다
+    ["CFI-2118B", "CFI-2118B", "PlayStation 5 디지털 에디션 (슬림 모델)"],
+    ["CFI-2200B", "CFI-2200B", "PlayStation 5 디지털 에디션 일본어 전용 (슬림 모델)"],
+    ["cfi-7022", "CFI-7022", "PlayStation 5 Pro"],
+    ["CFI-7122B", "CFI-7122B", "PlayStation 5 Pro"],
+    ["CFI-7019", "CFI-7019", "PlayStation 5 Pro"],
+    ["cfi-y1018", "CFI-Y1018", "PlayStation Portal 리모트 플레이어"],
+  ])("PlayStation 모델 번호 %s는 Sony 사용설명서 목록의 제품과 디스크 드라이브 여부를 보여 준다", (input, code, name) => {
+    expect(lookupDeviceModel("CONSOLE", input)).toEqual({ code, name });
+  });
+
+  it.each([
+    ["CUH-1005A", "CUH-1005A", "PlayStation 4"],
+    // 사용설명서 목록에는 지역별 최신 번호만 남아 있어도 Sony가 CUH-12xx처럼 묶어 안내한다
+    ["cuh-1215b", "CUH-1215B", "PlayStation 4"],
+    ["CUH-2218B", "CUH-2218B", "PlayStation 4 (슬림 모델)"],
+    ["CUH-2015A", "CUH-2015A", "PlayStation 4 (슬림 모델)"],
+    ["CUH 2218", "CUH-2218", "PlayStation 4 (슬림 모델)"],
+    ["CUH-7218C", "CUH-7218C", "PlayStation 4 Pro"],
+    ["CUH-7015B", "CUH-7015B", "PlayStation 4 Pro"],
+  ])("PS4 모델 번호 %s는 Sony가 안내하는 시리즈로 확인한다", (input, code, name) => {
+    expect(lookupDeviceModel("CONSOLE", input)).toEqual({ code, name });
+  });
+
+  it("PlayStation 모델 번호 사전은 번호가 겹치지 않고 PS5는 디스크 드라이브 여부를 모두 구분한다", () => {
+    const codes = PLAYSTATION_MODEL_ENTRIES.map(([code]) => code);
+    expect(new Set(codes).size).toBe(codes.length);
+    for (const [code, name] of PLAYSTATION_MODEL_ENTRIES) {
+      expect(code).toMatch(/^CFI-(?:\d{4}[AB]?|Y\d{4})$/);
+      expect(name).toBe(name.trim());
+      expect(name).not.toMatch(/[^\S ]| {2}/u);
+    }
+    const editions = new Map<string, string[]>();
+    for (const code of codes.filter((c) => /^CFI-[12]\d{3}[AB]$/.test(c))) {
+      const number = code.slice(0, -1);
+      editions.set(number, [...(editions.get(number) ?? []), code.slice(-1)]);
+    }
+    for (const [number, letters] of editions) {
+      expect(letters.sort(), number).toEqual(number === "CFI-2200" ? ["B"] : ["A", "B"]);
+    }
+  });
+
+  it.each([
+    "CFI-1218", // 끝 글자가 없으면 디스크 드라이브 여부를 알 수 없다
+    "CFI-2018",
+    "CFI-1218C",
+    "CFI-7022A",
+    "CFI-2200A",
+    "CFI-1222A", // 사용설명서 목록에 없는 번호
+    "CFI-2018-B30",
+    "CFI-2018A01",
+    "CFI-ZCT1",
+    "CFI-Y1018A",
+    "CUH-1218C",
+    "CUH-7218A",
+    "CUH-3018A",
+    "CUH-Y1018",
+    "PS5",
+  ])("일치하지 않는 PlayStation 입력 %s에서 모델을 추측하지 않는다", (input) => {
+    expect(lookupDeviceModel("CONSOLE", input)).toBeUndefined();
+  });
+
   it.each(["", "HAC-001(-02)", "HAC-001-01", "HAC-001(01)", "HAC-011", "Nintendo Switch", "HAC-001 + 게임", "HEG-00 1"])(
     "일치하지 않는 게임기 입력 %s에서 모델을 추측하지 않는다",
     (input) => expect(lookupDeviceModel("CONSOLE", input)).toBeUndefined(),
@@ -97,6 +166,7 @@ describe("기기 모델 확인", () => {
     expect(lookupDeviceModel("ELECTRONICS", "HEG-001")).toBeUndefined();
     expect(lookupDeviceModel("CONSOLE", "A3090")).toBeUndefined();
     expect(lookupDeviceModel("CONSOLE", "A2696")).toBeUndefined();
+    expect(lookupDeviceModel("ELECTRONICS", "CFI-1218A")).toBeUndefined();
     expect(lookupDeviceModel("BOOK", "A3090")).toBeUndefined();
   });
 });
