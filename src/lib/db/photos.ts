@@ -35,7 +35,7 @@ export function listPhotos(db: Db, itemId: number): ItemPhoto[] {
   return db.select(META).from(itemPhotos).where(eq(itemPhotos.itemId, itemId)).orderBy(...ORDER).all();
 }
 
-export type InsertPhotoResult = { ok: true; id: number } | { ok: false; reason: "NOT_FOUND" | "DUPLICATE" | "LIMIT" };
+export type InsertPhotoResult = { ok: true; id: number; full: boolean } | { ok: false; reason: "NOT_FOUND" | "DUPLICATE" | "LIMIT" };
 
 /** 사진을 맨 뒤에 붙인다. 같은 사진이 이미 있거나 장수 한도에 닿았으면 저장하지 않는다. */
 export function insertPhoto(db: Db, isDemo: boolean, itemId: number, photo: ProcessedPhoto): InsertPhotoResult {
@@ -69,7 +69,7 @@ export function insertPhoto(db: Db, isDemo: boolean, itemId: number, photo: Proc
       })
       .returning({ id: itemPhotos.id })
       .get();
-    return { ok: true, id };
+    return { ok: true, id, full: n + 1 === PHOTOS_PER_ITEM };
   }, { behavior: "immediate" });
 }
 

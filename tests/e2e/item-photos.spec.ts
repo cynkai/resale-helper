@@ -144,3 +144,38 @@ test("다른 모드·휴지통·다른 웹사이트에서는 사진을 내주지
   await page.goto("/trash");
   await expect(page.getByTestId(`trashed-${itemId}`)).toContainText("사진 1장");
 });
+
+test("남은 자리는 저장된 사진만 차지하고 마지막 자리에서도 일괄 업로드 결과를 볼 수 있다", async ({ page, context }) => {
+  test.setTimeout(60_000);
+  const { itemPath } = await registerItem(page, "마지막 사진 자리 확인");
+  const photos = await Promise.all(Array.from({ length: 21 }, async (_, index) => ({
+    name: `photo-${index}.png`,
+    mimeType: "image/png",
+    buffer: await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: index * 12, g: 64, b: 128 } } }).png().toBuffer(),
+  })));
+  await page.locator("#photo-files").setInputFiles(photos.slice(0, 19));
+  await page.getByRole("button", { name: "사진 올리기" }).click();
+  await expect(page.getByTestId("photo-upload-status")).toContainText("사진 19장을 저장했습니다.", { timeout: 30_000 });
+
+  const stale = await context.newPage();
+  await stale.goto(itemPath);
+  await expect(stale.getByTestId("photo-count")).toHaveText("19/20장");
+
+  await page.locator("#photo-files").setInputFiles([
+    { name: "메모.txt", mimeType: "text/plain", buffer: Buffer.from("메모") },
+    photos[0]!, photos[19]!, photos[20]!,
+  ]);
+  await page.getByRole("button", { name: "사진 올리기" }).click();
+  await expect(page.getByTestId("photo-count")).toHaveText("20/20장");
+  const status = page.getByTestId("photo-upload-status");
+  await expect(status).toContainText("사진 1장을 저장했습니다.");
+  await expect(status).toContainText("이미 있는 사진 1장");
+  await expect(status).toContainText("메모.txt");
+  await expect(status).toContainText("고른 사진 중 1장은 올리지 않았습니다.");
+
+  await stale.locator("#photo-files").setInputFiles(photos[20]!);
+  await stale.getByRole("button", { name: "사진 올리기" }).click();
+  await expect(stale.getByTestId("photo-count")).toHaveText("20/20장");
+  await expect(stale.getByTestId("photo-upload-status")).toContainText("고른 사진 중 1장은 올리지 않았습니다.");
+  await expect(stale.getByTestId("photo-list").locator(":scope > li")).toHaveCount(20);
+});

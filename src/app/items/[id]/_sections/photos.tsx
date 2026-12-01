@@ -70,11 +70,7 @@ export function PhotosSection({ v }: { v: ItemView }) {
       ) : (
         <p className="mt-2 text-sm text-stone-600">아직 사진이 없습니다.</p>
       )}
-      {remaining > 0 ? (
-        <PhotoUploadForm itemId={item.id} remaining={remaining} />
-      ) : (
-        <p className="notice mt-3">사진은 물건마다 {PHOTOS_PER_ITEM}장까지 둘 수 있습니다. 더 올리려면 다른 사진을 지워 주세요.</p>
-      )}
+      <PhotoUploadForm itemId={item.id} remaining={remaining} />
     </Section>
   );
 }

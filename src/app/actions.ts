@@ -12,7 +12,7 @@ import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
 import { inventoryListContext } from "@/lib/db/inventory";
 import { seedDemo } from "@/lib/db/demo-seed";
 import { deletePhoto, insertPhoto, movePhotoFirst } from "@/lib/db/photos";
-import { PHOTO_ERROR_MESSAGE, PHOTO_MAX_BYTES, PHOTOS_PER_ITEM } from "@/lib/domain/photo";
+import { PHOTO_ERROR_MESSAGE, PHOTO_MAX_BYTES } from "@/lib/domain/photo";
 import { processPhoto } from "@/lib/photos/process";
 import * as repo from "@/lib/db/repo";
 import { processCsvImport, readCsvUpload, type CsvImportState } from "@/lib/db/csv-import";
@@ -672,13 +672,14 @@ export type PhotoUploadResult = {
   /** 이 물건에 이미 있는 사진과 같아 건너뛴 수 */
   duplicates: number;
   failures: { name: string; message: string }[];
-  /** 더 저장할 수 없어 멈춘 이유(물건을 찾을 수 없음·장수 한도). 그 뒤의 파일은 저장하지 않았다. */
+  /** 이 요청의 저장 시점에 사진 장수 한도에 닿았다. */
+  full?: true;
+  /** 물건이 사라져 업로드를 멈춘 이유. */
   stopped?: string;
 };
 
 const PHOTO_ITEM_MISSING =
   "물건을 찾을 수 없어 사진을 저장하지 않았습니다. 사용 모드를 확인하거나 다른 탭의 휴지통에서 물건을 되살린 뒤 다시 올려 주세요.";
-const PHOTO_LIMIT_REACHED = `사진은 물건마다 ${PHOTOS_PER_ITEM}장까지 둘 수 있습니다. 다른 사진을 지운 뒤 올려 주세요.`;
 
 /** 결과 안내에 보여 줄 파일 이름(사용자가 고른 이름 그대로, 저장하지 않는다). */
 function photoFileName(file: File): string {
@@ -715,14 +716,19 @@ export async function uploadPhotosAction(fd: FormData): Promise<PhotoUploadResul
       continue;
     }
     const saved = insertPhoto(db, isDemo, itemId, processed.photo);
-    if (saved.ok) result.saved += 1;
-    else if (saved.reason === "DUPLICATE") result.duplicates += 1;
-    else {
-      result.stopped = saved.reason === "LIMIT" ? PHOTO_LIMIT_REACHED : PHOTO_ITEM_MISSING;
-      break;
+    if (saved.ok) {
+      result.saved += 1;
+      if (saved.full) result.full = true;
+    } else if (saved.reason === "DUPLICATE") {
+      result.duplicates += 1;
+    } else if (saved.reason === "LIMIT") {
+      result.full = true;
+    } else {
+      result.stopped = PHOTO_ITEM_MISSING;
     }
+    if (result.full || result.stopped) break;
   }
-  if (result.saved > 0) revalidatePhotoPages(itemId);
+  if (result.saved > 0 || result.full) revalidatePhotoPages(itemId);
   return result;
 }
 
