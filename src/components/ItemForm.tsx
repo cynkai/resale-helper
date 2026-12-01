@@ -7,6 +7,7 @@ import { EditConflictNotice } from "./EditConflictNotice";
 import { IsbnScanner } from "./IsbnScanner";
 import { Field } from "./ui";
 import { itemDetailHref, withInventoryList } from "@/lib/domain/next-step";
+import { normalizeIsbn } from "@/lib/domain/isbn";
 import { lookupDeviceModel } from "@/lib/domain/model-lookup";
 import {
   CATEGORIES,
@@ -53,6 +54,8 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false,
   const [lookup, setLookup] = useState<LookupState>({ kind: "idle" });
   const lookupRequest = useRef<AbortController | null>(null);
   const appliedModelName = useRef<string | null>(null);
+  const appliedBookFields = useRef<Record<string, string>>({});
+  const lookupEdits = useRef<Record<string, string>>({});
   useEffect(() => () => lookupRequest.current?.abort(), []);
   const e = state.errors ?? {};
   const isBook = v.category === "BOOK";
@@ -62,6 +65,24 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false,
   };
 
   function updateField(k: string, value: string) {
+    lookupEdits.current[k] = value;
+    delete appliedBookFields.current[k];
+    if (v.category === "BOOK" && (k === "identifier" || k === "category")) {
+      const before = normalizeIsbn(v.identifier ?? "");
+      const after = normalizeIsbn(k === "identifier" ? value : v.identifier ?? "");
+      const sameBook = (k !== "category" || value === "BOOK") && before.ok && after.ok && before.isbn13 === after.isbn13;
+      if (!sameBook) {
+        const applied = appliedBookFields.current;
+        appliedBookFields.current = {};
+        setV((current) => {
+          const next = { ...current };
+          for (const [field, previous] of Object.entries(applied)) {
+            if (next[field] === previous) next[field] = "";
+          }
+          return next;
+        });
+      }
+    }
     if (k === "name") appliedModelName.current = null;
     if (k === "identifier" || k === "category") {
       lookupRequest.current?.abort();
@@ -84,6 +105,7 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false,
     lookupRequest.current?.abort();
     const request = new AbortController();
     lookupRequest.current = request;
+    lookupEdits.current = {};
     setLookup({ kind: "loading" });
     try {
       const res = await fetch(`/api/books/lookup?isbn=${encodeURIComponent(v.identifier ?? "")}`, { signal: request.signal });
@@ -100,14 +122,16 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false,
       if (isbn13) setV((p) => ({ ...p, identifier: isbn13 }));
       if (json.status === "found" && json.data) {
         const d = json.data;
-        setV((current) => {
-          const next = { ...current };
-          const fields = { name: d.title, author: d.author, publisher: d.publisher, edition: d.edition };
-          for (const [field, value] of Object.entries(fields)) {
-            if (value != null && current[field] === v[field]) next[field] = value;
+        const filled: Record<string, string> = {};
+        const fields = { name: d.title, author: d.author, publisher: d.publisher, edition: d.edition };
+        for (const [field, value] of Object.entries(fields)) {
+          const currentValue = Object.hasOwn(lookupEdits.current, field) ? lookupEdits.current[field] : v[field];
+          if (value != null && currentValue === v[field] && currentValue !== value) {
+            filled[field] = value;
+            appliedBookFields.current[field] = value;
           }
-          return next;
-        });
+        }
+        setV((current) => ({ ...current, ...filled }));
         return setLookup({
           kind: "info",
           text: `${json.providerLabel}에서 서지정보를 가져왔습니다. 내 책의 제목·판본과 같은지 꼭 확인해 주세요. (가격 정보는 조회하지 않습니다)`,
