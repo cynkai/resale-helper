@@ -13,6 +13,67 @@ const CONSOLE_MODELS: Record<string, string> = {
   "BEE-001(-01)": "Nintendo Switch 2 (배터리 교체형)",
 };
 
+// Sony 지역별 사용설명서 목록에 실린 PS5 모델 번호. 끝 두 자리는 판매 지역이다(한국은 18, Pro는 22).
+// https://www.playstation.com/ko-kr/support/hardware/manuals/ (ja-jp, en-us, de-de, en-au, zh-hans-cn, pt-br 등 지역 페이지)
+// 끝 글자 A는 디스크 드라이브를 단 모델, B는 디지털 에디션이다. 끝 글자가 없으면 어느 쪽인지 알 수 없어 안내하지 않는다.
+// Sony는 CFI-10xx·11xx·12xx를 "CFI-1000 모델 그룹"(이전 모델)으로, CFI-20xx·21xx·2200을 "CFI-2000 모델 그룹 – 슬림"으로 묶는다.
+// https://www.playstation.com/ko-kr/ps5/
+// https://blog.ja.playstation.com/2025/12/15/20251215-ps5/ (PS5(CFI-2000A01)·PS5 디지털 에디션(CFI-2000B01)·PS5 Pro(CFI-7100B01))
+const PS5_NUMBERS = [
+  "CFI-1000", "CFI-1002", "CFI-1008", "CFI-1009", "CFI-1014", "CFI-1015", "CFI-1016", "CFI-1018",
+  "CFI-1100", "CFI-1102", "CFI-1108", "CFI-1109", "CFI-1114", "CFI-1115", "CFI-1116", "CFI-1118",
+  "CFI-1200", "CFI-1202", "CFI-1208", "CFI-1209", "CFI-1214", "CFI-1215", "CFI-1216", "CFI-1218",
+];
+const PS5_SLIM_NUMBERS = [
+  "CFI-2000", "CFI-2002", "CFI-2008", "CFI-2009", "CFI-2014", "CFI-2015", "CFI-2016", "CFI-2018",
+  "CFI-2102", "CFI-2109", "CFI-2114", "CFI-2115", "CFI-2116", "CFI-2118",
+];
+// PS5 Pro는 사용설명서에 끝 글자 없이 실리고 품번에는 B가 붙는다(CFI-7100B01). 두 형태를 모두 받는다.
+const PS5_PRO_NUMBERS = [
+  "CFI-7000", "CFI-7002", "CFI-7014", "CFI-7019", "CFI-7020", "CFI-7021", "CFI-7022",
+  "CFI-7100", "CFI-7102", "CFI-7109", "CFI-7114", "CFI-7119", "CFI-7120", "CFI-7121", "CFI-7122",
+];
+
+const PLAYSTATION_LINES: [names: Record<string, string>, numbers: string[]][] = [
+  [{ A: "PlayStation 5", B: "PlayStation 5 디지털 에디션" }, PS5_NUMBERS],
+  [{ A: "PlayStation 5 (슬림 모델)", B: "PlayStation 5 디지털 에디션 (슬림 모델)" }, PS5_SLIM_NUMBERS],
+  // 일본에서만 파는 디지털 에디션이라 디스크 드라이브를 단 모델(A)이 없다. 일본 계정으로만 쓸 수 있다.
+  // https://www.playstation.com/ja-jp/ps5/buy-now/ps5-digital-edition-Japanese-only/
+  [{ "": "PlayStation 5 디지털 에디션 일본어 전용 (슬림 모델)", B: "PlayStation 5 디지털 에디션 일본어 전용 (슬림 모델)" }, ["CFI-2200"]],
+  [{ "": "PlayStation 5 Pro", B: "PlayStation 5 Pro" }, PS5_PRO_NUMBERS],
+  // 같은 사용설명서 목록의 주변기기 항목. 리모트 플레이어는 끝 글자 없이 실린다.
+  [{ "": "PlayStation Portal 리모트 플레이어" }, ["CFI-Y1000", "CFI-Y1001", "CFI-Y1016", "CFI-Y1018"]],
+];
+
+/** PS5·PlayStation Portal의 모델 번호와 제품명. 번호가 겹치지 않는지는 테스트가 확인한다. */
+export const PLAYSTATION_MODEL_ENTRIES: readonly (readonly [code: string, name: string])[] = PLAYSTATION_LINES.flatMap(([names, numbers]) =>
+  numbers.flatMap((number) => Object.entries(names).map(([letter, name]): [string, string] => [`${number}${letter}`, name])),
+);
+const PLAYSTATION_MODELS: ReadonlyMap<string, string> = new Map(PLAYSTATION_MODEL_ENTRIES);
+
+// PS4는 Sony가 끝 두 자리(판매 지역)를 xx로 묶어 CUH-10xx·11xx·12xx, 슬림 모델 CUH-20xx(2000·2100·2200 시리즈),
+// Pro 모델 CUH-70xx(7000·7100·7200 시리즈)로 안내한다. 끝 글자는 사용설명서 목록에 나온 것(일반·슬림 A·B, Pro B·C)만 받는다.
+// https://www.playstation.com/ko-kr/support/hardware/ps4-find-serial-and-model-numbers/
+// https://www.playstation.com/ja-jp/support/hardware/ps4-find-serial-and-model-numbers/
+const PS4_SERIES: [name: string, series: string[], letters: string][] = [
+  ["PlayStation 4", ["10", "11", "12"], "AB"],
+  ["PlayStation 4 (슬림 모델)", ["20", "21", "22"], "AB"],
+  ["PlayStation 4 Pro", ["70", "71", "72"], "BC"],
+];
+
+function lookupPlayStation(input: string): { code: string; name: string } | undefined {
+  const match = /^(CFI|CUH)[ \t]*(?:-[ \t]*)?(Y?\d{4})[ \t]*([A-Z]?)$/.exec(input);
+  if (!match) return undefined;
+  const [, prefix, number = "", letter = ""] = match;
+  const code = `${prefix}-${number}${letter}`;
+  if (prefix === "CFI") {
+    const name = PLAYSTATION_MODELS.get(code);
+    return name ? { code, name } : undefined;
+  }
+  const series = PS4_SERIES.find(([, numbers]) => numbers.includes(number.slice(0, 2)));
+  return series && (letter === "" || series[2].includes(letter)) ? { code, name: series[0] } : undefined;
+}
+
 // Apple이 공개한 지역별 A 번호. 용량과 색상은 같은 번호를 공유한다.
 // https://support.apple.com/ko-kr/108044
 const IPHONE_MODELS: [name: string, codes: string[]][] = [
@@ -204,7 +265,7 @@ export function lookupDeviceModel(category: Category, rawCode: string): { code: 
   const input = rawCode.trim().toUpperCase();
   if (category === "CONSOLE") {
     const match = /^([A-Z]{3})[ \t]*(?:-[ \t]*)?(\d{3})(?:[ \t]*\([ \t]*-[ \t]*(\d{2})[ \t]*\))?$/.exec(input);
-    if (!match) return undefined;
+    if (!match) return lookupPlayStation(input);
     const [, prefix, number, revision] = match;
     const code = revision ? `${prefix}-${number}(-${revision})` : `${prefix}-${number}`;
     const name = CONSOLE_MODELS[code];

@@ -93,3 +93,30 @@ test("iPad·Apple Watch·AirPods 모델 번호로 연결 방식과 케이스 크
   await page.locator("#category").selectOption("CONSOLE");
   await expect(page.locator("#identifier-hint")).toContainText("Nintendo Switch");
 });
+
+test("PlayStation 모델 번호로 디스크 드라이브 여부와 슬림·Pro 모델을 확인한다", async ({ page }) => {
+  await page.goto("/items/new");
+  await page.locator("#category").selectOption("CONSOLE");
+  const identifier = page.locator("#identifier");
+  const name = page.locator("#name");
+  const apply = page.getByRole("button", { name: "모델 정보 적용" });
+  await expect(page.locator("#identifier-hint")).toContainText("PlayStation");
+
+  await identifier.fill("cfi-1218b");
+  await expect(page.getByText("PlayStation 5 디지털 에디션 · CFI-1218B")).toBeVisible();
+  // 끝 글자가 없으면 디스크 드라이브 여부를 알 수 없어 안내하지 않는다
+  await identifier.fill("CFI-1218");
+  await expect(page.getByText(/· CFI-1218/)).toHaveCount(0);
+  await expect(apply).toHaveCount(0);
+  await identifier.fill("CUH-2218A");
+  await expect(page.getByText("PlayStation 4 (슬림 모델) · CUH-2218A")).toBeVisible();
+
+  await identifier.fill("cfi 7022");
+  await apply.click();
+  await expect(identifier).toHaveValue("CFI-7022");
+  await expect(name).toHaveValue("PlayStation 5 Pro");
+  await page.locator("#condition").selectOption("GOOD");
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("PlayStation 5 Pro");
+  await expect(page.locator("#info")).toContainText("CFI-7022");
+});
