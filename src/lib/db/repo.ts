@@ -651,20 +651,29 @@ export type ScenarioInput = {
   memo: string | null;
 };
 
+/** 기준 계산 지정과 수정 시각은 비용 편집 폼에서 덮어쓰지 않는다. */
+export function scenarioEditRevision(scenario: ScenarioInput & { id: number; channel: string }): string {
+  const edited = editFields(scenario, [
+    "id", "channel", "saleAmount", "basisPriceRecordId", "basisPriceType", "feeMode", "feeAmount", "feeRateBp",
+    "shipping", "packing", "transport", "expectedMinutes", "memo",
+  ]);
+  return createHash("sha256").update(JSON.stringify(edited)).digest("hex");
+}
+
 /** 입력한 순서대로. */
 export function listScenarios(db: Db, itemId: number) {
   return db.select().from(costScenarios).where(eq(costScenarios.itemId, itemId)).orderBy(asc(costScenarios.id)).all();
 }
 
 /** 같은 방식·같은 판매처 이름의 계산이 있으면 고치고 없으면 만든다. */
-export function upsertScenario(db: Db, itemId: number, method: SaleMethod, v: ScenarioInput, channel = ""): void {
-  db.insert(costScenarios)
+export function upsertScenario(db: Db, itemId: number, method: SaleMethod, v: ScenarioInput, channel = ""): number {
+  return db.insert(costScenarios)
     .values({ ...v, itemId, method, channel })
     .onConflictDoUpdate({
       target: [costScenarios.itemId, costScenarios.method, costScenarios.channel],
       set: { ...v, updatedAt: now },
     })
-    .run();
+    .returning({ id: costScenarios.id }).get().id;
 }
 
 /** 저장된 계산을 고친다(판매처 이름도 바꿀 수 있다). 이름이 겹치는지는 호출하는 쪽에서 먼저 확인한다. */

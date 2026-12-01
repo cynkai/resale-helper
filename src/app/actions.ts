@@ -410,7 +410,7 @@ export async function saveScenarioAction(_prev: FormState, fd: FormData): Promis
   const confirmed = s(fd, "basisConfirmed") === "1";
   let result: ReturnType<typeof saveScenarioWithBasis>;
   try {
-    result = saveScenarioWithBasis(getDb(), { itemId, isDemo, method, scenarioId }, {
+    result = saveScenarioWithBasis(getDb(), { itemId, isDemo, method, scenarioId, expectedRevision: s(fd, "scenarioRevision") }, {
       channel,
       basis: basisRaw === ""
         ? { kind: "manual", confirmed }
@@ -432,6 +432,7 @@ export async function saveScenarioAction(_prev: FormState, fd: FormData): Promis
     if (result.refresh) revalidatePath(`/items/${itemId}`);
     return {
       errors: result.field ? { [result.field]: result.message } : undefined,
+      stale: result.stale,
       message: result.field ? "입력 내용을 확인해 주세요." : result.message,
       values: values(fd),
     };
@@ -439,7 +440,7 @@ export async function saveScenarioAction(_prev: FormState, fd: FormData): Promis
   revalidatePath(`/items/${itemId}`);
   revalidatePath("/triage");
   // 제출한 값을 그대로 돌려줘 저장 후에도 폼이 입력값을 유지하게 한다(React의 폼 자동 초기화 대비).
-  return { ok: true, message: "저장했습니다.", values: values(fd) };
+  return { ok: true, message: "저장했습니다.", values: { ...values(fd), scenarioId: String(result.id), scenarioRevision: result.revision } };
 }
 
 export async function chooseMethodAction(fd: FormData): Promise<void> {

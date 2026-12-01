@@ -4,6 +4,7 @@ import { ScenarioForm } from "@/components/ScenarioForm";
 import { TargetNetCalculator } from "@/components/TargetNetCalculator";
 import { Badge, Section } from "@/components/ui";
 import { needsPrimary } from "@/lib/domain/scenario";
+import { scenarioEditRevision } from "@/lib/db/repo";
 import { SALE_METHOD_LABEL, SALE_METHODS } from "@/lib/domain/types";
 import { NetBox, scenarioInitial } from "./shared";
 import type { ItemView } from "../view";
@@ -44,6 +45,7 @@ export function NetSection({ v }: { v: ItemView }) {
                     itemId={item.id}
                     method={m}
                     scenarioId={only?.id}
+                    editRevision={only && scenarioEditRevision(only)}
                     initial={scenarioInitial(only)}
                     basisOptions={basisOptions[m]}
                     channelNames={channelNames}
@@ -83,6 +85,7 @@ export function NetSection({ v }: { v: ItemView }) {
                               itemId={item.id}
                               method={m}
                               scenarioId={sc.id}
+                              editRevision={scenarioEditRevision(sc)}
                               idSuffix={`-${sc.id}`}
                               initial={scenarioInitial(sc)}
                               basisOptions={basisOptions[m]}

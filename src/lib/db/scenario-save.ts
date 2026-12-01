@@ -1,12 +1,12 @@
 import { basisOptionIssue, basisRevision } from "@/lib/domain/scenario";
 import type { SaleMethod } from "@/lib/domain/types";
 import type { Db } from "./client";
-import { getItem, getPrice, listScenarios, updateScenario, upsertScenario, type ScenarioInput } from "./repo";
+import { getItem, getPrice, listScenarios, scenarioEditRevision, updateScenario, upsertScenario, type ScenarioInput } from "./repo";
 
-type Target = { itemId: number; isDemo: boolean; method: SaleMethod; scenarioId: number | null };
+type Target = { itemId: number; isDemo: boolean; method: SaleMethod; scenarioId: number | null; expectedRevision: string };
 type BasisSelection = ({ kind: "manual" } | { kind: "record"; id: number | null; revision: string }) & { confirmed: boolean };
 type Draft = Omit<ScenarioInput, "basisPriceRecordId" | "basisPriceType"> & { channel: string; basis: BasisSelection };
-type SaveResult = { ok: true } | { ok: false; message: string; field?: "channel" | "basisPriceRecordId"; refresh?: boolean };
+type SaveResult = { ok: true; id: number; revision: string } | { ok: false; message: string; field?: "channel" | "basisPriceRecordId"; refresh?: boolean; stale?: boolean };
 
 function basisError(message: string): SaveResult {
   return { ok: false, field: "basisPriceRecordId", message, refresh: true };
@@ -22,8 +22,8 @@ export function saveScenarioWithBasis(db: Db, target: Target, draft: Draft, toda
     }
     const existing = listScenarios(tx, itemId).filter((scenario) => scenario.method === method);
     const editing = existing.find((scenario) => scenario.id === scenarioId);
-    if (scenarioId !== null && !editing) {
-      return { ok: false, message: "고치려는 계산을 찾을 수 없습니다. 화면을 새로 고쳐 주세요." };
+    if (scenarioId !== null && (!editing || scenarioEditRevision(editing) !== target.expectedRevision)) {
+      return { ok: false, stale: true, message: "다른 화면에서 계산이 바뀌었습니다. 입력한 내용은 이 화면에 남아 있습니다. 최신 계산을 확인해 주세요." };
     }
     if (existing.some((scenario) => scenario.channel === channel && scenario.id !== editing?.id)) {
       return {
@@ -58,8 +58,13 @@ export function saveScenarioWithBasis(db: Db, target: Target, draft: Draft, toda
       return basisError("이전 기준 자료를 대신할 자료를 고르거나 예상 금액을 직접 입력해 주세요.");
     }
 
-    if (editing) updateScenario(tx, itemId, editing.id, channel, input);
-    else upsertScenario(tx, itemId, method, input, channel);
-    return { ok: true };
+    let id: number;
+    if (editing) {
+      id = editing.id;
+      updateScenario(tx, itemId, id, channel, input);
+    } else {
+      id = upsertScenario(tx, itemId, method, input, channel);
+    }
+    return { ok: true, id, revision: scenarioEditRevision({ ...input, id, channel }) };
   }, { behavior: "immediate" });
 }
