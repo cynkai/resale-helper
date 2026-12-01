@@ -11,7 +11,7 @@ import { clearImportEvents } from "@/lib/import/events";
 import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
 import { inventoryListContext } from "@/lib/db/inventory";
 import { seedDemo } from "@/lib/db/demo-seed";
-import { deletePhoto, insertPhoto, movePhotoFirst, movePhotoToPosition } from "@/lib/db/photos";
+import { deletePhoto, insertPhoto, movePhotoToPosition } from "@/lib/db/photos";
 import { PHOTO_ERROR_MESSAGE, PHOTO_MAX_BYTES } from "@/lib/domain/photo";
 import { processPhoto } from "@/lib/photos/process";
 import * as repo from "@/lib/db/repo";
@@ -752,19 +752,10 @@ export async function deletePhotoAction(fd: FormData): Promise<void> {
   revalidatePhotoPages(itemId);
 }
 
-/** 사진을 대표 사진(맨 앞)으로 옮긴다. */
-export async function movePhotoFirstAction(fd: FormData): Promise<void> {
-  const itemId = intId(s(fd, "itemId"));
-  const photoId = intId(s(fd, "photoId"));
-  if (itemId === null || photoId === null) return;
-  movePhotoFirst(getDb(), await isDemoMode(), itemId, photoId);
-  revalidatePhotoPages(itemId);
-}
-
 export async function movePhotoToPositionAction(_previous: string, fd: FormData): Promise<string> {
   const itemId = intId(s(fd, "itemId"));
   const photoId = intId(s(fd, "photoId"));
-  const position = intId(s(fd, "position"));
+  const position = s(fd, "move") === "cover" ? 1 : intId(s(fd, "position"));
   if (itemId === null || photoId === null || position === null) return "사진과 순서를 다시 선택해 주세요.";
   const moved = movePhotoToPosition(getDb(), await isDemoMode(), itemId, photoId, position, s(fd, "order"));
   revalidatePhotoPages(itemId);

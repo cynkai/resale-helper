@@ -100,18 +100,6 @@ export function deletePhoto(db: Db, isDemo: boolean, itemId: number, photoId: nu
   );
 }
 
-/** 사진을 맨 앞(대표 사진)으로 옮긴다. 나머지 순서는 그대로다. 옮길 사진이 없으면 false. */
-export function movePhotoFirst(db: Db, isDemo: boolean, itemId: number, photoId: number): boolean {
-  return db.transaction((tx) => {
-    if (!hasLiveItem(tx, isDemo, itemId)) return false;
-    const photos = tx.select({ id: itemPhotos.id, position: itemPhotos.position }).from(itemPhotos).where(eq(itemPhotos.itemId, itemId)).orderBy(...ORDER).all();
-    if (!photos.some((p) => p.id === photoId)) return false;
-    if (photos[0]!.id === photoId) return true;
-    tx.update(itemPhotos).set({ position: photos[0]!.position - 1 }).where(eq(itemPhotos.id, photoId)).run();
-    return true;
-  }, { behavior: "immediate" });
-}
-
 /** 화면에서 본 순서와 같을 때만 사진 한 장을 지정한 자리로 옮긴다. */
 export function movePhotoToPosition(db: Db, isDemo: boolean, itemId: number, photoId: number, position: number, expectedOrder: string): boolean {
   return db.transaction((tx) => {

@@ -194,6 +194,9 @@ test("대표 사진을 유지하면서 요약에 실을 사진 순서를 바꾸�
   const fifth = page.getByTestId(ids[4]!);
   const stale = await context.newPage();
   await stale.goto(itemPath);
+  const staleCover = await context.newPage();
+  await staleCover.goto(itemPath);
+  const coverCandidate = staleCover.getByTestId(ids[3]!);
   const oldSecond = stale.getByTestId(ids[1]!);
   await oldSecond.getByLabel("새 순서").selectOption("4");
 
@@ -207,9 +210,22 @@ test("대표 사진을 유지하면서 요약에 실을 사진 순서를 바꾸�
   await expect(stale.getByTestId("photo-list").getByRole("listitem").nth(2)).toHaveAttribute("data-testid", ids[1]!);
   await stale.close();
 
+  // 대표 사진 단축 버튼도 다른 탭에서 본 순서를 덮어쓰면 안 된다.
+  await coverCandidate.getByRole("button", { name: "대표 사진으로" }).click();
+  const coverCards = staleCover.getByTestId("photo-list").getByRole("listitem");
+  await expect(coverCandidate.getByRole("status")).toContainText("최신 순서");
+  await expect(coverCards.first()).toHaveAttribute("data-testid", ids[0]!);
+  await expect(coverCards.nth(1)).toHaveAttribute("data-testid", ids[4]!);
+
   await page.goto(itemPath + "/summary");
   const expected = [ids[0], ids[4], ids[1], ids[2]].map(id => `/api/items/${itemId}/photos/${id!.slice(6)}?size=thumb`);
   const photos = page.getByTestId("summary-photos").getByRole("img");
   await expect(photos).toHaveCount(4);
   expect(await photos.evaluateAll(rows => rows.map(row => row.getAttribute("src")))).toEqual(expected);
+
+  await coverCandidate.getByLabel("새 순서").selectOption("3");
+  await coverCandidate.getByRole("button", { name: "대표 사진으로" }).click();
+  await expect(coverCards.first()).toHaveAttribute("data-testid", ids[3]!);
+  await expect(coverCards.nth(1)).toHaveAttribute("data-testid", ids[0]!);
+  await staleCover.close();
 });

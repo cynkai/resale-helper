@@ -12,7 +12,7 @@ export function PhotoPositionForm({ itemId, photoId, position, order }: {
   const [message, action, pending] = useActionState(movePhotoToPositionAction, "");
   const orderKey = order.join(",");
   return (
-    <form action={action} className="mt-2 text-xs">
+    <form action={action} className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
       <input type="hidden" name="itemId" value={itemId} />
       <input type="hidden" name="photoId" value={photoId} />
       <input type="hidden" name="order" value={orderKey} />
@@ -21,9 +21,12 @@ export function PhotoPositionForm({ itemId, photoId, position, order }: {
         <select key={orderKey} name="position" defaultValue={position} disabled={pending} className="rounded border border-stone-300 p-1">
           {order.map((id, i) => <option key={id} value={i + 1}>{i + 1}번째</option>)}
         </select>
-      </label>{" "}
+      </label>
       <button type="submit" className="btn px-2 py-0.5 text-xs" disabled={pending}>순서 적용</button>
-      {message ? <p role="status" className="mt-1">{message}</p> : null}
+      {position > 1 ? (
+        <button type="submit" name="move" value="cover" className="btn px-2 py-0.5 text-xs" disabled={pending}>대표 사진으로</button>
+      ) : null}
+      {message ? <p role="status" className="w-full">{message}</p> : null}
     </form>
   );
 }
