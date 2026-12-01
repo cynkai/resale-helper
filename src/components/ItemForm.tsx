@@ -204,7 +204,18 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
         </div>
       ) : (
         <div>
-          <Field label="모델명" name="identifier" error={e.identifier} hint="기기 뒷면이나 설정에 적힌 모델 번호로 지원 제품의 이름을 확인할 수 있습니다.">
+          <Field
+            label="모델명"
+            name="identifier"
+            error={e.identifier}
+            hint={
+              v.category === "ELECTRONICS"
+                ? "A로 시작하는 Apple 모델 번호로 iPhone·iPad·Apple Watch·AirPods의 제품명을 확인할 수 있습니다. 저장 용량·색상·케이스 소재는 직접 적어 주세요."
+                : v.category === "CONSOLE"
+                  ? "본체 뒷면에 적힌 모델 번호로 Nintendo Switch 계열의 제품명을 확인할 수 있습니다."
+                  : "기기 뒷면이나 설정에 적힌 모델 번호로 지원 제품의 이름을 확인할 수 있습니다."
+            }
+          >
             {input("identifier", { placeholder: v.category === "ELECTRONICS" ? "예: A3090" : "예: HAC-001" })}
           </Field>
           <div aria-live="polite">
