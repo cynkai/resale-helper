@@ -27,6 +27,7 @@ import { basisIssues } from "../domain/scenario";
 import { todayYmd } from "../today";
 import { isSameListing } from "../domain/compare";
 import { normalizeIsbn } from "../domain/isbn";
+import { modelLookupKey } from "../domain/model-identifier";
 import type { CsvPrice, ExportRow } from "../domain/csv";
 import type { ValidCostPreset } from "../domain/cost-preset";
 import { ITEM_FIELDS, type ValidItemInput } from "../domain/item-input";
@@ -83,17 +84,11 @@ const fullItemSearchColumns = [
   items.memo,
 ];
 
-const modelCodeSeparators = [" ", "\t", "\n", "\r", "\f", "\v", "-", "_"];
-const modelCodeColumn = sql`upper(${modelCodeSeparators.reduce(
-  (identifier, separator) => sql`replace(${identifier}, ${separator}, '')`,
-  sql`${items.identifier}`,
-)})`;
-
 /** 전체 모델 코드의 표기만 비교한다. 접미사와 나머지 문자는 그대로 둔다. */
 function matchingModelCode(identifier: string): SQL | undefined {
-  const key = modelCodeSeparators.reduce((value, separator) => value.replaceAll(separator, ""), identifier);
-  if (!/^[!-~]+$/.test(key) || !/[a-z0-9]/i.test(key)) return;
-  return sql`${modelCodeColumn} = ${key.toUpperCase()}`;
+  const key = modelLookupKey(identifier);
+  if (!key) return;
+  return sql`model_lookup_key(${items.identifier}) = ${key}`;
 }
 
 function itemSearch(q: string | undefined, columns: typeof fullItemSearchColumns): SQL | undefined {

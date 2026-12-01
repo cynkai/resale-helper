@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import * as schema from "./schema";
+import { modelLookupKey } from "../domain/model-identifier";
 
 export type Db = BetterSQLite3Database<typeof schema>;
 
@@ -27,6 +28,9 @@ export function openDb(file: string): { db: Db; sqlite: Database.Database; close
     if (normalized !== host && !normalized.startsWith(`${host}/`) && !normalized.startsWith(`${host}?`)) return normalized;
     return `${host}:${url.port}${normalized.slice(host.length)}`;
   });
+  sqlite.function("model_lookup_key", { deterministic: true, directOnly: true }, (identifier: unknown) =>
+    typeof identifier === "string" ? modelLookupKey(identifier) : null,
+  );
   const db = drizzle(sqlite, { schema });
   try {
     migrate(db, { migrationsFolder: path.resolve(/*turbopackIgnore: true*/ process.cwd(), "drizzle") });
