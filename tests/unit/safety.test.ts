@@ -401,8 +401,8 @@ describe("가져오기 API 본문 처리", () => {
     withDb((db, itemId) => {
       seedDemo(db, TODAY);
       const demoId = listItems(db, true)[0]!.item.id;
-      expect(importRecords(db, { itemId: demoId, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404 });
-      expect(importRecords(db, { itemId: 999999, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404 });
+      expect(importRecords(db, { itemId: demoId, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404, code: "ITEM_NOT_FOUND" });
+      expect(importRecords(db, { itemId: 999999, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404, code: "ITEM_NOT_FOUND" });
       expect(importRecords(db, { itemId: String(itemId), records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 400 });
       expect(importRecords(db, { itemId, records: [] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 400 });
       expect(importRecords(db, [rec()], "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 400 });

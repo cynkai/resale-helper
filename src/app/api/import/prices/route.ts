@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   const itemId = typeof rawItemId === "number" && Number.isSafeInteger(rawItemId) ? rawItemId : null;
   if (!out.ok) {
     logImport({ endpoint: "prices", outcome: "BAD_REQUEST", status: out.status, route, origin, itemId });
-    return json({ error: out.error }, out.status, corsOrigin);
+    return json({ error: out.error, code: out.code }, out.status, corsOrigin);
   }
   logImport({ endpoint: "prices", outcome: "OK", status: 200, route, origin, itemId, imported: out.imported, rejected: out.rejected });
   if (out.imported > 0 && itemId !== null) {
