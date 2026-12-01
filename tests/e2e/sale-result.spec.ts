@@ -10,7 +10,7 @@ async function openListedItem(page: Page, name: string) {
   await page.getByRole("button", { name: "가져오기" }).click();
   await expect(page.locator("main")).toContainText("물건 1개를 등록");
   await page.goto(`/?q=${encodeURIComponent(name)}`);
-  await page.getByRole("link", { name: new RegExp(name) }).click();
+  await page.getByRole("link", { name }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
 }
 
@@ -116,4 +116,29 @@ test("거래 취소 후 판매 목록으로 돌아가고 이전 탭의 수정으
   await expect(page.getByTestId("result-summary")).toContainText("18,000원");
   await page.reload();
   await expect(page.locator("#result-channel")).toHaveValue("취소 후 새 거래");
+});
+
+test("검색한 목록에서 거래를 취소해도 보던 목록의 조건을 유지한다", async ({ page }) => {
+  const name = "거래 취소 목록 & + 확인";
+  await openListedItem(page, name);
+  await page.locator("#result-channel").fill("직거래");
+  await page.locator("#result-amount").fill("17000");
+  await page.getByRole("button", { name: "판매 결과 저장" }).click();
+  await expect(page.getByTestId("result-summary")).toContainText("17,000원");
+
+  const list = new URLSearchParams({ q: name, category: "CONSOLE", status: "SOLD", sort: "name" }).toString();
+  await page.goto(`/?${list}`);
+  await page.getByRole("link", { name }).click();
+  await expect(page).toHaveURL(url => /^\/items\/\d+$/.test(url.pathname) && url.searchParams.get("list") === list);
+  const itemPath = new URL(page.url()).pathname;
+  await page.getByLabel("삭제 후 물건 상태").selectOption("LISTED");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "결과 기록 삭제" }).click();
+  await expect(page).toHaveURL(url => url.pathname === itemPath && url.hash === "#result" && url.searchParams.get("list") === list);
+  await expect(page.getByTestId("result-summary")).toHaveCount(0);
+  await page.getByRole("link", { name: "← 보던 목록", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/" && url.searchParams.toString() === list);
+  await expect(page.getByRole("link", { name })).toHaveCount(0);
+  await page.goto(`/?${new URLSearchParams({ q: name, status: "LISTED" })}`);
+  await expect(page.getByRole("link", { name })).toBeVisible();
 });

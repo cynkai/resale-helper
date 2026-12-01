@@ -539,7 +539,8 @@ export async function deleteSaleResultAction(_prev: FormState, fd: FormData): Pr
   const removed = repo.deleteSaleResult(getDb(), isDemo, itemId, s(fd, "expectedResult"), statusAfter);
   if (!removed.ok) return removed.reason === "ITEM_MISSING" ? saleResultMissing(fd) : saleResultChanged(fd);
   revalidateSaleResult(itemId);
-  redirect(`/items/${itemId}#result`);
+  const { listQuery } = inventoryListContext(s(fd, "list"));
+  redirect(`${itemDetailHref(itemId, listQuery)}#result`);
 }
 
 // ---- 내 비용 묶음 ----

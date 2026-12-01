@@ -79,7 +79,7 @@ export function ResultSection({ v }: { v: ItemView }) {
               ) : null}
             </div>
           ) : null}
-          <SaleResultRemovalForm key={revision} itemId={item.id} expectedResult={revision} />
+          <SaleResultRemovalForm key={revision} itemId={item.id} expectedResult={revision} listQuery={v.listQuery} />
         </div>
       ) : (
         <p className="mb-3 text-sm text-stone-600">
