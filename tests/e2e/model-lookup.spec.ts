@@ -64,3 +64,32 @@ test("모델 번호를 바로잡으면 이전에 적용한 제품명도 바로�
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("선물 받은 아이폰");
   await expect(page.locator("#info")).toContainText("A3517");
 });
+
+test("iPad·Apple Watch·AirPods 모델 번호로 연결 방식과 케이스 크기까지 확인한다", async ({ page }) => {
+  await page.goto("/items/new");
+  await page.locator("#category").selectOption("ELECTRONICS");
+  const identifier = page.locator("#identifier");
+  const name = page.locator("#name");
+  const apply = page.getByRole("button", { name: "모델 정보 적용" });
+  await expect(page.locator("#identifier-hint")).toContainText("iPhone·iPad·Apple Watch·AirPods");
+
+  await identifier.fill("a-2757");
+  await expect(page.getByText("iPad(10세대) Wi-Fi + Cellular · A2757")).toBeVisible();
+  await identifier.fill("A2985");
+  await expect(page.getByText("Apple Watch Series 9 (GPS + Cellular) 45mm · A2985")).toBeVisible();
+  await identifier.fill("a 2968");
+  await expect(page.getByText("AirPods Pro 2용 MagSafe 충전 케이스(USB-C) · A2968")).toBeVisible();
+
+  await identifier.fill("a2757");
+  await apply.click();
+  await expect(identifier).toHaveValue("A2757");
+  await expect(name).toHaveValue("iPad(10세대) Wi-Fi + Cellular");
+  await page.locator("#condition").selectOption("GOOD");
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("iPad(10세대) Wi-Fi + Cellular");
+  await expect(page.locator("#info")).toContainText("A2757");
+
+  await page.goto(`${page.url()}/edit`);
+  await page.locator("#category").selectOption("CONSOLE");
+  await expect(page.locator("#identifier-hint")).toContainText("Nintendo Switch");
+});
