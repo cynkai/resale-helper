@@ -9,6 +9,8 @@ import {
   checkDbHealthAction,
   type DbHealthState,
   saveCostPresetAction,
+  deleteCostPresetAction,
+  deleteTemplateAction,
   saveOfferAction,
   savePostedPriceAction,
   saveTemplateAction,
@@ -19,6 +21,7 @@ import {
 } from "@/app/actions";
 import { formatMoney } from "@/lib/domain/money";
 import { Field } from "./ui";
+import { EditConflictNotice } from "./EditConflictNotice";
 
 /** 텍스트를 클립보드에 복사한다. 실패하면 직접 선택해 복사하라고 안내한다. */
 export function CopyButton({ text, label }: { text: string; label: string }) {
@@ -246,9 +249,11 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
 }
 
 /** 내 비용 묶음 만들기·고치기. 빈칸은 모름으로 저장한다. */
-export function CostPresetForm({ presetId, initial, isDemo }: { presetId?: number; initial: Record<string, string>; isDemo: boolean }) {
+export function CostPresetForm({ presetId, initial, isDemo, editRevision }: { presetId?: number; initial: Record<string, string>; isDemo: boolean; editRevision?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveCostPresetAction, {});
   const [openedMode] = useState(state.values?.formMode ?? (isDemo ? "demo" : "real"));
+  const [openedRevision] = useState(editRevision);
+  const revision = state.values?.editRevision ?? openedRevision ?? "";
   const v = state.values ?? initial;
   const e = state.errors ?? {};
   const p = presetId === undefined ? "preset-new" : `preset-${presetId}`;
@@ -280,8 +285,10 @@ export function CostPresetForm({ presetId, initial, isDemo }: { presetId?: numbe
     </Field>
   );
   return (
+    <>
     <form action={action} className="space-y-3" noValidate key={`${seq}-${JSON.stringify(state.values ?? {})}`}>
       <input type="hidden" name="formMode" value={openedMode} />
+      <input type="hidden" name="editRevision" value={revision} />
       {presetId !== undefined ? <input type="hidden" name="presetId" value={presetId} /> : null}
       {input("name", "묶음 이름", { maxLength: 50 }, "예: 택배 거래, 편의점 택배, 직거래")}
       <fieldset>
@@ -307,14 +314,18 @@ export function CostPresetForm({ presetId, initial, isDemo }: { presetId?: numbe
         {input("expectedMinutes", "예상 소요시간 (분)", { inputMode: "numeric" })}
       </div>
       <div className="flex items-center gap-3">
-        <button type="submit" className={presetId === undefined ? "btn-primary" : "btn"} disabled={pending}>
+        <button type="submit" className={presetId === undefined ? "btn-primary" : "btn"} disabled={pending || state.stale}>
           {pending ? "저장 중…" : presetId === undefined ? "묶음 만들기" : "묶음 저장"}
         </button>
         <span role="status" className={state.ok ? "text-sm text-teal-900" : "text-sm text-red-800"}>
-          {state.message}
+          {state.stale ? null : state.message}
         </span>
       </div>
+      {state.stale && state.message ? <EditConflictNotice message={state.message} href="#list" /> : null}
     </form>
+    {presetId !== undefined ? <LibraryDeleteForm action={deleteCostPresetAction} field="presetId" id={presetId} revision={revision}
+      message={`‘${v.name}’ 묶음을 지울까요? 이미 만든 계산은 바뀌지 않습니다.`} label="묶음 지우기" /> : null}
+    </>
   );
 }
 
@@ -385,9 +396,11 @@ export function DbHealthButton() {
 }
 
 /** 판매글 템플릿 만들기·고치기. */
-export function TemplateForm({ templateId, initial, isDemo }: { templateId?: number; initial: Record<string, string>; isDemo: boolean }) {
+export function TemplateForm({ templateId, initial, isDemo, editRevision }: { templateId?: number; initial: Record<string, string>; isDemo: boolean; editRevision?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveTemplateAction, {});
   const [openedMode] = useState(state.values?.formMode ?? (isDemo ? "demo" : "real"));
+  const [openedRevision] = useState(editRevision);
+  const revision = state.values?.editRevision ?? openedRevision ?? "";
   const v = state.values ?? initial;
   const e = state.errors ?? {};
   const p = templateId === undefined ? "tpl-new" : `tpl-${templateId}`;
@@ -398,8 +411,10 @@ export function TemplateForm({ templateId, initial, isDemo }: { templateId?: num
     if (state.ok && templateId === undefined) setSeq(seq + 1);
   }
   return (
+    <>
     <form action={action} className="space-y-3" noValidate key={`${seq}-${JSON.stringify(state.values ?? {})}`}>
       <input type="hidden" name="formMode" value={openedMode} />
+      <input type="hidden" name="editRevision" value={revision} />
       {templateId !== undefined ? <input type="hidden" name="templateId" value={templateId} /> : null}
       <Field label="템플릿 이름" name={`${p}-name`} error={e.name} required hint="예: 짧은 채팅용, 택배 거래용">
         <input
@@ -424,14 +439,18 @@ export function TemplateForm({ templateId, initial, isDemo }: { templateId?: num
         />
       </Field>
       <div className="flex items-center gap-3">
-        <button type="submit" className={templateId === undefined ? "btn-primary" : "btn"} disabled={pending}>
+        <button type="submit" className={templateId === undefined ? "btn-primary" : "btn"} disabled={pending || state.stale}>
           {pending ? "저장 중…" : templateId === undefined ? "템플릿 만들기" : "템플릿 저장"}
         </button>
         <span role="status" className={state.ok ? "text-sm text-teal-900" : "text-sm text-red-800"}>
-          {state.message}
+          {state.stale ? null : state.message}
         </span>
       </div>
+      {state.stale && state.message ? <EditConflictNotice message={state.message} href="#list" /> : null}
     </form>
+    {templateId !== undefined ? <LibraryDeleteForm action={deleteTemplateAction} field="templateId" id={templateId} revision={revision}
+      message={`‘${v.name}’ 템플릿을 지울까요?`} label="템플릿 지우기" /> : null}
+    </>
   );
 }
 
@@ -672,5 +691,21 @@ export function SelectAllToggle({ formId, name }: { formId: string; name: string
         선택 해제
       </button>
     </span>
+  );
+}
+
+/** 삭제할 내용이 바뀌면 최신 자료를 먼저 확인한다. */
+function LibraryDeleteForm({ action: submit, field, id, revision, message, label }: {
+  action: (previous: FormState, data: FormData) => Promise<FormState>;
+  field: "presetId" | "templateId"; id: number; revision: string; message: string; label: string;
+}) {
+  const [state, action, pending] = useActionState(submit, {});
+  return (
+    <form action={action}>
+      <input type="hidden" name={field} value={id} />
+      <input type="hidden" name="editRevision" value={revision} />
+      <ConfirmSubmit message={message} disabled={pending || state.stale} className="btn-danger px-2 py-1 text-xs">{label}</ConfirmSubmit>
+      {state.stale && state.message ? <EditConflictNotice message={state.message} href="#list" /> : null}
+    </form>
   );
 }

@@ -568,21 +568,25 @@ export async function saveCostPresetAction(_prev: FormState, fd: FormData): Prom
   const r = validateCostPreset(values(fd));
   if (!r.ok) return { errors: r.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
   const idRaw = s(fd, "presetId");
-  const saved = repo.saveCostPreset(getDb(), isDemo, idRaw === "" ? null : intId(idRaw), r.value);
+  if (idRaw !== "" && intId(idRaw) === null) return { values: values(fd), message: "고치려는 묶음을 찾을 수 없습니다." };
+  const saved = repo.saveCostPreset(getDb(), isDemo, idRaw === "" ? null : intId(idRaw), r.value, s(fd, "editRevision"));
   if (!saved.ok) {
+    if (saved.reason === "CHANGED") return { stale: true, values: values(fd), message: "다른 화면에서 묶음이 바뀌었습니다. 입력한 내용을 남겨 두었습니다. 최신 내용을 확인해 주세요." };
     return saved.reason === "DUPLICATE_NAME"
       ? { errors: { name: "같은 이름의 묶음이 이미 있습니다." }, values: values(fd), message: "입력 내용을 확인해 주세요." }
       : { values: values(fd), message: "고치려는 묶음을 찾을 수 없습니다. 화면을 새로 고쳐 주세요." };
   }
   revalidatePath("/presets");
-  return idRaw === "" ? { ok: true, message: "묶음을 만들었습니다." } : { ok: true, message: "저장했습니다.", values: values(fd) };
+  return idRaw === "" ? { ok: true, message: "묶음을 만들었습니다." } : { ok: true, message: "저장했습니다.", values: { ...values(fd), editRevision: saved.revision } };
 }
 
-export async function deleteCostPresetAction(fd: FormData): Promise<void> {
+export async function deleteCostPresetAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const id = intId(s(fd, "presetId"));
-  if (id === null) return;
-  repo.deleteCostPreset(getDb(), await isDemoMode(), id);
+  if (id === null || !repo.deleteCostPreset(getDb(), await isDemoMode(), id, s(fd, "editRevision"))) {
+    return { stale: true, message: "다른 화면에서 묶음이 바뀌었거나 삭제되었습니다. 최신 내용을 확인한 뒤 다시 지워 주세요." };
+  }
   revalidatePath("/presets");
+  return { ok: true };
 }
 
 // ---- 판매글 템플릿 ----
@@ -594,21 +598,25 @@ export async function saveTemplateAction(_prev: FormState, fd: FormData): Promis
   const r = validateTemplateInput({ name: s(fd, "name"), body: s(fd, "body") });
   if (!r.ok) return { errors: r.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
   const idRaw = s(fd, "templateId");
-  const saved = repo.saveTemplate(getDb(), isDemo, idRaw === "" ? null : intId(idRaw), r.value);
+  if (idRaw !== "" && intId(idRaw) === null) return { values: values(fd), message: "고치려는 템플릿을 찾을 수 없습니다." };
+  const saved = repo.saveTemplate(getDb(), isDemo, idRaw === "" ? null : intId(idRaw), r.value, s(fd, "editRevision"));
   if (!saved.ok) {
+    if (saved.reason === "CHANGED") return { stale: true, values: values(fd), message: "다른 화면에서 템플릿이 바뀌었습니다. 입력한 내용을 남겨 두었습니다. 최신 내용을 확인해 주세요." };
     return saved.reason === "DUPLICATE_NAME"
       ? { errors: { name: "같은 이름의 템플릿이 이미 있습니다." }, values: values(fd), message: "입력 내용을 확인해 주세요." }
       : { values: values(fd), message: "고치려는 템플릿을 찾을 수 없습니다. 화면을 새로 고쳐 주세요." };
   }
   revalidatePath("/templates");
-  return idRaw === "" ? { ok: true, message: "템플릿을 만들었습니다." } : { ok: true, message: "저장했습니다.", values: values(fd) };
+  return idRaw === "" ? { ok: true, message: "템플릿을 만들었습니다." } : { ok: true, message: "저장했습니다.", values: { ...values(fd), editRevision: saved.revision } };
 }
 
-export async function deleteTemplateAction(fd: FormData): Promise<void> {
+export async function deleteTemplateAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const id = intId(s(fd, "templateId"));
-  if (id === null) return;
-  repo.deleteTemplate(getDb(), await isDemoMode(), id);
+  if (id === null || !repo.deleteTemplate(getDb(), await isDemoMode(), id, s(fd, "editRevision"))) {
+    return { stale: true, message: "다른 화면에서 템플릿이 바뀌었거나 삭제되었습니다. 최신 내용을 확인한 뒤 다시 지워 주세요." };
+  }
   revalidatePath("/templates");
+  return { ok: true };
 }
 
 // ---- 내 판매글에 올린 가격 ----

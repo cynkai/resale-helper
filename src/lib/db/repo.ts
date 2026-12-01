@@ -1013,23 +1013,41 @@ export function listCostPresets(db: Db, isDemo: boolean) {
   return db.select().from(costPresets).where(eq(costPresets.isDemo, isDemo)).orderBy(asc(costPresets.id)).all();
 }
 
-export type PresetSaveResult = { ok: true; id: number } | { ok: false; reason: "DUPLICATE_NAME" | "NOT_FOUND" };
-
-/** id가 있으면 고치고 없으면 만든다. 같은 모드에 같은 이름이 있으면 저장하지 않는다. */
-export function saveCostPreset(db: Db, isDemo: boolean, id: number | null, v: ValidCostPreset): PresetSaveResult {
-  const all = listCostPresets(db, isDemo);
-  const same = all.find((p) => p.name === v.name);
-  if (same && same.id !== id) return { ok: false, reason: "DUPLICATE_NAME" };
-  if (id === null) {
-    return { ok: true, id: db.insert(costPresets).values({ ...v, isDemo }).returning({ id: costPresets.id }).get().id };
-  }
-  if (!all.some((p) => p.id === id)) return { ok: false, reason: "NOT_FOUND" };
-  db.update(costPresets).set({ ...v, updatedAt: now }).where(and(eq(costPresets.id, id), eq(costPresets.isDemo, isDemo))).run();
-  return { ok: true, id };
+function getCostPreset(db: Db, isDemo: boolean, id: number) {
+  return db.select().from(costPresets).where(and(eq(costPresets.id, id), eq(costPresets.isDemo, isDemo))).get();
 }
 
-export function deleteCostPreset(db: Db, isDemo: boolean, id: number): void {
-  db.delete(costPresets).where(and(eq(costPresets.id, id), eq(costPresets.isDemo, isDemo))).run();
+export function libraryEditRevision(row: typeof costPresets.$inferSelect | typeof listingTemplates.$inferSelect): string {
+  const content = "body" in row ? ["template", row.body] : ["preset", row.feeMode, row.feeAmount, row.feeRateBp,
+    row.shipping, row.packing, row.transport, row.expectedMinutes];
+  return createHash("sha256").update(JSON.stringify([row.id, row.isDemo, row.name, ...content])).digest("hex");
+}
+
+export type PresetSaveResult = { ok: true; id: number; revision: string } | { ok: false; reason: "DUPLICATE_NAME" | "NOT_FOUND" | "CHANGED" };
+
+/** id가 있으면 고치고 없으면 만든다. 같은 모드에 같은 이름이 있으면 저장하지 않는다. */
+export function saveCostPreset(db: Db, isDemo: boolean, id: number | null, v: ValidCostPreset, expectedRevision?: string): PresetSaveResult {
+  return db.transaction((tx): PresetSaveResult => {
+    const before = id === null ? undefined : getCostPreset(tx, isDemo, id);
+    if (id !== null && !before) return { ok: false, reason: "NOT_FOUND" };
+    if (before && expectedRevision !== undefined && libraryEditRevision(before) !== expectedRevision) return { ok: false, reason: "CHANGED" };
+    const named = tx.select({ id: costPresets.id }).from(costPresets)
+      .where(and(eq(costPresets.isDemo, isDemo), eq(costPresets.name, v.name))).get();
+    if (named && named.id !== id) return { ok: false, reason: "DUPLICATE_NAME" };
+    const saved = id === null
+      ? tx.insert(costPresets).values({ ...v, isDemo }).returning().get()
+      : tx.update(costPresets).set({ ...v, updatedAt: now }).where(and(eq(costPresets.id, id), eq(costPresets.isDemo, isDemo))).returning().get();
+    return { ok: true, id: saved.id, revision: libraryEditRevision(saved) };
+  }, { behavior: "immediate" });
+}
+
+export function deleteCostPreset(db: Db, isDemo: boolean, id: number, expectedRevision?: string): boolean {
+  return db.transaction(tx => {
+    const before = getCostPreset(tx, isDemo, id);
+    if (!before || (expectedRevision !== undefined && libraryEditRevision(before) !== expectedRevision)) return false;
+    tx.delete(costPresets).where(and(eq(costPresets.id, id), eq(costPresets.isDemo, isDemo))).run();
+    return true;
+  }, { behavior: "immediate" });
 }
 
 // ---- 판매글 템플릿 ----
@@ -1042,22 +1060,31 @@ export function getTemplate(db: Db, isDemo: boolean, id: number) {
   return db.select().from(listingTemplates).where(and(eq(listingTemplates.id, id), eq(listingTemplates.isDemo, isDemo))).get();
 }
 
-export type TemplateSaveResult = { ok: true; id: number } | { ok: false; reason: "DUPLICATE_NAME" | "NOT_FOUND" };
+export type TemplateSaveResult = { ok: true; id: number; revision: string } | { ok: false; reason: "DUPLICATE_NAME" | "NOT_FOUND" | "CHANGED" };
 
 /** id가 있으면 고치고 없으면 만든다. 같은 모드에 같은 이름이 있으면 저장하지 않는다. */
-export function saveTemplate(db: Db, isDemo: boolean, id: number | null, v: { name: string; body: string }): TemplateSaveResult {
-  const same = listTemplates(db, isDemo).find((t) => t.name === v.name);
-  if (same && same.id !== id) return { ok: false, reason: "DUPLICATE_NAME" };
-  if (id === null) {
-    return { ok: true, id: db.insert(listingTemplates).values({ ...v, isDemo }).returning({ id: listingTemplates.id }).get().id };
-  }
-  if (!getTemplate(db, isDemo, id)) return { ok: false, reason: "NOT_FOUND" };
-  db.update(listingTemplates).set({ ...v, updatedAt: now }).where(and(eq(listingTemplates.id, id), eq(listingTemplates.isDemo, isDemo))).run();
-  return { ok: true, id };
+export function saveTemplate(db: Db, isDemo: boolean, id: number | null, v: { name: string; body: string }, expectedRevision?: string): TemplateSaveResult {
+  return db.transaction((tx): TemplateSaveResult => {
+    const before = id === null ? undefined : getTemplate(tx, isDemo, id);
+    if (id !== null && !before) return { ok: false, reason: "NOT_FOUND" };
+    if (before && expectedRevision !== undefined && libraryEditRevision(before) !== expectedRevision) return { ok: false, reason: "CHANGED" };
+    const named = tx.select({ id: listingTemplates.id }).from(listingTemplates)
+      .where(and(eq(listingTemplates.isDemo, isDemo), eq(listingTemplates.name, v.name))).get();
+    if (named && named.id !== id) return { ok: false, reason: "DUPLICATE_NAME" };
+    const saved = id === null
+      ? tx.insert(listingTemplates).values({ ...v, isDemo }).returning().get()
+      : tx.update(listingTemplates).set({ ...v, updatedAt: now }).where(and(eq(listingTemplates.id, id), eq(listingTemplates.isDemo, isDemo))).returning().get();
+    return { ok: true, id: saved.id, revision: libraryEditRevision(saved) };
+  }, { behavior: "immediate" });
 }
 
-export function deleteTemplate(db: Db, isDemo: boolean, id: number): void {
-  db.delete(listingTemplates).where(and(eq(listingTemplates.id, id), eq(listingTemplates.isDemo, isDemo))).run();
+export function deleteTemplate(db: Db, isDemo: boolean, id: number, expectedRevision?: string): boolean {
+  return db.transaction(tx => {
+    const before = getTemplate(tx, isDemo, id);
+    if (!before || (expectedRevision !== undefined && libraryEditRevision(before) !== expectedRevision)) return false;
+    tx.delete(listingTemplates).where(and(eq(listingTemplates.id, id), eq(listingTemplates.isDemo, isDemo))).run();
+    return true;
+  }, { behavior: "immediate" });
 }
 
 // ---- 사용자 설정 ----
