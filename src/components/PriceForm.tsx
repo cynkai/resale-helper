@@ -236,7 +236,7 @@ export function PriceForm({
         </Field>
       </div>
 
-      {isQuote ? (
+      <fieldset hidden={!isQuote} disabled={!isQuote}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="견적 유효기간" name="quoteValidUntil" error={e.quoteValidUntil} hint="지나면 ‘만료’로 표시되고 비교에서 제외됩니다.">
             {input("quoteValidUntil", { type: "date" })}
@@ -245,9 +245,9 @@ export function PriceForm({
             {input("deductionTerms", { placeholder: "예: 필기 발견 시 감액" })}
           </Field>
         </div>
-      ) : null}
+      </fieldset>
 
-      <details className="rounded-md border border-stone-200 p-3">
+      <details className="rounded-md border border-stone-200 p-3" open={Boolean(e.externalId || e.tradeDate || e.components || e.verificationMethod)}>
         <summary className="cursor-pointer text-sm font-medium">추가 정보 (선택)</summary>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           <Field label="출처의 매물 번호" name="externalId" error={e.externalId} hint="같은 매물을 두 번 넣는 것을 막아 줍니다.">
