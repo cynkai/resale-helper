@@ -34,15 +34,17 @@ function modelFor(category: string | undefined, identifier = "") {
   if (category === "CONSOLE" || category === "ELECTRONICS") return lookupDeviceModel(category, identifier);
 }
 
-export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false, listQuery = "" }: {
+export function ItemForm({ initial, itemId, newItemMode, editRevision, hasSaleResult = false, listQuery = "" }: {
   initial: Record<string, string>;
   itemId?: number;
+  newItemMode?: "demo" | "real";
   editRevision?: string;
   hasSaleResult?: boolean;
   listQuery?: string;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveItemAction, {});
   const [openedRevision] = useState(editRevision);
+  const [openedMode] = useState(state.values?.newItemMode ?? newItemMode);
   const base = state.values ?? initial;
   // 제어 입력: 카테고리에 따라 보이는 항목이 달라지고, 서지정보 조회 결과로 값을 채워야 한다.
   const [v, setV] = useState<Record<string, string>>(base);
@@ -164,8 +166,10 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false,
     />
   );
 
+  // 실패한 제출 뒤에도 select의 화면 값과 보존한 초안이 일치하도록 기본 초기화를 막는다.
   return (
-    <form action={action} className="space-y-4" noValidate>
+    <form action={action} onReset={event => event.preventDefault()} className="space-y-4" noValidate>
+      {openedMode ? <input type="hidden" name="newItemMode" value={openedMode} /> : null}
       {itemId !== undefined ? (
         <>
           {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}

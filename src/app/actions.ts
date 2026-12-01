@@ -86,6 +86,17 @@ export async function saveItemAction(_prev: FormState, fd: FormData): Promise<Fo
       : { message: missing, values: values(fd) };
     id = existingId;
   } else {
+    const openedMode = s(fd, "newItemMode");
+    if (openedMode !== "real" && openedMode !== "demo") {
+      return { message: "등록할 사용 모드를 확인할 수 없습니다. 물건 등록 화면을 다시 열어 주세요.", values: values(fd) };
+    }
+    if (openedMode !== (isDemo ? "demo" : "real")) {
+      const original = openedMode === "demo" ? "데모 모드" : "실제 사용 모드";
+      return {
+        message: `사용 모드가 바뀌어 물건을 저장하지 않았습니다. 입력한 내용은 이 화면에 남아 있습니다. 다른 탭에서 ${original}로 돌아간 뒤 다시 저장해 주세요.`,
+        values: values(fd),
+      };
+    }
     id = repo.createItem(db, isDemo, result.value);
   }
   revalidatePath("/");
