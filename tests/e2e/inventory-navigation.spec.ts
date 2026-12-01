@@ -117,8 +117,12 @@ test("검색한 목록 순서로 물건을 넘겨 보고 가격 표시 조건을
   await expect(next).toHaveAttribute("title", last);
   const prices = page.locator("#prices");
   await prices.getByRole("link", { name: "최근 30일" }).click();
-  await prices.getByRole("link", { name: "금액 높은 순" }).click();
-  await prices.getByRole("link", { name: "제외된 자료 숨기기" }).click();
+  const sortByAmount = prices.getByRole("link", { name: "금액 높은 순" });
+  await expect(sortByAmount).toHaveAttribute("href", /[?&]days=30(?:&|#|$)/);
+  await sortByAmount.click();
+  const hideExcluded = prices.getByRole("link", { name: "제외된 자료 숨기기" });
+  await expect(hideExcluded).toHaveAttribute("href", /[?&]sort=amount_desc(?:&|#|$)/);
+  await hideExcluded.click();
   await expect(page).toHaveURL(url => url.searchParams.get("list") === filters.toString()
     && url.searchParams.get("days") === "30" && url.searchParams.get("sort") === "amount_desc"
     && url.searchParams.get("hide") === "excluded");
