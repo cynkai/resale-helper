@@ -82,7 +82,8 @@ export function ScenarioForm({
   );
 
   return (
-    <form action={action} className="space-y-3" noValidate key={key}>
+    <form action={action} noValidate key={key} aria-busy={pending}>
+      <fieldset disabled={pending} className="min-w-0 space-y-3">
       <input type="hidden" name="itemId" value={itemId} />
       <input type="hidden" name="method" value={method} />
       <input type="hidden" name="basisPriceRecordId" value={basis} />
@@ -285,6 +286,7 @@ export function ScenarioForm({
           {state.message}
         </span>
       </div>
+      </fieldset>
     </form>
   );
 }
