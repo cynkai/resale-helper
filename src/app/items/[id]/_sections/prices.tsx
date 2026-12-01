@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { priceEditRevision } from "@/lib/db/repo";
-import { PriceActionFeedbackProvider, PriceActionForm } from "./price-action-form";
-import { bulkPriceAction, deletePriceAction, recheckPriceAction, togglePriceAction } from "@/app/actions";
+import { BulkPriceCheckbox, BulkPriceForm, PriceActionFeedbackProvider, PriceActionForm } from "./price-action-form";
+import { deletePriceAction, recheckPriceAction, togglePriceAction } from "@/app/actions";
 import { ConfirmSubmit, CsvImportForm, SelectAllToggle } from "@/components/client-bits";
 import { convertToKrw, fxRateToPlain } from "@/lib/domain/fx";
 import { nextStepHref, priceEditHref } from "@/lib/domain/next-step";
@@ -102,13 +102,7 @@ export function PricesSection({ v }: { v: ItemView }) {
         <td className="px-2 py-2 align-top">
           <input type="hidden" form="bulk-prices" name={`revision-${p.id}`} value={revision} />
           <label className="mb-1 flex items-center gap-1 text-xs text-stone-700">
-            <input
-              type="checkbox"
-              form="bulk-prices"
-              name="priceIds"
-              value={p.id}
-              aria-label={`${p.sourceName} ${formatMoney(p.amountMinor, p.currency)} 선택`}
-            />
+            <BulkPriceCheckbox id={p.id} label={`${p.sourceName} ${formatMoney(p.amountMinor, p.currency)} 선택`} />
             선택
           </label>
           <div className="flex flex-wrap gap-1">
@@ -265,7 +259,7 @@ export function PricesSection({ v }: { v: ItemView }) {
           </p>
           {priceStrip ? <PriceStripFigure strip={priceStrip} /> : null}
 
-          <PriceActionForm id="bulk-prices" action={bulkPriceAction} className="mt-3 flex flex-wrap items-center gap-2 text-sm" data-testid="bulk-prices">
+          <BulkPriceForm>
             <input type="hidden" name="itemId" value={item.id} />
             <span className="text-stone-700">‘선택’으로 고른 자료를 한꺼번에:</span>
             <SelectAllToggle formId="bulk-prices" name="priceIds" />
@@ -291,7 +285,7 @@ export function PricesSection({ v }: { v: ItemView }) {
             >
               삭제
             </ConfirmSubmit>
-          </PriceActionForm>
+          </BulkPriceForm>
 
           <div className="mt-3 space-y-5">
             {comparison.groups.map((g) => (

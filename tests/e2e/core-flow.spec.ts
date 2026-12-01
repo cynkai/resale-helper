@@ -1171,6 +1171,7 @@ test("가격 자료 한꺼번에: 고른 자료를 비교에서 빼고 다시 �
 
   // 아무것도 고르지 않으면 아무 일도 없다
   await page.getByTestId("bulk-prices").getByRole("button", { name: "비교에서 빼기" }).click();
+  await expect(page.locator("#prices").getByRole("alert")).toContainText("처리할 자료를 선택해 주세요");
   await expect(group).toContainText("포함 4건");
 
   await page.getByRole("checkbox", { name: "가 장터 15,000원 선택" }).check();
@@ -1183,10 +1184,12 @@ test("가격 자료 한꺼번에: 고른 자료를 비교에서 빼고 다시 �
   await page.getByTestId("bulk-prices").getByRole("button", { name: "다시 포함" }).click();
   await expect(group).toContainText("포함 3건 · 제외 1건");
 
-  // 오늘 다시 확인함: 오늘 넣은 자료라 확인일은 그대로다(이미 오늘 확인함). 버튼이 동작하고 자료가 남는지만 본다
+  // 오늘 확인한 자료는 날짜를 유지한다. 결과가 표시된 뒤 다음 작업의 자료를 고른다.
   await page.getByRole("checkbox", { name: "다 장터 12,000원 선택" }).check();
   page.once("dialog", (d) => void d.accept());
   await page.getByTestId("bulk-prices").getByRole("button", { name: "오늘 다시 확인함" }).click();
+  await expect(page.locator("#prices").getByRole("status")).toContainText("0건의 확인일을 오늘로 바꿨습니다");
+  await expect(page.getByTestId("bulk-prices")).toHaveAttribute("aria-busy", "false");
   await expect(group).toContainText("다 장터");
 
   await page.getByRole("checkbox", { name: "나 장터 9,000원 선택" }).check();
