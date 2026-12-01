@@ -11,7 +11,7 @@ import { clearImportEvents } from "@/lib/import/events";
 import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
 import { inventoryListContext } from "@/lib/db/inventory";
 import { seedDemo } from "@/lib/db/demo-seed";
-import { deletePhoto, insertPhoto, movePhotoFirst } from "@/lib/db/photos";
+import { deletePhoto, insertPhoto, movePhotoFirst, movePhotoToPosition } from "@/lib/db/photos";
 import { PHOTO_ERROR_MESSAGE, PHOTO_MAX_BYTES } from "@/lib/domain/photo";
 import { processPhoto } from "@/lib/photos/process";
 import * as repo from "@/lib/db/repo";
@@ -758,6 +758,16 @@ export async function movePhotoFirstAction(fd: FormData): Promise<void> {
   if (itemId === null || photoId === null) return;
   movePhotoFirst(getDb(), await isDemoMode(), itemId, photoId);
   revalidatePhotoPages(itemId);
+}
+
+export async function movePhotoToPositionAction(_previous: string, fd: FormData): Promise<string> {
+  const itemId = intId(s(fd, "itemId"));
+  const photoId = intId(s(fd, "photoId"));
+  const position = intId(s(fd, "position"));
+  if (itemId === null || photoId === null || position === null) return "사진과 순서를 다시 선택해 주세요.";
+  const moved = movePhotoToPosition(getDb(), await isDemoMode(), itemId, photoId, position, s(fd, "order"));
+  revalidatePhotoPages(itemId);
+  return moved ? `사진 순서를 ${position}번째로 적용했습니다.` : "사진 목록이 바뀌었습니다. 최신 순서를 확인하고 다시 선택해 주세요.";
 }
 
 // ---- 배분: 시간당 가치 ----

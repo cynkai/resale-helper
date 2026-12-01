@@ -112,6 +112,27 @@ export function movePhotoFirst(db: Db, isDemo: boolean, itemId: number, photoId:
   }, { behavior: "immediate" });
 }
 
+/** 화면에서 본 순서와 같을 때만 사진 한 장을 지정한 자리로 옮긴다. */
+export function movePhotoToPosition(db: Db, isDemo: boolean, itemId: number, photoId: number, position: number, expectedOrder: string): boolean {
+  return db.transaction((tx) => {
+    if (!hasLiveItem(tx, isDemo, itemId)) return false;
+    const photos = tx.select({ id: itemPhotos.id, position: itemPhotos.position })
+      .from(itemPhotos).where(eq(itemPhotos.itemId, itemId)).orderBy(...ORDER).all();
+    const from = photos.findIndex((p) => p.id === photoId);
+    if (from < 0 || !Number.isInteger(position) || position < 1 || position > photos.length) return false;
+    if (photos.map((p) => p.id).join(",") !== expectedOrder) return false;
+    if (from === position - 1) return true;
+    const [moved] = photos.splice(from, 1);
+    photos.splice(position - 1, 0, moved!);
+    for (const [index, photo] of photos.entries()) {
+      if (photo.position !== index + 1) {
+        tx.update(itemPhotos).set({ position: index + 1 }).where(eq(itemPhotos.id, photo.id)).run();
+      }
+    }
+    return true;
+  }, { behavior: "immediate" });
+}
+
 /** 현재 모드의 살아 있는 물건마다 사진(순서대로). 전체 내보내기용이며 사진 자체는 읽지 않는다. */
 export function listPhotosByItem(db: Db, isDemo: boolean): Map<number, ItemPhoto[]> {
   const rows = db

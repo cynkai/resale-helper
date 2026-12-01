@@ -1,5 +1,6 @@
 import { deletePhotoAction, movePhotoFirstAction } from "@/app/actions";
 import { ConfirmSubmit } from "@/components/client-bits";
+import { PhotoPositionForm } from "@/components/PhotoPositionForm";
 import { PhotoImage } from "@/components/PhotoImage";
 import { PhotoUploadForm } from "@/components/PhotoUploadForm";
 import { Badge, Section } from "@/components/ui";
@@ -8,6 +9,7 @@ import type { ItemView } from "../view";
 
 export function PhotosSection({ v }: { v: ItemView }) {
   const { item, photos } = v;
+  const order = photos.map((p) => p.id);
   const remaining = PHOTOS_PER_ITEM - photos.length;
 
   return (
@@ -64,6 +66,7 @@ export function PhotosSection({ v }: { v: ItemView }) {
                   </ConfirmSubmit>
                 </form>
               </div>
+              {photos.length > 1 ? <PhotoPositionForm itemId={item.id} photoId={p.id} position={i + 1} order={order} /> : null}
             </li>
           ))}
         </ul>

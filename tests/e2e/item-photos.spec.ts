@@ -179,3 +179,37 @@ test("남은 자리는 저장된 사진만 차지하고 마지막 자리에서�
   await expect(stale.getByTestId("photo-upload-status")).toContainText("고른 사진 중 1장은 올리지 않았습니다.");
   await expect(stale.getByTestId("photo-list").locator(":scope > li")).toHaveCount(20);
 });
+
+test("대표 사진을 유지하면서 요약에 실을 사진 순서를 바꾸고 다른 탭의 변경을 확인한다", async ({ page, context }) => {
+  const { itemPath, itemId } = await registerItem(page, "사진 순서를 고를 물건");
+  const files = await Promise.all(["red", "blue", "green", "gray", "yellow"].map(async (color) => ({
+    name: color + ".jpg", mimeType: "image/jpeg",
+    buffer: await sharp({ create: { width: 32, height: 24, channels: 3, background: color } }).jpeg().toBuffer(),
+  })));
+  await page.locator("#photo-files").setInputFiles(files);
+  await page.getByRole("button", { name: "사진 올리기" }).click();
+  const cards = page.getByTestId("photo-list").getByRole("listitem");
+  await expect(cards).toHaveCount(5);
+  const ids = await cards.evaluateAll((rows) => rows.map(row => row.getAttribute("data-testid")!));
+  const fifth = page.getByTestId(ids[4]!);
+  const stale = await context.newPage();
+  await stale.goto(itemPath);
+  const oldSecond = stale.getByTestId(ids[1]!);
+  await oldSecond.getByLabel("새 순서").selectOption("4");
+
+  await fifth.getByLabel("새 순서").selectOption("2");
+  await fifth.getByRole("button", { name: "순서 적용" }).click();
+  await expect(cards.nth(1)).toHaveAttribute("data-testid", ids[4]!);
+  await expect(cards.first()).toContainText("대표 사진");
+
+  await oldSecond.getByRole("button", { name: "순서 적용" }).click();
+  await expect(oldSecond.getByRole("status")).toContainText("최신 순서");
+  await expect(stale.getByTestId("photo-list").getByRole("listitem").nth(2)).toHaveAttribute("data-testid", ids[1]!);
+  await stale.close();
+
+  await page.goto(itemPath + "/summary");
+  const expected = [ids[0], ids[4], ids[1], ids[2]].map(id => `/api/items/${itemId}/photos/${id!.slice(6)}?size=thumb`);
+  const photos = page.getByTestId("summary-photos").getByRole("img");
+  await expect(photos).toHaveCount(4);
+  expect(await photos.evaluateAll(rows => rows.map(row => row.getAttribute("src")))).toEqual(expected);
+});
