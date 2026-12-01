@@ -425,7 +425,7 @@ describe("보안 헤더", () => {
     expect(prod).not.toMatch(/https?:|\*/); // 외부 출처·와일드카드 없음
     // 개발 모드에서만 eval을 허용한다
     expect(contentSecurityPolicy("abc123", true)).toContain("'unsafe-eval'");
-    expect(STATIC_SECURITY_HEADERS).toMatchObject({ "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" });
+    expect(STATIC_SECURITY_HEADERS).toMatchObject({ "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff" });
   });
 });
 

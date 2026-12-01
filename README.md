@@ -42,7 +42,7 @@
 
 - **Host 검증**: `localhost`, `*.localhost`, `127.0.0.1`, `[::1]`이 아닌 `Host` 헤더 요청은 403으로 거부합니다(DNS 리바인딩 방어).
 - **Origin 및 토큰 검증**: 쓰기 API는 설정에서 발급한 토큰 해시를 확인하며, 일반 웹사이트에서 온 요청은 토큰이 맞아도 거부합니다(등록된 단일 브라우저 확장 또는 Origin이 없는 로컬 도구만 허용).
-- **CSP 및 응답 헤더**: 스크립트는 요청마다 새 nonce로만 실행하고, 운영 빌드에는 `unsafe-eval`이 없습니다. 또한 `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`를 붙입니다.
+- **CSP 및 응답 헤더**: 스크립트는 요청마다 새 nonce로만 실행하고, 운영 빌드에는 `unsafe-eval`이 없습니다. 또한 `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `X-Content-Type-Options: nosniff`를 붙입니다.
 - **사진 메타데이터 제거**: 물건 사진은 저장하기 전에 서버가 다시 인코딩해 촬영 위치(GPS)·기기 정보·촬영 시각을 남기지 않습니다. 파일 서명으로 JPEG·PNG·WebP만 받고, 현재 모드의 물건에 딸린 사진만 같은 출처로 내줍니다.
 - **CSV 수식 실행 방지**: CSV 내보내기 시 `=`, `+`, `-`, `@`, 탭, CR로 시작하는 글자 칸 앞에 `'`를 붙여 스프레드시트가 수식으로 실행하지 않게 합니다. 글자 칸만 처리하고 금액 같은 숫자 칸은 숫자로 둡니다.
 
