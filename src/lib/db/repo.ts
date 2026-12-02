@@ -741,16 +741,28 @@ export function listChannelNames(db: Db, isDemo: boolean): string[] {
   return [...new Set([...a, ...b].map((r) => r.c).filter((c) => c !== ""))].sort((x, y) => x.localeCompare(y, "ko"));
 }
 
+/** 다른 화면의 선택을 덮어쓰지 않도록 선택 당시 값만 대조한다. */
+export function chosenMethodRevision(item: Item): string {
+  return createHash("sha256").update(JSON.stringify([
+    item.id, item.isDemo, item.chosenMethod, item.chosenChannel, item.chosenSaleAmount, item.chosenNetAmount, item.chosenEstimate, item.chosenAt,
+  ])).digest("hex");
+}
+
 export function setChosenMethod(
   db: Db,
   isDemo: boolean,
   itemId: number,
   scenarioId: number | null,
   today = todayYmd(),
-): void {
-  db.transaction((tx) => {
+  expectedRevision?: string,
+  expectedChoice?: string,
+): boolean {
+  return db.transaction((tx) => {
+    const item = getItem(tx, isDemo, itemId);
+    if (!item || (expectedChoice !== undefined && chosenMethodRevision(item) !== expectedChoice)) return false;
     const sc = scenarioId === null ? undefined : tx.select().from(costScenarios)
       .where(and(eq(costScenarios.id, scenarioId), eq(costScenarios.itemId, itemId))).get();
+    if (expectedRevision !== undefined && scenarioId !== null && (!sc || scenarioEditRevision(sc) !== expectedRevision)) return false;
     if (scenarioId !== null && !sc) throw new Error("먼저 이 방식의 금액과 비용을 저장해 주세요.");
     if (sc) {
       const basis = sc.basisPriceRecordId === null ? undefined : getPrice(tx, itemId, sc.basisPriceRecordId);
@@ -768,6 +780,7 @@ export function setChosenMethod(
       })
       .where(and(eq(items.id, itemId), live(isDemo)))
       .run();
+    return true;
   }, { behavior: "immediate" });
 }
 

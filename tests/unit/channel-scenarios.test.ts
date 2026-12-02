@@ -12,6 +12,8 @@ import {
   listScenarios,
   listTriageCandidates,
   setChosenMethod,
+  scenarioEditRevision,
+  chosenMethodRevision,
   setPrimaryScenario,
   updateScenario,
   upsertSaleResult,
@@ -248,6 +250,63 @@ describe("선택한 판매처", () => {
     expect(channelOutcome("", "나 서점")).toBe("UNKNOWN");
     expect(channelOutcome(null, "나 서점")).toBe("UNKNOWN");
     expect(countChannelOutcomes(["SAME", "DIFFERENT", "SAME", "UNKNOWN"])).toEqual({ SAME: 2, DIFFERENT: 1, UNKNOWN: 1 });
+  });
+
+  it("다른 화면에서 바뀐 계산은 이전 선택 버튼으로 선택 당시 값에 저장하지 않는다", () => {
+    const id = createItem(db, false, item("책"));
+    const sid = upsertScenario(db, id, "DIRECT", scenario({ saleAmount: 24000, shipping: 3000 }), "택배");
+    const revision = scenarioEditRevision(listScenarios(db, id)[0]!);
+    updateScenario(db, id, sid, "택배", scenario({ saleAmount: 24000, shipping: 8000 }));
+
+    expect(setChosenMethod(db, false, id, sid, TODAY, revision)).toBe(false);
+    expect(getItem(db, false, id)).toMatchObject({ chosenMethod: null, chosenSaleAmount: null, chosenNetAmount: null });
+
+    const latest = scenarioEditRevision(listScenarios(db, id)[0]!);
+    expect(setChosenMethod(db, false, id, sid, TODAY, latest)).toBe(true);
+    expect(getItem(db, false, id)).toMatchObject({ chosenMethod: "DIRECT", chosenSaleAmount: 24000, chosenNetAmount: 16000 });
+  });
+
+  it("삭제됐거나 다른 모드의 계산은 선택하지 않고, 기준 지정만 바뀌면 본 계산을 선택한다", () => {
+    const id = createItem(db, false, item("책"));
+    const sid = upsertScenario(db, id, "DIRECT", scenario(), "택배");
+    const revision = scenarioEditRevision(listScenarios(db, id)[0]!);
+    expect(setChosenMethod(db, true, id, sid, TODAY, revision)).toBe(false);
+    setPrimaryScenario(db, id, sid);
+    expect(setChosenMethod(db, false, id, sid, TODAY, revision)).toBe(true);
+    const before = getItem(db, false, id);
+    deleteScenario(db, id, sid);
+    expect(setChosenMethod(db, false, id, sid, TODAY, revision)).toBe(false);
+    expect(getItem(db, false, id)).toEqual(before);
+  });
+
+  it("다른 화면의 새 선택을 오래된 선택 버튼이나 취소 버튼으로 덮어쓰지 않는다", () => {
+    const id = createItem(db, false, item("책"));
+    const first = upsertScenario(db, id, "DIRECT", scenario(), "택배");
+    const second = upsertScenario(db, id, "BUYBACK", scenario({ saleAmount: 5000 }), "업체");
+    setChosenMethod(db, false, id, first);
+    const openedChoice = chosenMethodRevision(getItem(db, false, id)!);
+    const scRevision = scenarioEditRevision(listScenarios(db, id).find((s) => s.id === first)!);
+    setChosenMethod(db, false, id, second);
+    const latest = getItem(db, false, id)!;
+
+    expect(setChosenMethod(db, false, id, null, TODAY, "", openedChoice)).toBe(false);
+    expect(setChosenMethod(db, false, id, first, TODAY, scRevision, openedChoice)).toBe(false);
+    expect(getItem(db, false, id)).toEqual(latest);
+    expect(setChosenMethod(db, false, id, null, TODAY, "", chosenMethodRevision(latest))).toBe(true);
+    expect(getItem(db, false, id)?.chosenMethod).toBeNull();
+  });
+
+  it("물건 메모만 바뀌면 확인한 선택을 취소하거나 다른 계산으로 바꿀 수 있다", () => {
+    const id = createItem(db, false, item("책"));
+    const sid = upsertScenario(db, id, "DIRECT", scenario());
+    setChosenMethod(db, false, id, sid);
+    const openedChoice = chosenMethodRevision(getItem(db, false, id)!);
+    db.run(sql`update items set memo = '고친 메모' where id = ${id}`);
+    const revision = scenarioEditRevision(listScenarios(db, id)[0]!);
+    expect(setChosenMethod(db, false, id, sid, TODAY, revision, openedChoice)).toBe(true);
+    const latestChoice = chosenMethodRevision(getItem(db, false, id)!);
+    expect(setChosenMethod(db, false, id, null, TODAY, "", latestChoice)).toBe(true);
+    expect(getItem(db, false, id)).toMatchObject({ chosenMethod: null, memo: "고친 메모" });
   });
 
   it("고른 계산을 지우면 선택이 낡은 것으로 표시된다", () => {

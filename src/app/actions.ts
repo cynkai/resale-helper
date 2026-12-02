@@ -447,14 +447,24 @@ export async function saveScenarioAction(_prev: FormState, fd: FormData): Promis
   return { ok: true, message: "저장했습니다.", values: { ...values(fd), scenarioId: String(result.id), scenarioRevision: result.revision } };
 }
 
-export async function chooseMethodAction(fd: FormData): Promise<void> {
-  const { item, isDemo, db } = await requireItem(s(fd, "itemId"));
+export async function chooseMethodAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const itemId = intId(s(fd, "itemId"));
   const idRaw = s(fd, "scenarioId");
   const scenarioId = intId(idRaw);
-  if (idRaw !== "" && scenarioId === null) throw new Error("고른 계산을 찾을 수 없습니다.");
-  repo.setChosenMethod(db, isDemo, item.id, scenarioId);
-  revalidatePath(`/items/${item.id}`);
+  if (itemId === null || (idRaw !== "" && scenarioId === null)) return { message: "고른 계산을 찾을 수 없습니다." };
+  const db = getDb();
+  const isDemo = await isDemoMode();
+  if (!repo.getItem(db, isDemo, itemId)) return { message: "물건을 찾을 수 없습니다. 휴지통이나 현재 사용 모드를 확인해 주세요." };
+  try {
+    if (!repo.setChosenMethod(db, isDemo, itemId, scenarioId, todayYmd(), s(fd, "scenarioRevision"), s(fd, "choiceRevision"))) {
+      return { stale: true, message: "다른 화면에서 판매 방법이나 계산이 바뀌었습니다. 최신 금액과 비용, 선택한 방법을 확인한 뒤 다시 선택해 주세요." };
+    }
+  } catch {
+    return { stale: true, message: "판매 방법을 저장하지 못했습니다. 계산과 기준 가격 자료를 확인한 뒤 다시 선택해 주세요." };
+  }
+  revalidatePath(`/items/${itemId}`);
   revalidatePath("/");
+  return { ok: true };
 }
 
 /** 같은 방식의 계산이 여러 개일 때 손익분기·분류가 쓸 기준을 사용자가 정한다. */
