@@ -277,6 +277,7 @@ export function CostPresetForm({ presetId, initial, isDemo, editRevision }: { pr
         id={`${p}-${name}`}
         name={name}
         className="input"
+        readOnly={pending}
         defaultValue={props.value === undefined ? v[name] ?? "" : undefined}
         aria-invalid={e[name] ? true : undefined}
         aria-describedby={e[name] ? `${p}-${name}-error` : undefined}
@@ -295,11 +296,11 @@ export function CostPresetForm({ presetId, initial, isDemo, editRevision }: { pr
         <legend className="mb-1 text-sm font-medium text-stone-800">수수료</legend>
         <div className="mb-2 flex gap-4 text-sm">
           <label className="flex items-center gap-1.5">
-            <input type="radio" name="feeMode" value="AMOUNT" checked={feeMode === "AMOUNT"} onChange={() => setFeeMode("AMOUNT")} />
+            <input type="radio" disabled={pending} name="feeMode" value="AMOUNT" checked={feeMode === "AMOUNT"} onChange={() => setFeeMode("AMOUNT")} />
             금액(원)
           </label>
           <label className="flex items-center gap-1.5">
-            <input type="radio" name="feeMode" value="RATE" checked={feeMode === "RATE"} onChange={() => setFeeMode("RATE")} />
+            <input type="radio" disabled={pending} name="feeMode" value="RATE" checked={feeMode === "RATE"} onChange={() => setFeeMode("RATE")} />
             비율(%)
           </label>
         </div>
@@ -420,6 +421,7 @@ export function TemplateForm({ templateId, initial, isDemo, editRevision }: { te
         <input
           id={`${p}-name`}
           name="name"
+          readOnly={pending}
           className="input"
           maxLength={50}
           defaultValue={v.name ?? ""}
@@ -431,6 +433,7 @@ export function TemplateForm({ templateId, initial, isDemo, editRevision }: { te
         <textarea
           id={`${p}-body`}
           name="body"
+          readOnly={pending}
           className="input min-h-36 font-sans"
           maxLength={2000}
           defaultValue={v.body ?? ""}
@@ -490,6 +493,7 @@ function DatedAmountForm({
       name={name}
       className="input"
       defaultValue={v[name] ?? ""}
+      readOnly={pending}
       aria-invalid={e[name] ? true : undefined}
       aria-describedby={e[name] ? `${prefix}-${name}-error` : undefined}
       {...props}
@@ -590,6 +594,7 @@ export function TimeValueForm({ initial, isDemo }: { initial: number | null; isD
           <input
             id="timeValuePerHour"
             name="timeValuePerHour"
+            readOnly={pending}
             className="input"
             inputMode="numeric"
             placeholder="예: 10000"
