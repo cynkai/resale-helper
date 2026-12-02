@@ -1,6 +1,7 @@
 // 물건 화면의 조회·계산.
 
 import { breakEvenDirectSale } from "@/lib/domain/break-even";
+import { breakEvenFor } from "@/lib/domain/checkup";
 import { buildPriceStrip } from "@/lib/domain/price-strip";
 import { type BasisOption, type CopyOption } from "@/components/ScenarioForm";
 import { countTrashedPrices, getSaleResult, listSameIdentifierItems, listChannelNames, listCostPresets, listOffers, listPastSalesForSameIdentifier, listPostedPrices, listPriceHistory, listPrices, listScenarios, listTemplates } from "@/lib/db/repo";
@@ -105,6 +106,8 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
   const templates = listTemplates(db, demo);
   const posted = listPostedPrices(db, item.id);
   const postedSummary = summarizePosted(posted);
+  const latestPosted = posted.at(-1);
+  const postedBreakEven = latestPosted ? breakEvenFor(scenarios, prices, today, latestPosted.channel) : null;
   const postedDelta = postedDeltas(posted);
   // 가격 자료 분포 그림: 유형별 줄, 내 개인 판매 계산 금액·손익분기 금액·지금 올린 가격을 함께 표시(모두 내가 넣은 숫자에서 나온 값).
   const priceStrip = buildPriceStrip(comparison, {
@@ -188,6 +191,7 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
     templates,
     posted,
     postedSummary,
+    postedBreakEven,
     postedDelta,
     postedVsAsking,
     askingEligibleCount: askingAmounts.length,

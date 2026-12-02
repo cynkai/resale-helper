@@ -13,7 +13,7 @@ import { signed } from "./shared";
 import type { ItemView } from "../view";
 
 export function ListingSection({ v }: { v: ItemView }) {
-  const { item, photos, today, channelNames, breakEven, templates, posted, postedSummary, postedDelta, postedVsAsking, askingEligibleCount, listingPrice, draft } = v;
+  const { item, photos, today, channelNames, postedBreakEven, templates, posted, postedSummary, postedDelta, postedVsAsking, askingEligibleCount, listingPrice, draft } = v;
 
   return (
     <Section id="listing" step={4} title="판매글 초안">
@@ -85,6 +85,7 @@ export function ListingSection({ v }: { v: ItemView }) {
           <p className="text-sm font-medium">내 판매글에 올린 가격</p>
           <p className="mt-1 text-xs text-stone-600">
             처음 가격과 최근 가격은 전체 기록에서 가져옵니다. 가격 변동은 같은 판매처의 직전 기록과 비교하며, 판매처를 비워 둔 기록은 따로 묶습니다.
+            손익분기는 최근 판매처의 비용으로 비교합니다. 해당 계산이 없으면 판매처 이름 없는 기준 계산만 공통 비용으로 사용합니다.
           </p>
           {posted.length > 0 && item.status === "OWNED" ? (
             <form action={setItemStatusAction} className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="posted-status-hint">
@@ -102,9 +103,9 @@ export function ListingSection({ v }: { v: ItemView }) {
                 <p className="mt-2 text-sm" data-testid="posted-summary">
                   처음 {formatMoney(postedSummary.first)} → 지금 {formatMoney(postedSummary.latest)} · 내린 횟수 {postedSummary.lowered}번, 올린 횟수{" "}
                   {postedSummary.raised}번
-                  {breakEven?.ok
-                    ? ` · 지금 가격은 손익분기 개인 판매금액(${formatMoney(breakEven.saleAmount)})${
-                        postedSummary.latest >= breakEven.saleAmount ? " 이상" : "보다 낮음"
+                  {postedBreakEven !== null
+                    ? ` · 지금 가격은 손익분기 개인 판매금액(${formatMoney(postedBreakEven)})${
+                        postedSummary.latest >= postedBreakEven ? " 이상" : "보다 낮음"
                       }`
                     : ""}
                 </p>

@@ -72,7 +72,7 @@ describe("판매 결과 묶어 보기", () => {
     channel,
     review: { actualNet: null, saleDiff: null, netDiff, minutesDiff: null, outcome: netDiff === null ? "UNKNOWN" : netDiff > 0 ? "ABOVE" : netDiff < 0 ? "BELOW" : "EQUAL" } as const,
   });
-  const rows = [mk("BOOK", "가상장터", 100), mk("BOOK", " 가상장터 ", -50), mk("CONSOLE", "Market A", null), mk("BOOK", "market  a", 0)];
+  const rows = [mk("BOOK", "가상장터", 100), mk("BOOK", " 가상장터 ".normalize("NFD"), -50), mk("CONSOLE", "Market A", null), mk("BOOK", "market  a", 0)];
   it("묶음별로 건수만 세고, 건수가 많은 묶음부터 보여 준다", () => {
     const g = groupOutcomes(rows, (r) => r.cat, (r) => r.review);
     expect(g).toEqual([
@@ -81,7 +81,7 @@ describe("판매 결과 묶어 보기", () => {
     ]);
     expect(JSON.stringify(g)).not.toMatch(/amount|net|sum|avg/i);
   });
-  it("판매처는 공백·대소문자 차이를 같은 곳으로 묶는다", () => {
+  it("판매처는 한글 조합 방식과 공백·대소문자가 달라도 같은 곳으로 묶는다", () => {
     const g = groupOutcomes(rows, (r) => channelKey(r.channel), (r) => r.review);
     expect(Object.fromEntries(g.map((x) => [x.key, x.total]))).toEqual({ "market a": 2, 가상장터: 2 });
   });
