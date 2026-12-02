@@ -28,6 +28,9 @@ export function openDb(file: string): { db: Db; sqlite: Database.Database; close
     if (normalized !== host && !normalized.startsWith(`${host}/`) && !normalized.startsWith(`${host}?`)) return normalized;
     return `${host}:${url.port}${normalized.slice(host.length)}`;
   });
+  sqlite.function("text_nfc", { deterministic: true, directOnly: true }, (value: unknown) =>
+    typeof value === "string" ? value.normalize("NFC") : null,
+  );
   sqlite.function("model_lookup_key", { deterministic: true, directOnly: true }, (identifier: unknown) =>
     typeof identifier === "string" ? modelLookupKey(identifier) : null,
   );

@@ -57,3 +57,30 @@ it("기존 q 검색의 #번호는 이름에 든 글자로 계속 찾는다", asy
   const row = connection.db.insert(items).values({ category: "CONSOLE", name: "라벨 #123", condition: "GOOD" }).returning().get();
   expect(await request("q=%23123").json()).toMatchObject({ items: [{ id: row.id }] });
 });
+
+it("한글 조합 방식이 달라도 저장된 원래 이름을 반환하고 검색 기호는 글자로 취급한다", async () => {
+  const label = "탐색!%_ 키보드";
+  const rows = connection.db.insert(items).values([
+    { category: "CONSOLE", name: label.normalize("NFD"), condition: "GOOD" },
+    { category: "CONSOLE", name: label, condition: "GOOD" },
+    { category: "CONSOLE", name: "탐색!AA 키보드", condition: "GOOD" },
+    { category: "CONSOLE", name: label, condition: "GOOD", isDemo: true },
+  ]).returning().all();
+  for (const query of [label, label.normalize("NFD")]) {
+    const response = request(new URLSearchParams({ q: query }).toString());
+    expect(response.status).toBe(200);
+    expect((await response.json()).items.map((item: { name: string }) => item.name)).toEqual([rows[1]!.name, rows[0]!.name]);
+  }
+});
+
+it("한글 검색어가 길어도 조합 후 마지막 글자까지 구분하며 제한을 넘으면 알린다", async () => {
+  const prefix = "각".repeat(99);
+  connection.db.insert(items).values(["가", "나"].map(end => ({
+    category: "CONSOLE" as const, name: prefix + end, condition: "GOOD" as const,
+  }))).run();
+  const search = (q: string) => request(new URLSearchParams({ q }).toString());
+  const exact = search((prefix + "나").normalize("NFD"));
+  expect(exact.status).toBe(200);
+  expect((await exact.json()).items).toMatchObject([{ name: prefix + "나" }]);
+  expect(search(prefix + "가나").status).toBe(400);
+});

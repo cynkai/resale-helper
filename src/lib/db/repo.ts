@@ -94,11 +94,11 @@ function matchingModelCode(identifier: string): SQL | undefined {
 function itemSearch(q: string | undefined, columns: typeof fullItemSearchColumns): SQL | undefined {
   const query = q?.trim();
   if (!query) return;
-  const pattern = `%${query.replace(/[!%_]/g, "!$&")}%`;
+  const pattern = `%${query.normalize("NFC").replace(/[!%_]/g, "!$&")}%`;
   const isbn = normalizeIsbn(query);
   const modelCode = matchingModelCode(query);
   return or(
-    ...columns.map((column) => sql`${column} like ${pattern} escape '!'`),
+    ...columns.map((column) => sql`text_nfc(${column}) like ${pattern} escape '!'`),
     isbn.ok ? and(eq(items.category, "BOOK"), eq(items.identifier, isbn.isbn13)) : undefined,
     modelCode ? and(inArray(items.category, ["CONSOLE", "ELECTRONICS"]), modelCode) : undefined,
   );

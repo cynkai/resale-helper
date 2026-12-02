@@ -13,8 +13,13 @@ export function GET(req: Request) {
     logImport({ endpoint: "items", outcome: "BAD_REQUEST", status: 400, route: a.access.route, origin: req.headers.get("origin") });
     return json({ error: "물건 번호는 1~12자리 양의 정수 하나로 입력하고, 검색어와 따로 조회해 주세요." }, 400, a.access.corsOrigin);
   }
+  const q = (params.get("q") ?? "").trim();
+  if (q.normalize("NFC").length > 100) {
+    logImport({ endpoint: "items", outcome: "BAD_REQUEST", status: 400, route: a.access.route, origin: req.headers.get("origin") });
+    return json({ error: "내 물건 검색어는 100자까지 입력해 주세요." }, 400, a.access.corsOrigin);
+  }
   logImport({ endpoint: "items", outcome: "OK", status: 200, route: a.access.route, origin: req.headers.get("origin") });
-  const items = listImportTargets(getDb(), id === null ? (params.get("q") ?? "").slice(0, 100) : Number(id));
+  const items = listImportTargets(getDb(), id === null ? q : Number(id));
   return json({ items }, 200, a.access.corsOrigin);
 }
 
