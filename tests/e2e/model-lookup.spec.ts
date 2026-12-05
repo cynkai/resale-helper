@@ -120,3 +120,29 @@ test("PlayStation 모델 번호로 디스크 드라이브 여부와 슬림·Pro 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("PlayStation 5 Pro");
   await expect(page.locator("#info")).toContainText("CFI-7022");
 });
+
+test("예전 Nintendo 본체는 설명서에 적힌 지역 표시까지 남긴다", async ({ page }) => {
+  await page.goto("/items/new");
+  await page.locator("#category").selectOption("CONSOLE");
+  const identifier = page.locator("#identifier");
+  const name = page.locator("#name");
+  const apply = page.getByRole("button", { name: "모델 정보 적용" });
+  await expect(page.locator("#identifier-hint")).toContainText("3DS·DS·Wii");
+
+  await identifier.fill("rvl-101");
+  await expect(page.getByText("Wii (게임큐브 미지원 모델) · RVL-101")).toBeVisible();
+  // New 3DS 계열은 지역 없이 적으므로 지역을 붙이면 추측하지 않는다
+  await identifier.fill("RED-001(KOR)");
+  await expect(page.getByText(/· RED-001/)).toHaveCount(0);
+  await expect(apply).toHaveCount(0);
+
+  await identifier.fill("spr 001 (kor)");
+  await expect(page.getByText("Nintendo 3DS XL · SPR-001(KOR)")).toBeVisible();
+  await apply.click();
+  await expect(identifier).toHaveValue("SPR-001(KOR)");
+  await expect(name).toHaveValue("Nintendo 3DS XL");
+  await page.locator("#condition").selectOption("GOOD");
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nintendo 3DS XL");
+  await expect(page.locator("#info")).toContainText("SPR-001(KOR)");
+});

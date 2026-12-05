@@ -14,6 +14,43 @@ describe("기기 모델 확인", () => {
   });
 
   it.each([
+    ["ctr-001", "CTR-001", "Nintendo 3DS"],
+    [" spr 001 ( kor ) ", "SPR-001(KOR)", "Nintendo 3DS XL"],
+    ["CTR-001(JPN)", "CTR-001(JPN)", "Nintendo 3DS"],
+    ["twl-001(eur)", "TWL-001(EUR)", "Nintendo DSi"],
+    ["TWL-001 (KOR)", "TWL-001(KOR)", "Nintendo DSi"],
+    // 일본 판매명은 DSi LL이지만 같은 모델 번호다
+    ["UTL-001(JPN)", "UTL-001(JPN)", "Nintendo DSi XL"],
+    ["FTR-001", "FTR-001", "Nintendo 2DS"],
+    ["KTR-001", "KTR-001", "New Nintendo 3DS"],
+    ["red001", "RED-001", "New Nintendo 3DS XL"],
+    ["JAN-001", "JAN-001", "New Nintendo 2DS XL"],
+    ["NTR-001", "NTR-001", "Nintendo DS"],
+    ["usg-001", "USG-001", "Nintendo DS Lite"],
+    ["RVL-001", "RVL-001", "Wii"],
+    ["RVL-101", "RVL-101", "Wii (게임큐브 미지원 모델)"],
+    ["rvl 201", "RVL-201", "Wii mini"],
+  ])("예전 Nintendo 모델 번호 %s는 본체와 설명서에 적힌 지역 표시를 보여 준다", (input, code, name) => {
+    expect(lookupDeviceModel("CONSOLE", input)).toEqual({ code, name });
+  });
+
+  it.each([
+    "CTR-001(USA)", // 설명서에서 확인하지 못한 지역 표시
+    "UTL-001(KOR)", // 한국 설명서의 대응 기기 목록에 없다
+    "RED-001(KOR)", // New 3DS 계열·2DS는 지역 없이 적는다
+    "FTR-001(JPN)",
+    "HAC-001(KOR)",
+    "CTR-001(-01)",
+    "CTR-001(KOR)(JPN)",
+    "CTR-001 KOR",
+    "CTR-001(KO)",
+    "WUP-101", // Wii U는 아직 구분하지 않는다
+    "RVL-301",
+  ])("예전 Nintendo 입력 %s에서 지역이나 모델을 추측하지 않는다", (input) => {
+    expect(lookupDeviceModel("CONSOLE", input)).toBeUndefined();
+  });
+
+  it.each([
     [" a-3090 ", "A3090", "iPhone 15"],
     ["A2846", "A2846", "iPhone 15"],
     ["a 3094", "A3094", "iPhone 15 Plus"],

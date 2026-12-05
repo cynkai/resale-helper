@@ -11,7 +11,7 @@
 
 ## 상품 식별
 
-- **게임기·전자기기 모델 식별** — Nintendo Switch 계열, PlayStation(PS5의 디스크 드라이브 여부·슬림 모델, PS5 Pro, PS4·PS4 Pro, PlayStation Portal)과 Apple이 공개한 모델 번호(iPhone, iPad의 연결 방식, Apple Watch의 연결 방식·케이스 크기, AirPods의 이어버드·충전 케이스)로 제품명 확인과 입력은 구현. 다른 제조사(Galaxy 등)와 Mac, 용량·색상·한정판 구분은 제조사가 번호 목록을 공개한 것을 확인한 뒤의 후속 항목.
+- **게임기·전자기기 모델 식별** — Nintendo Switch 계열, 예전 Nintendo 본체(3DS·DS 계열, Wii와 게임큐브 미지원 모델·Wii mini, 3DS·DSi의 판매 지역 표시 보존), PlayStation(PS5의 디스크 드라이브 여부·슬림 모델, PS5 Pro, PS4·PS4 Pro, PlayStation Portal)과 Apple이 공개한 모델 번호(iPhone, iPad의 연결 방식, Apple Watch의 연결 방식·케이스 크기, AirPods의 이어버드·충전 케이스)로 제품명 확인과 입력은 구현. Wii U(본체 번호 뒤 (02) 같은 표시의 뜻을 공식 자료로 확인해야 함)와 예전 PlayStation(PS3·PS Vita·PSP, Sony 사용설명서 목록에 번호가 있음)은 다음 후보. 다른 제조사(Galaxy 등)와 Mac, 용량·색상·한정판 구분은 제조사가 번호 목록을 공개한 것을 확인한 뒤의 후속 항목.
 - ~~구성품에 따른 비교~~ — 가격 자료마다 "구성이 내 물건과 같은가(같음/다름/모름)"를 사용자가 표시하고, 다름이면 비교에서 뺀다. 구성품을 항목별로 구조화하거나 차이를 금액으로 보정하는 것은 근거 자료가 쌓인 뒤에만 검토.
 - **국내 서지정보 보강** — 국립중앙도서관 연동의 실제 호출 검증(키 발급 후), 판본 정보 품질 확인.
 - ~~ISBN 바코드 인식~~ — 도서 등록·수정에서 카메라 화면이나 사진의 ISBN-13을 기기 안에서 읽고 확인 후 입력.
