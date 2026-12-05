@@ -11,6 +11,37 @@ const CONSOLE_MODELS: Record<string, string> = {
   "HDH-001": "Nintendo Switch Lite",
   "BEE-001": "Nintendo Switch 2",
   "BEE-001(-01)": "Nintendo Switch 2 (배터리 교체형)",
+  // 수리 접수가 끝난 예전 본체. 일본 판매명의 LL(3DS LL 등)은 XL과 같은 모델 번호다.
+  // https://support.nintendo.com/jp/repair/closed/index.html (3DS·DS 계열과 Wii의 모델 번호)
+  // https://en-americas-support.nintendo.com/app/answers/detail/a_id/58879 (New Nintendo 3DS XL·New Nintendo 2DS XL)
+  // https://en-americas-support.nintendo.com/app/answers/detail/a_id/2650 (Wii 본체 세 가지)
+  "CTR-001": "Nintendo 3DS",
+  "SPR-001": "Nintendo 3DS XL",
+  "FTR-001": "Nintendo 2DS",
+  "KTR-001": "New Nintendo 3DS",
+  "RED-001": "New Nintendo 3DS XL",
+  "JAN-001": "New Nintendo 2DS XL",
+  "NTR-001": "Nintendo DS",
+  "USG-001": "Nintendo DS Lite",
+  "TWL-001": "Nintendo DSi",
+  "UTL-001": "Nintendo DSi XL",
+  "RVL-001": "Wii",
+  // 게임큐브 컨트롤러 단자·메모리 카드 슬롯이 없어 게임큐브 디스크·주변기기를 쓸 수 없는 가로형 모델
+  "RVL-101": "Wii (게임큐브 미지원 모델)",
+  "RVL-201": "Wii mini",
+};
+
+// 사용설명서는 3DS·3DS XL·DSi·DSi XL 번호 뒤에 판매 지역을 괄호로 붙여 적는다(CTR-001(KOR), SPR-001(JPN), UTL-001(EUR)).
+// 2DS·New 3DS 계열은 지역 없이 적는다. 한국판은 한국 국내 전용 소프트웨어만 쓸 수 있어, 적은 지역 표시는 지우지 않고 남긴다.
+// 설명서에서 본 지역만 받는다(DSi XL은 한국 설명서의 대응 기기 목록에 없다).
+// https://www.nintendo.com/kr/3DS/customer/2DSmanualkor_130930.pdf
+// https://support.nintendo.com/jp/3ds/pdf/2ds_manual.pdf
+// https://www.nintendo.com/eu/media/downloads/support_1/nintendo_3ds_14/Nintendo3DSXL_OperationsManual_UK.pdf
+const NINTENDO_REGIONS: Record<string, readonly string[]> = {
+  "CTR-001": ["KOR", "JPN", "EUR"],
+  "SPR-001": ["KOR", "JPN", "EUR"],
+  "TWL-001": ["KOR", "JPN", "EUR"],
+  "UTL-001": ["JPN", "EUR"],
 };
 
 // Sony 지역별 사용설명서 목록에 실린 PS5 모델 번호. 끝 두 자리는 판매 지역이다(한국은 18, Pro는 22).
@@ -264,12 +295,16 @@ const APPLE_MODELS: ReadonlyMap<string, string> = new Map(APPLE_MODEL_ENTRIES);
 export function lookupDeviceModel(category: Category, rawCode: string): { code: string; name: string } | undefined {
   const input = rawCode.trim().toUpperCase();
   if (category === "CONSOLE") {
-    const match = /^([A-Z]{3})[ \t]*(?:-[ \t]*)?(\d{3})(?:[ \t]*\([ \t]*-[ \t]*(\d{2})[ \t]*\))?$/.exec(input);
+    const match = /^([A-Z]{3})[ \t]*(?:-[ \t]*)?(\d{3})(?:[ \t]*\([ \t]*-[ \t]*(\d{2})[ \t]*\))?(?:[ \t]*\([ \t]*([A-Z]{3})[ \t]*\))?$/.exec(
+      input,
+    );
     if (!match) return lookupPlayStation(input);
-    const [, prefix, number, revision] = match;
+    const [, prefix, number, revision, region] = match;
     const code = revision ? `${prefix}-${number}(-${revision})` : `${prefix}-${number}`;
     const name = CONSOLE_MODELS[code];
-    return name ? { code, name } : undefined;
+    if (!name) return undefined;
+    if (!region) return { code, name };
+    return NINTENDO_REGIONS[code]?.includes(region) ? { code: `${code}(${region})`, name } : undefined;
   }
   if (category === "ELECTRONICS") {
     const match = /^A[ \t]*(?:-[ \t]*)?(\d{4})$/.exec(input);

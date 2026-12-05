@@ -212,7 +212,7 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
               v.category === "ELECTRONICS"
                 ? "A로 시작하는 Apple 모델 번호로 iPhone·iPad·Apple Watch·AirPods의 제품명을 확인할 수 있습니다. 저장 용량·색상·케이스 소재는 직접 적어 주세요."
                 : v.category === "CONSOLE"
-                  ? "본체에 적힌 모델 번호로 Nintendo Switch·PlayStation 계열의 제품명을 확인할 수 있습니다. PlayStation은 CFI·CUH 뒤 숫자와 끝 글자(A·B 등)까지 적어 주세요."
+                  ? "본체에 적힌 모델 번호로 Nintendo Switch·3DS·DS·Wii와 PlayStation 계열의 제품명을 확인할 수 있습니다. PlayStation은 CFI·CUH 뒤 숫자와 끝 글자(A·B 등)까지, 3DS·DSi는 번호 뒤 (KOR) 같은 지역 표시까지 적힌 그대로 적어 주세요."
                   : "기기 뒷면이나 설정에 적힌 모델 번호로 지원 제품의 이름을 확인할 수 있습니다."
             }
           >
