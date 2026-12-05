@@ -20,6 +20,20 @@ export type PreviewDraft = {
   problems: string[];
 };
 
+/** 추적값·일반 앵커·끝 슬래시만 고쳤다면 같은 페이지에서 읽은 값은 여전히 유효하다. */
+export function samePreviewSource(previous: string, current: string): boolean {
+  if (previous === current) return true;
+  try {
+    const a = new URL(previous);
+    const b = new URL(current);
+    return [a, b].every(url => (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password && !identityLossReason(url))
+      && cleanUrl(a).replace(/\/$/, "") === cleanUrl(b).replace(/\/$/, "");
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return false;
+  }
+}
+
 export function buildDraft(r: ExtractResult, today: string): PreviewDraft {
   if (!r.supported) {
     let sourceUrl = "";

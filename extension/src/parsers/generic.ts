@@ -15,12 +15,13 @@ export const GENERIC_NOTE =
 export function readGeneric(doc: Document, url: URL): ClipResult | null {
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   if (KNOWN_HOSTS.test(url.hostname)) return null;
-  if (findProducts(doc).length !== 1) return null;
+  const products = findProducts(doc);
+  if (products.length !== 1) return null;
   const identityProblem = identityLossReason(url);
   if (identityProblem) {
     return { sourceName: url.hostname.replace(/^www\./, ""), url: "", externalId: null, title: null, price: null, status: null, problems: [identityProblem] };
   }
-  const clip = readProduct(doc, { sourceName: url.hostname.replace(/^www\./, ""), url: cleanUrl(url), externalId: null });
+  const clip = readProduct(doc, { sourceName: url.hostname.replace(/^www\./, ""), url: cleanUrl(url), externalId: null }, products);
   // 가격도 상태도 못 읽으면 일반 상품 페이지로 볼 근거가 약하다.
   if (clip.url !== "" && clip.price === null && clip.status === null) return null;
   return { ...clip, problems: [GENERIC_NOTE, ...clip.problems] };

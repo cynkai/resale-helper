@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { restoreBackup, validateBackup } from "@/lib/db/backup";
 import { openDb } from "@/lib/db/client";
 import { seedDemo } from "@/lib/db/demo-seed";
@@ -72,7 +72,7 @@ describe("판매 결과 묶어 보기", () => {
     channel,
     review: { actualNet: null, saleDiff: null, netDiff, minutesDiff: null, outcome: netDiff === null ? "UNKNOWN" : netDiff > 0 ? "ABOVE" : netDiff < 0 ? "BELOW" : "EQUAL" } as const,
   });
-  const rows = [mk("BOOK", "가상장터", 100), mk("BOOK", " 가상장터 ", -50), mk("CONSOLE", "Market A", null), mk("BOOK", "market  a", 0)];
+  const rows = [mk("BOOK", "가상장터", 100), mk("BOOK", " 가상장터 ".normalize("NFD"), -50), mk("CONSOLE", "Market A", null), mk("BOOK", "market  a", 0)];
   it("묶음별로 건수만 세고, 건수가 많은 묶음부터 보여 준다", () => {
     const g = groupOutcomes(rows, (r) => r.cat, (r) => r.review);
     expect(g).toEqual([
@@ -81,7 +81,7 @@ describe("판매 결과 묶어 보기", () => {
     ]);
     expect(JSON.stringify(g)).not.toMatch(/amount|net|sum|avg/i);
   });
-  it("판매처는 공백·대소문자 차이를 같은 곳으로 묶는다", () => {
+  it("판매처는 한글 조합 방식과 공백·대소문자가 달라도 같은 곳으로 묶는다", () => {
     const g = groupOutcomes(rows, (r) => channelKey(r.channel), (r) => r.review);
     expect(Object.fromEntries(g.map((x) => [x.key, x.total]))).toEqual({ "market a": 2, 가상장터: 2 });
   });
@@ -264,6 +264,69 @@ describe("백업 검증과 복구", () => {
     const safety = openDb(r.safetyCopy!);
     expect(listItems(safety.db, false).map((x) => x.item.name)).toEqual(["지금 책"]);
     safety.close();
+  });
+
+  it("복구 전 사본에 WAL의 큰 자료까지 담고 DB 전체를 JS 버퍼로 만들지 않는다", async () => {
+    const source = path.join(dir, "backup.db");
+    const target = path.join(dir, "current.db");
+    makeDb(source, "복구할 책");
+    makeDb(target, "보존할 책");
+    const live = openDb(target);
+    const serialize = vi.spyOn(Database.prototype, "serialize");
+    try {
+      live.sqlite.pragma("wal_autocheckpoint = 0");
+      live.sqlite.pragma("wal_checkpoint(TRUNCATE)");
+      live.sqlite.exec("create table pending_data(payload blob); insert into pending_data values(zeroblob(4194304))");
+      expect(fs.statSync(`${target}-wal`).size).toBeGreaterThan(4194304);
+
+      const result = await restoreBackup(source, target);
+      if (!result.ok || !result.safetyCopy) throw new Error(JSON.stringify(result));
+      expect(serialize).not.toHaveBeenCalled();
+      expect(validateBackup(result.safetyCopy)).toEqual({ ok: true, items: 1, prices: 0 });
+      const safety = new Database(result.safetyCopy, { readonly: true });
+      try {
+        expect(safety.prepare("select length(payload) from pending_data").pluck().get()).toBe(4194304);
+        expect(safety.prepare("select name from items").pluck().all()).toEqual(["보존할 책"]);
+      } finally {
+        safety.close();
+      }
+      expect(live.sqlite.prepare("select name from items").pluck().all()).toEqual(["복구할 책"]);
+      expect(live.sqlite.prepare("select name from sqlite_master where name = 'pending_data'").get()).toBeUndefined();
+    } finally {
+      serialize.mockRestore();
+      live.close();
+    }
+  });
+
+  it("복구 전 사본 쓰기에 실패하면 불완전한 파일을 지우고 현재 DB를 보존한다", async () => {
+    const source = path.join(dir, "backup.db");
+    const target = path.join(dir, "current.db");
+    makeDb(source, "복구할 책");
+    makeDb(target, "현재 책");
+    const before = fs.readFileSync(target);
+    const copy = vi.spyOn(Database.prototype, "backup").mockImplementationOnce(async (destination) => {
+      fs.writeFileSync(destination, "partial");
+      throw new Error("디스크 공간 부족");
+    });
+    try {
+      const result = await restoreBackup(source, target);
+      expect(result).toMatchObject({ ok: false, error: expect.stringContaining("디스크 공간 부족") });
+      expect(fs.readFileSync(target)).toEqual(before);
+      expect(fs.readdirSync(dir).some(name => name.includes("before-restore"))).toBe(false);
+    } finally {
+      copy.mockRestore();
+    }
+  });
+
+  it("비어 있는 기존 파일도 안전 사본으로 남기고 복구한다", async () => {
+    const source = path.join(dir, "backup.db");
+    const target = path.join(dir, "empty.db");
+    makeDb(source, "복구할 책");
+    fs.writeFileSync(target, "");
+    const result = await restoreBackup(source, target);
+    if (!result.ok || !result.safetyCopy) throw new Error(JSON.stringify(result));
+    expect(fs.statSync(result.safetyCopy).size).toBe(0);
+    expect(validateBackup(target)).toEqual({ ok: true, items: 1, prices: 0 });
   });
 
   it.each(["resale.db", "new/resale.db"])("WAL에만 기록된 물건까지 %s에 복구한다", async (target) => {

@@ -1,16 +1,30 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { getSqlite } from "@/lib/db/client";
+import { streamBackupFile } from "@/lib/db/backup-download";
 import { todayYmd } from "@/lib/today";
 
-// 전체 DB 백업 다운로드. 실제 자료와 데모 자료가 모두 들어 있는 DB 파일 그대로다(데모는 is_demo로 구분).
-// localhost 외 요청은 proxy에서 이미 거부된다.
-export async function GET() {
-  const data = getSqlite().serialize();
-  return new Response(new Uint8Array(data), {
-    headers: {
-      "Content-Type": "application/vnd.sqlite3",
-      "Content-Disposition": `attachment; filename="resale-backup-${todayYmd()}.db"`,
-      "Content-Length": String(data.length),
-      "Cache-Control": "no-store",
-    },
-  });
+// WAL에만 있는 변경도 포함하는 일관된 사본을 만든 뒤 보낸다. 실제·데모 자료가 모두 들어 있다.
+export async function GET(request: Request) {
+  const { signal } = request;
+  signal.throwIfAborted();
+  const dir = await mkdtemp(path.join(os.tmpdir(), "resale-backup-"));
+  const file = path.join(dir, "backup.db");
+  const removeCopy = () => rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  try {
+    const backup = await getSqlite().backup(file, {
+      progress: () => {
+        signal.throwIfAborted();
+        return 100;
+      },
+    });
+    if (!backup.totalPages) throw new Error("백업에 복사된 페이지가 없습니다.");
+    return await streamBackupFile(file, `resale-backup-${todayYmd()}.db`, signal, () => {
+      void removeCopy().catch((error: unknown) => console.error("임시 백업 파일 정리 실패", error));
+    });
+  } catch (error) {
+    await removeCopy();
+    throw error;
+  }
 }

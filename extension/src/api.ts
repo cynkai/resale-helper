@@ -78,13 +78,21 @@ async function call(path: string, token: string, init: RequestInit = {}): Promis
 }
 
 export async function searchItems(token: string, q: string): Promise<AppItem[]> {
-  const body = await call(`/api/import/items?q=${encodeURIComponent(q)}`, token);
+  const digits = /^#(\d+)$/.exec(q.trim())?.[1];
+  const id = digits === undefined ? null : Number(digits);
+  if (digits !== undefined && (digits.length > 12 || id === 0)) throw new AppError("물건 번호는 # 뒤에 1~12자리 양의 정수로 입력해 주세요.");
+  const query = id === null ? `q=${encodeURIComponent(q)}` : `id=${id}`;
+  const body = await call(`/api/import/items?${query}`, token);
   const invalid = "앱의 물건 목록 응답을 확인할 수 없습니다. 다시 찾아 주세요.";
   if (!isObject(body) || !Array.isArray(body.items)) throw new AppError(invalid);
+  const rows = body.items;
   const seen = new Set<number>();
-  return body.items.map((item: unknown) => {
+  return rows.map((item: unknown) => {
     if (!isObject(item) || !isId(item.id) || seen.has(item.id) || typeof item.name !== "string" || !item.name.trim()
       || (item.identifier != null && typeof item.identifier !== "string")) throw new AppError(invalid);
+    if (id !== null && (item.id !== id || rows.length !== 1)) {
+      throw new AppError("앱의 번호 조회 응답을 확인할 수 없습니다. 앱을 최신 버전으로 업데이트한 뒤 다시 찾아 주세요.");
+    }
     seen.add(item.id);
     return {
       id: item.id, name: item.name, identifier: item.identifier ?? null,

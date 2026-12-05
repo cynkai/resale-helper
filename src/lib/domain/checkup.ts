@@ -4,7 +4,8 @@
 import { breakEvenDirectSale } from "./break-even";
 import { classifyRecord, daysBetween, isQuoteExpired, type ComparableItem, type ComparableRecord } from "./compare";
 import { computeNet, type CostInputs } from "./net";
-import { summarizePosted, type PostedPoint } from "./posted-price";
+import { sortPosted, type PostedPoint } from "./posted-price";
+import { channelKey } from "./review";
 import { basisIssues, primaryScenario, type BasisIssue } from "./scenario";
 import type { Currency, PriceType, SaleMethod } from "./types";
 
@@ -57,11 +58,16 @@ function costsOf(sc: CheckupScenario): CostInputs | null {
  * 물건 화면과 같은 규칙의 손익분기 개인 판매금액: 개인 판매·업체 기준 계산이 있고,
  * 업체 계산의 기준 자료에 문제가 없고, 개인 판매 비용을 모두 알 때만. 아니면 null.
  */
-export function breakEvenFor(scenarios: CheckupScenario[], prices: CheckupPrice[], today: string): number | null {
+export function breakEvenFor(scenarios: CheckupScenario[], prices: CheckupPrice[], today: string, postedChannel = ""): number | null {
   const pickable = scenarios.map((s) => ({ ...s, isPrimary: s.isPrimary ?? false }));
-  const direct = primaryScenario(pickable, "DIRECT");
+  const channel = channelKey(postedChannel);
+  const matches = channel ? pickable.filter((s) => s.method === "DIRECT" && channelKey(s.channel ?? "") === channel) : [];
+  const exact = matches.find((s) => s.channel === postedChannel.trim());
+  const direct = exact ?? primaryScenario(matches.length ? matches : pickable, "DIRECT");
   const buyback = primaryScenario(pickable, "BUYBACK");
   if (!direct || !buyback) return null;
+  // 해당 판매처 계산이 없을 때는 판매처 이름 없는 기준 계산만 공통 비용으로 쓴다.
+  if (channel && !matches.length && channelKey(direct.channel ?? "")) return null;
   const directCosts = costsOf(direct);
   const buybackCosts = costsOf(buyback);
   if (!directCosts || !buybackCosts) return null;
@@ -96,10 +102,10 @@ export function checkupItem(input: CheckupInput, today: string): CheckupFinding[
     if (issues.length > 0) out.push({ kind: "BASIS_ISSUE", method: sc.method, channel: sc.channel ?? "", issues });
   }
   // 지금 올린 가격이 손익분기보다 낮은지(올린 가격을 적어 둔 물건만). 그 가격에 팔면 업체에 넘길 때보다 덜 남는다는 산수일 뿐 추천이 아니다.
-  const latest = summarizePosted(input.posted ?? [])?.latest;
+  const latest = sortPosted(input.posted ?? []).at(-1);
   if (latest !== undefined) {
-    const even = breakEvenFor(input.scenarios, input.prices, today);
-    if (even !== null && latest < even) out.push({ kind: "POSTED_BELOW_BREAK_EVEN", posted: latest, breakEven: even });
+    const even = breakEvenFor(input.scenarios, input.prices, today, latest.channel);
+    if (even !== null && latest.amount < even) out.push({ kind: "POSTED_BELOW_BREAK_EVEN", posted: latest.amount, breakEven: even });
   }
   const open = (input.offers ?? []).filter((o) => o.status === "OPEN");
   if (open.length > 0) {

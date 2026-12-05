@@ -22,7 +22,8 @@ export type ImportRowResult =
 
 export type ImportOutcome =
   | { ok: true; results: ImportRowResult[]; imported: number; rejected: number }
-  | { ok: false; status: 400 | 404 | 413; error: string };
+  | { ok: false; status: 400 | 413; error: string; code?: never }
+  | { ok: false; status: 404; error: string; code: "ITEM_NOT_FOUND" };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -76,7 +77,7 @@ export function importRecords(db: Db, body: unknown, route: "CLIP" | "EXTERNAL",
   }
   return db.transaction((tx): ImportOutcome => {
     const item = getItem(tx, false, itemId);
-    if (!item) return { ok: false, status: 404, error: "물건을 찾을 수 없습니다." };
+    if (!item) return { ok: false, status: 404, code: "ITEM_NOT_FOUND", error: "물건을 찾을 수 없습니다." };
 
     const results = records.map((record, index): ImportRowResult => {
       const conv = toPriceInputRaw(record);

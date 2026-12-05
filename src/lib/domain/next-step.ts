@@ -32,19 +32,24 @@ const NEXT_STEP_TARGET: Record<NextStepCode, string> = {
   DONE: "#result",
 };
 
+/** 앱 내부 경로에 목록에서 넘어온 조건을 한 개의 매개변수로 넣는다. */
+export function withInventoryList(path: string, listQuery: string): string {
+  if (!listQuery) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams({ list: listQuery })}`;
+}
+
 export function itemDetailHref(itemId: number, listQuery = ""): string {
-  return listQuery ? `/items/${itemId}?${new URLSearchParams({ list: listQuery })}` : `/items/${itemId}`;
+  return withInventoryList(`/items/${itemId}`, listQuery);
 }
 
 export function priceEditHref(itemId: number, priceId: number, listQuery = ""): string {
-  const path = `/items/${itemId}/prices/${priceId}/edit`;
-  return listQuery ? `${path}?${new URLSearchParams({ list: listQuery })}` : path;
+  return withInventoryList(`/items/${itemId}/prices/${priceId}/edit`, listQuery);
 }
 
 export function nextStepHref(itemId: number, step: NextStepCode, listQuery = ""): string {
   const target = NEXT_STEP_TARGET[step];
   if (target.startsWith("#")) return itemDetailHref(itemId, listQuery) + target;
-  return `/items/${itemId}${target}${listQuery ? `?${new URLSearchParams({ list: listQuery })}` : ""}`;
+  return withInventoryList(`/items/${itemId}${target}`, listQuery);
 }
 
 export function nextStep(s: NextStepInput): NextStepCode {

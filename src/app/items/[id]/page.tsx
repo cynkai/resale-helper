@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
 import { inventoryNavigation } from "@/lib/db/inventory";
 import { getItem } from "@/lib/db/repo";
-import { itemDetailHref } from "@/lib/domain/next-step";
+import { itemDetailHref, withInventoryList } from "@/lib/domain/next-step";
 import { CATEGORY_LABEL, ITEM_STATUS_LABEL } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
@@ -91,19 +91,21 @@ export default async function ItemPage({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
-          <Link href={`/items/${item.id}/edit`} className="btn">
+          <Link href={withInventoryList(`/items/${item.id}/edit`, listQuery)} className="btn">
             물건 수정
           </Link>
-          <Link href={`/items/${item.id}/summary`} className="btn">
+          <Link href={withInventoryList(`/items/${item.id}/summary`, listQuery)} className="btn">
             한 장 요약
           </Link>
           <form action={duplicateItemAction}>
+            {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}
             <input type="hidden" name="itemId" value={item.id} />
             <button type="submit" className="btn" title="물건 정보만 베껴 새 물건으로 등록합니다. 가격 자료와 계산은 베끼지 않습니다.">
               같은 물건 하나 더 등록
             </button>
           </form>
           <form action={deleteItemAction}>
+            {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}
             <input type="hidden" name="itemId" value={item.id} />
             <ConfirmSubmit message="이 물건을 휴지통으로 옮깁니다. 휴지통에서 되살리거나 완전히 지울 수 있습니다. 옮길까요?">물건 삭제</ConfirmSubmit>
           </form>

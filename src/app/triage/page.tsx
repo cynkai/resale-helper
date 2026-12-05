@@ -89,7 +89,7 @@ export default async function TriagePage({ searchParams }: { searchParams: Promi
       </p>
 
       <section aria-label="시간당 가치" className="card">
-        <TimeValueForm initial={timeValue} />
+        <TimeValueForm initial={timeValue} isDemo={demo} />
       </section>
 
       {rows.length > 0 || filterQuery || exportModeChanged ? (

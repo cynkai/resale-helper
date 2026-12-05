@@ -21,6 +21,48 @@ const DAANGN = "https://www.daangn.com/kr/buy-sell/%EA%B0%80%EC%83%81-x1-ab1cdef
 const JOONGNA = "https://web.joongna.com/product/123456789#popup-1";
 const BUNJANG = "https://m.bunjang.co.kr/products/987654321?ref_source=test";
 
+describe("같은 그래프에서 상품이 가리킨 판매 정보", () => {
+  const listing = { "@type": "Product", name: "그래프 매물", offers: { "@id": "#sale" } };
+  const sale = { "@id": "#sale", "@type": "Offer", price: 18000, priceCurrency: "KRW", availability: "SoldOut" };
+  const unrelated = { ...sale, "@id": "#other", price: 99000, availability: "InStock" };
+
+  it.each([JOONGNA, "https://used.example/item/3"])("상품이 가리킨 단일 판매가와 상태만 제안한다 (%s)", url => {
+    const canonical = new URL(url);
+    canonical.hash = "";
+    const graph = [unrelated, listing, { ...sale, "@id": `${canonical.href}#sale` }];
+    const draft = buildDraft(extract(page(ld({ "@graph": graph })), url), "2026-12-01");
+    expect(draft).toMatchObject({ amount: "18000", priceType: "SOLD_LISTING", memo: "그래프 매물" });
+  });
+
+  it.each([
+    [unrelated],
+    [sale, { ...sale, price: 25000 }],
+    [{ ...sale, "@type": "AggregateOffer" }],
+    [{ ...sale, "@type": undefined }],
+    [{ ...sale, url: "https://web.joongna.com/product/999" }],
+  ])("연결이 없거나 모호하거나 다른 매물이면 가격과 상태를 비운다", (...nodes) => {
+    const draft = buildDraft(extract(page(ld([listing, ...nodes])), JOONGNA), "2026-12-01");
+    expect(draft).toMatchObject({ amount: "", priceType: "" });
+  });
+
+  it("별도 그래프나 다른 문서의 번호가 같은 판매 정보를 사용하지 않는다", () => {
+    const remote = "https://other.example/item#sale";
+    for (const nodes of [
+      [{ "@graph": [listing] }, { "@graph": [sale] }],
+      [{ ...listing, offers: { "@id": remote } }, { ...sale, "@id": remote }],
+      [{ "@context": { "@base": "https://other.example/" }, "@graph": [listing, sale] }],
+    ]) {
+      const draft = buildDraft(extract(page(ld(nodes)), JOONGNA), "2026-12-01");
+      expect(draft).toMatchObject({ amount: "", priceType: "" });
+    }
+  });
+
+  it("HTML 기준 주소가 다른 페이지를 가리키면 조각 번호를 현재 매물에 연결하지 않는다", () => {
+    const doc = page('<base href="https://other.example/item">' + ld([listing, sale]));
+    expect(buildDraft(extract(doc, JOONGNA), "2026-12-01")).toMatchObject({ amount: "", priceType: "" });
+  });
+});
+
 describe("상품 유형 표기에 따른 매물 식별", () => {
   it.each([
     { type: "https://schema.org/Product" },

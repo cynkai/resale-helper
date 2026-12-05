@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "@/lib/db/client";
-import { createItem, deletePrice, getItem, insertPrice, listScenarios, listTrashedPrices, purgePrice, setPriceIncluded, trashItem, updatePrice } from "@/lib/db/repo";
+import { createItem, deletePrice, getItem, insertPrice, listScenarios, listTrashedPrices, purgePrice, scenarioEditRevision, setPriceIncluded, setPrimaryScenario, trashItem, updatePrice } from "@/lib/db/repo";
 import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
 import { validateItemInput } from "@/lib/domain/item-input";
 import { validatePriceInput } from "@/lib/domain/price-input";
@@ -28,11 +28,13 @@ function priceFixture(overrides: Parameters<typeof validatePriceInput>[0] = {}) 
   return result.value;
 }
 
-type Target = Parameters<typeof saveScenarioWithBasis>[1];
+type Target = Omit<Parameters<typeof saveScenarioWithBasis>[1], "expectedRevision"> & { expectedRevision?: string };
 type Basis = Parameters<typeof saveScenarioWithBasis>[2]["basis"];
 
 function save(target: Target, basis: Basis, costOverrides: { saleAmount?: number; shipping?: number } = {}) {
-  return saveScenarioWithBasis(connection.db, target, { ...COSTS, saleAmount: 9999, channel: "", basis, ...costOverrides }, TODAY);
+  const current = listScenarios(connection.db, target.itemId).find(row => row.id === target.scenarioId);
+  const expectedRevision = target.expectedRevision ?? (current ? scenarioEditRevision(current) : "");
+  return saveScenarioWithBasis(connection.db, { ...target, expectedRevision }, { ...COSTS, saleAmount: 9999, channel: "", basis, ...costOverrides }, TODAY);
 }
 
 function savedQuote() {
@@ -43,12 +45,22 @@ function savedQuote() {
   if (!inserted.ok) throw new Error("Missing price fixture");
   const basis = { kind: "record", id: inserted.id, revision: basisRevision(price.priceType, price.amountMinor), confirmed: false } as const;
   const target = { itemId: item.id, isDemo: false, scenarioId: null, method: "BUYBACK" } as const;
-  expect(save(target, basis)).toEqual({ ok: true });
+  expect(save(target, basis)).toMatchObject({ ok: true });
   const initial = listScenarios(db, item.id)[0]!;
   return { item, price, basis, initial, target: { ...target, scenarioId: initial.id } };
 }
 
 describe("판매 계산의 기준 자료 명시 확인", () => {
+  it("기준 계산 지정은 비용 편집을 허용하고, 비용이 바뀐 뒤의 예전 초안은 막는다", () => {
+    const { initial, target, basis } = savedQuote();
+    const opened = { ...target, expectedRevision: scenarioEditRevision(initial) };
+    setPrimaryScenario(connection.db, target.itemId, initial.id);
+    const saved = save(opened, basis, { shipping: 3500 });
+    expect(saved).toMatchObject({ ok: true, id: initial.id });
+    expect(save(opened, basis, { shipping: 1000 })).toMatchObject({ ok: false, stale: true });
+    expect(listScenarios(connection.db, target.itemId)).toMatchObject([{ shipping: 3500, isPrimary: true }]);
+  });
+
   it("가격 변경을 새로 확인하지 않고 저장하면 이전 금액과 비용을 유지한다", () => {
     const { db } = connection;
     const { item, price, initial, target, basis } = savedQuote();
@@ -58,7 +70,7 @@ describe("판매 계산의 기준 자료 명시 확인", () => {
     expect(save(target, basis, { shipping: 1700 })).toMatchObject({ ok: false, field: "basisPriceRecordId", refresh: true });
     expect(listScenarios(db, item.id)).toEqual([initial]);
 
-    expect(save(target, { ...basis, revision: basisRevision(price.priceType, 15000), confirmed: true }, { shipping: 1700 })).toEqual({ ok: true });
+    expect(save(target, { ...basis, revision: basisRevision(price.priceType, 15000), confirmed: true }, { shipping: 1700 })).toMatchObject({ ok: true });
     expect(listScenarios(db, item.id)).toMatchObject([{ saleAmount: 15000, basisPriceRecordId: basis.id, shipping: 1700 }]);
   });
 
@@ -87,7 +99,7 @@ describe("판매 계산의 기준 자료 명시 확인", () => {
     expect(save(target, { kind: "manual", confirmed: false })).toMatchObject({ ok: false, field: "basisPriceRecordId" });
     expect(listScenarios(db, item.id)).toMatchObject([{ saleAmount: 13000, basisPriceRecordId: null, basisPriceType: "BUYBACK_QUOTE" }]);
 
-    expect(save(target, { kind: "manual", confirmed: true }, { saleAmount: 11000 })).toEqual({ ok: true });
+    expect(save(target, { kind: "manual", confirmed: true }, { saleAmount: 11000 })).toMatchObject({ ok: true });
     expect(listScenarios(db, item.id)).toMatchObject([{ saleAmount: 11000, basisPriceRecordId: null, basisPriceType: null }]);
   });
 
@@ -95,7 +107,7 @@ describe("판매 계산의 기준 자료 명시 확인", () => {
     const { db } = connection;
     const { item, basis, target } = savedQuote();
     setPriceIncluded(db, item.id, basis.id, false);
-    expect(save(target, basis)).toEqual({ ok: true });
+    expect(save(target, basis)).toMatchObject({ ok: true });
     expect(listScenarios(db, item.id)).toMatchObject([{ saleAmount: 13000, basisPriceRecordId: basis.id }]);
 
     trashItem(db, false, item.id);
@@ -105,11 +117,11 @@ describe("판매 계산의 기준 자료 명시 확인", () => {
   it("다른 화면에서 계산의 기준을 바꾼 뒤에는 예전 입력이 자동으로 기준을 되돌리지 않는다", () => {
     const { db } = connection;
     const { item, basis, target } = savedQuote();
-    expect(save(target, { kind: "manual", confirmed: true }, { saleAmount: 11000 })).toEqual({ ok: true });
+    expect(save(target, { kind: "manual", confirmed: true }, { saleAmount: 11000 })).toMatchObject({ ok: true });
     expect(save(target, basis)).toMatchObject({ ok: false, field: "basisPriceRecordId" });
     expect(listScenarios(db, item.id)).toMatchObject([{ saleAmount: 11000, basisPriceRecordId: null }]);
 
-    expect(save(target, { ...basis, confirmed: true })).toEqual({ ok: true });
+    expect(save(target, { ...basis, confirmed: true })).toMatchObject({ ok: true });
     expect(save(target, { kind: "manual", confirmed: false }, { saleAmount: 11000 })).toMatchObject({ ok: false, field: "basisPriceRecordId" });
     expect(listScenarios(db, item.id)).toMatchObject([{ saleAmount: 13000, basisPriceRecordId: basis.id }]);
   });

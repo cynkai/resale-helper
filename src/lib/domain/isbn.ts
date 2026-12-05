@@ -1,3 +1,5 @@
+import { stripModelSeparators } from "./model-identifier";
+
 // ISBN-10 / ISBN-13 형식·체크섬 검증과 ISBN-13 정규화.
 
 export type IsbnResult =
@@ -61,6 +63,6 @@ export function normalizeIdentifier(raw: string | null | undefined): string | nu
   if (!raw) return null;
   const isbn = normalizeIsbn(raw);
   if (isbn.ok) return isbn.isbn13;
-  const s = raw.trim().replace(/[\s\-_]/g, "").toUpperCase();
+  const s = stripModelSeparators(raw).toUpperCase();
   return s.length > 0 ? s : null;
 }

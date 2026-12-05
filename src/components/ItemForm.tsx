@@ -6,6 +6,8 @@ import { saveItemAction, type FormState } from "@/app/actions";
 import { EditConflictNotice } from "./EditConflictNotice";
 import { IsbnScanner } from "./IsbnScanner";
 import { Field } from "./ui";
+import { itemDetailHref, withInventoryList } from "@/lib/domain/next-step";
+import { normalizeIsbn } from "@/lib/domain/isbn";
 import { lookupDeviceModel } from "@/lib/domain/model-lookup";
 import {
   CATEGORIES,
@@ -32,14 +34,17 @@ function modelFor(category: string | undefined, identifier = "") {
   if (category === "CONSOLE" || category === "ELECTRONICS") return lookupDeviceModel(category, identifier);
 }
 
-export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false }: {
+export function ItemForm({ initial, itemId, newItemMode, editRevision, hasSaleResult = false, listQuery = "" }: {
   initial: Record<string, string>;
   itemId?: number;
+  newItemMode?: "demo" | "real";
   editRevision?: string;
   hasSaleResult?: boolean;
+  listQuery?: string;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveItemAction, {});
   const [openedRevision] = useState(editRevision);
+  const [openedMode] = useState(state.values?.newItemMode ?? newItemMode);
   const base = state.values ?? initial;
   // 제어 입력: 카테고리에 따라 보이는 항목이 달라지고, 서지정보 조회 결과로 값을 채워야 한다.
   const [v, setV] = useState<Record<string, string>>(base);
@@ -51,6 +56,8 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
   const [lookup, setLookup] = useState<LookupState>({ kind: "idle" });
   const lookupRequest = useRef<AbortController | null>(null);
   const appliedModelName = useRef<string | null>(null);
+  const appliedBookFields = useRef<Record<string, string>>({});
+  const lookupEdits = useRef<Record<string, string>>({});
   useEffect(() => () => lookupRequest.current?.abort(), []);
   const e = state.errors ?? {};
   const isBook = v.category === "BOOK";
@@ -60,6 +67,24 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
   };
 
   function updateField(k: string, value: string) {
+    lookupEdits.current[k] = value;
+    delete appliedBookFields.current[k];
+    if (v.category === "BOOK" && (k === "identifier" || k === "category")) {
+      const before = normalizeIsbn(v.identifier ?? "");
+      const after = normalizeIsbn(k === "identifier" ? value : v.identifier ?? "");
+      const sameBook = (k !== "category" || value === "BOOK") && before.ok && after.ok && before.isbn13 === after.isbn13;
+      if (!sameBook) {
+        const applied = appliedBookFields.current;
+        appliedBookFields.current = {};
+        setV((current) => {
+          const next = { ...current };
+          for (const [field, previous] of Object.entries(applied)) {
+            if (next[field] === previous) next[field] = "";
+          }
+          return next;
+        });
+      }
+    }
     if (k === "name") appliedModelName.current = null;
     if (k === "identifier" || k === "category") {
       lookupRequest.current?.abort();
@@ -82,6 +107,7 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
     lookupRequest.current?.abort();
     const request = new AbortController();
     lookupRequest.current = request;
+    lookupEdits.current = {};
     setLookup({ kind: "loading" });
     try {
       const res = await fetch(`/api/books/lookup?isbn=${encodeURIComponent(v.identifier ?? "")}`, { signal: request.signal });
@@ -98,14 +124,16 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
       if (isbn13) setV((p) => ({ ...p, identifier: isbn13 }));
       if (json.status === "found" && json.data) {
         const d = json.data;
-        setV((current) => {
-          const next = { ...current };
-          const fields = { name: d.title, author: d.author, publisher: d.publisher, edition: d.edition };
-          for (const [field, value] of Object.entries(fields)) {
-            if (value != null && current[field] === v[field]) next[field] = value;
+        const filled: Record<string, string> = {};
+        const fields = { name: d.title, author: d.author, publisher: d.publisher, edition: d.edition };
+        for (const [field, value] of Object.entries(fields)) {
+          const currentValue = Object.hasOwn(lookupEdits.current, field) ? lookupEdits.current[field] : v[field];
+          if (value != null && currentValue === v[field] && currentValue !== value) {
+            filled[field] = value;
+            appliedBookFields.current[field] = value;
           }
-          return next;
-        });
+        }
+        setV((current) => ({ ...current, ...filled }));
         return setLookup({
           kind: "info",
           text: `${json.providerLabel}에서 서지정보를 가져왔습니다. 내 책의 제목·판본과 같은지 꼭 확인해 주세요. (가격 정보는 조회하지 않습니다)`,
@@ -138,16 +166,19 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
     />
   );
 
+  // 실패한 제출 뒤에도 select의 화면 값과 보존한 초안이 일치하도록 기본 초기화를 막는다.
   return (
-    <form action={action} className="space-y-4" noValidate>
+    <form action={action} onReset={event => event.preventDefault()} className="space-y-4" noValidate>
+      {openedMode ? <input type="hidden" name="newItemMode" value={openedMode} /> : null}
       {itemId !== undefined ? (
         <>
+          {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}
           <input type="hidden" name="id" value={itemId} />
           <input type="hidden" name="editRevision" value={openedRevision ?? ""} />
         </>
       ) : null}
       {state.stale && state.message && itemId !== undefined ? (
-        <EditConflictNotice message={state.message} href={`/items/${itemId}/edit`} />
+        <EditConflictNotice message={state.message} href={withInventoryList(`/items/${itemId}/edit`, listQuery)} />
       ) : state.message ? (
         <p role="alert" className="warn">
           {state.message}
@@ -348,7 +379,7 @@ export function ItemForm({ initial, itemId, editRevision, hasSaleResult = false 
         <button type="submit" className="btn-primary" disabled={pending || state.stale}>
           {pending ? "저장 중…" : "저장"}
         </button>
-        <Link href={itemId !== undefined ? `/items/${itemId}` : "/"} className="btn">
+        <Link href={itemId !== undefined ? itemDetailHref(itemId, listQuery) : "/"} className="btn">
           취소
         </Link>
       </div>

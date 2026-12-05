@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
-import { deleteTemplateAction } from "@/app/actions";
-import { ConfirmSubmit, TemplateForm } from "@/components/client-bits";
+import { TemplateForm } from "@/components/client-bits";
 import { ListingPriceNote } from "@/components/ListingPriceNote";
 import { RenderedTemplateBody } from "@/components/RenderedTemplateBody";
 import { Section } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
 import { readListingPrice } from "@/lib/db/listing-copy";
-import { getItem, listItems, listTemplates } from "@/lib/db/repo";
+import { getItem, listItems, listTemplates, libraryEditRevision } from "@/lib/db/repo";
 import { charCount } from "@/lib/domain/listing";
 import { renderTemplate, TEMPLATE_TOKENS } from "@/lib/domain/listing-template";
 import { isDemoMode } from "@/lib/mode";
@@ -52,7 +51,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
       </Section>
 
       <Section id="new" title="새 템플릿">
-        <TemplateForm initial={{}} />
+        <TemplateForm isDemo={demo} initial={{}} />
       </Section>
 
       <Section id="list" title={`내 템플릿 ${templates.length}개`}>
@@ -86,7 +85,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
           <ul className="divide-y divide-stone-200">
             {templates.map((t) => (
               <li key={t.id} className="space-y-3 py-4" data-testid={`template-${t.id}`}>
-                <TemplateForm templateId={t.id} initial={{ name: t.name, body: t.body }} />
+                <TemplateForm isDemo={demo} templateId={t.id} editRevision={libraryEditRevision(t)} initial={{ name: t.name, body: t.body }} />
                 {preview
                   ? (() => {
                       const r = renderTemplate(t.body, preview.item, preview.price.amount);
@@ -100,12 +99,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
                       );
                     })()
                   : null}
-                <form action={deleteTemplateAction}>
-                  <input type="hidden" name="templateId" value={t.id} />
-                  <ConfirmSubmit message={`‘${t.name}’ 템플릿을 지울까요?`} className="btn-danger px-2 py-1 text-xs">
-                    템플릿 지우기
-                  </ConfirmSubmit>
-                </form>
+
               </li>
             ))}
           </ul>

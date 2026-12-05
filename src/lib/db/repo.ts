@@ -27,6 +27,7 @@ import { basisIssues } from "../domain/scenario";
 import { todayYmd } from "../today";
 import { isSameListing } from "../domain/compare";
 import { normalizeIsbn } from "../domain/isbn";
+import { modelLookupKey } from "../domain/model-identifier";
 import type { CsvPrice, ExportRow } from "../domain/csv";
 import type { ValidCostPreset } from "../domain/cost-preset";
 import { ITEM_FIELDS, type ValidItemInput } from "../domain/item-input";
@@ -83,27 +84,21 @@ const fullItemSearchColumns = [
   items.memo,
 ];
 
-const modelCodeSeparators = [" ", "\t", "\n", "\r", "\f", "\v", "-", "_"];
-const modelCodeColumn = sql`upper(${modelCodeSeparators.reduce(
-  (identifier, separator) => sql`replace(${identifier}, ${separator}, '')`,
-  sql`${items.identifier}`,
-)})`;
-
 /** 전체 모델 코드의 표기만 비교한다. 접미사와 나머지 문자는 그대로 둔다. */
 function matchingModelCode(identifier: string): SQL | undefined {
-  const key = modelCodeSeparators.reduce((value, separator) => value.replaceAll(separator, ""), identifier);
-  if (!/^[!-~]+$/.test(key) || !/[a-z0-9]/i.test(key)) return;
-  return sql`${modelCodeColumn} = ${key.toUpperCase()}`;
+  const key = modelLookupKey(identifier);
+  if (!key) return;
+  return sql`model_lookup_key(${items.identifier}) = ${key}`;
 }
 
 function itemSearch(q: string | undefined, columns: typeof fullItemSearchColumns): SQL | undefined {
   const query = q?.trim();
   if (!query) return;
-  const pattern = `%${query.replace(/[!%_]/g, "!$&")}%`;
+  const pattern = `%${query.normalize("NFC").replace(/[!%_]/g, "!$&")}%`;
   const isbn = normalizeIsbn(query);
   const modelCode = matchingModelCode(query);
   return or(
-    ...columns.map((column) => sql`${column} like ${pattern} escape '!'`),
+    ...columns.map((column) => sql`text_nfc(${column}) like ${pattern} escape '!'`),
     isbn.ok ? and(eq(items.category, "BOOK"), eq(items.identifier, isbn.isbn13)) : undefined,
     modelCode ? and(inArray(items.category, ["CONSOLE", "ELECTRONICS"]), modelCode) : undefined,
   );
@@ -137,7 +132,7 @@ export function listItems(db: Db, isDemo: boolean, f: ItemFilter = {}) {
 }
 
 /** 가져오기 대상 선택에 필요한 실제 물건 정보만 최근 수정 순으로 반환한다. */
-export function listImportTargets(db: Db, q: string) {
+export function listImportTargets(db: Db, q: string | number) {
   return db
     .select({
       id: items.id,
@@ -148,7 +143,7 @@ export function listImportTargets(db: Db, q: string) {
       status: items.status,
     })
     .from(items)
-    .where(and(live(false), itemSearch(q, basicItemSearchColumns)))
+    .where(and(live(false), typeof q === "number" ? eq(items.id, q) : itemSearch(q, basicItemSearchColumns)))
     .orderBy(desc(items.updatedAt), desc(items.id))
     .limit(50)
     .all();
@@ -334,11 +329,11 @@ export function listAllItems(db: Db, isDemo: boolean): Item[] {
 /** 휴지통에 없는 가격 자료. 비교·점검·내보내기 등 자료를 읽는 곳은 모두 이 조건을 쓴다. */
 const livePrice = isNull(priceRecords.deletedAt);
 
-export function listPrices(db: Db, itemId: number): PriceRecord[] {
+export function listPrices(db: Db, itemId: number, isDemo?: boolean): PriceRecord[] {
   return db
     .select()
     .from(priceRecords)
-    .where(and(eq(priceRecords.itemId, itemId), livePrice))
+    .where(and(eq(priceRecords.itemId, itemId), livePrice, isDemo === undefined ? undefined : eq(priceRecords.isDemo, isDemo)))
     .orderBy(asc(priceRecords.priceType), desc(priceRecords.checkedDate), asc(priceRecords.id))
     .all();
 }
@@ -651,20 +646,29 @@ export type ScenarioInput = {
   memo: string | null;
 };
 
+/** 기준 계산 지정과 수정 시각은 비용 편집 폼에서 덮어쓰지 않는다. */
+export function scenarioEditRevision(scenario: ScenarioInput & { id: number; channel: string }): string {
+  const edited = editFields(scenario, [
+    "id", "channel", "saleAmount", "basisPriceRecordId", "basisPriceType", "feeMode", "feeAmount", "feeRateBp",
+    "shipping", "packing", "transport", "expectedMinutes", "memo",
+  ]);
+  return createHash("sha256").update(JSON.stringify(edited)).digest("hex");
+}
+
 /** 입력한 순서대로. */
 export function listScenarios(db: Db, itemId: number) {
   return db.select().from(costScenarios).where(eq(costScenarios.itemId, itemId)).orderBy(asc(costScenarios.id)).all();
 }
 
 /** 같은 방식·같은 판매처 이름의 계산이 있으면 고치고 없으면 만든다. */
-export function upsertScenario(db: Db, itemId: number, method: SaleMethod, v: ScenarioInput, channel = ""): void {
-  db.insert(costScenarios)
+export function upsertScenario(db: Db, itemId: number, method: SaleMethod, v: ScenarioInput, channel = ""): number {
+  return db.insert(costScenarios)
     .values({ ...v, itemId, method, channel })
     .onConflictDoUpdate({
       target: [costScenarios.itemId, costScenarios.method, costScenarios.channel],
       set: { ...v, updatedAt: now },
     })
-    .run();
+    .returning({ id: costScenarios.id }).get().id;
 }
 
 /** 저장된 계산을 고친다(판매처 이름도 바꿀 수 있다). 이름이 겹치는지는 호출하는 쪽에서 먼저 확인한다. */
@@ -737,16 +741,28 @@ export function listChannelNames(db: Db, isDemo: boolean): string[] {
   return [...new Set([...a, ...b].map((r) => r.c).filter((c) => c !== ""))].sort((x, y) => x.localeCompare(y, "ko"));
 }
 
+/** 다른 화면의 선택을 덮어쓰지 않도록 선택 당시 값만 대조한다. */
+export function chosenMethodRevision(item: Item): string {
+  return createHash("sha256").update(JSON.stringify([
+    item.id, item.isDemo, item.chosenMethod, item.chosenChannel, item.chosenSaleAmount, item.chosenNetAmount, item.chosenEstimate, item.chosenAt,
+  ])).digest("hex");
+}
+
 export function setChosenMethod(
   db: Db,
   isDemo: boolean,
   itemId: number,
   scenarioId: number | null,
   today = todayYmd(),
-): void {
-  db.transaction((tx) => {
+  expectedRevision?: string,
+  expectedChoice?: string,
+): boolean {
+  return db.transaction((tx) => {
+    const item = getItem(tx, isDemo, itemId);
+    if (!item || (expectedChoice !== undefined && chosenMethodRevision(item) !== expectedChoice)) return false;
     const sc = scenarioId === null ? undefined : tx.select().from(costScenarios)
       .where(and(eq(costScenarios.id, scenarioId), eq(costScenarios.itemId, itemId))).get();
+    if (expectedRevision !== undefined && scenarioId !== null && (!sc || scenarioEditRevision(sc) !== expectedRevision)) return false;
     if (scenarioId !== null && !sc) throw new Error("먼저 이 방식의 금액과 비용을 저장해 주세요.");
     if (sc) {
       const basis = sc.basisPriceRecordId === null ? undefined : getPrice(tx, itemId, sc.basisPriceRecordId);
@@ -764,6 +780,7 @@ export function setChosenMethod(
       })
       .where(and(eq(items.id, itemId), live(isDemo)))
       .run();
+    return true;
   }, { behavior: "immediate" });
 }
 
@@ -1004,23 +1021,41 @@ export function listCostPresets(db: Db, isDemo: boolean) {
   return db.select().from(costPresets).where(eq(costPresets.isDemo, isDemo)).orderBy(asc(costPresets.id)).all();
 }
 
-export type PresetSaveResult = { ok: true; id: number } | { ok: false; reason: "DUPLICATE_NAME" | "NOT_FOUND" };
-
-/** id가 있으면 고치고 없으면 만든다. 같은 모드에 같은 이름이 있으면 저장하지 않는다. */
-export function saveCostPreset(db: Db, isDemo: boolean, id: number | null, v: ValidCostPreset): PresetSaveResult {
-  const all = listCostPresets(db, isDemo);
-  const same = all.find((p) => p.name === v.name);
-  if (same && same.id !== id) return { ok: false, reason: "DUPLICATE_NAME" };
-  if (id === null) {
-    return { ok: true, id: db.insert(costPresets).values({ ...v, isDemo }).returning({ id: costPresets.id }).get().id };
-  }
-  if (!all.some((p) => p.id === id)) return { ok: false, reason: "NOT_FOUND" };
-  db.update(costPresets).set({ ...v, updatedAt: now }).where(and(eq(costPresets.id, id), eq(costPresets.isDemo, isDemo))).run();
-  return { ok: true, id };
+function getCostPreset(db: Db, isDemo: boolean, id: number) {
+  return db.select().from(costPresets).where(and(eq(costPresets.id, id), eq(costPresets.isDemo, isDemo))).get();
 }
 
-export function deleteCostPreset(db: Db, isDemo: boolean, id: number): void {
-  db.delete(costPresets).where(and(eq(costPresets.id, id), eq(costPresets.isDemo, isDemo))).run();
+export function libraryEditRevision(row: typeof costPresets.$inferSelect | typeof listingTemplates.$inferSelect): string {
+  const content = "body" in row ? ["template", row.body] : ["preset", row.feeMode, row.feeAmount, row.feeRateBp,
+    row.shipping, row.packing, row.transport, row.expectedMinutes];
+  return createHash("sha256").update(JSON.stringify([row.id, row.isDemo, row.name, ...content])).digest("hex");
+}
+
+export type PresetSaveResult = { ok: true; id: number; revision: string } | { ok: false; reason: "DUPLICATE_NAME" | "NOT_FOUND" | "CHANGED" };
+
+/** id가 있으면 고치고 없으면 만든다. 같은 모드에 같은 이름이 있으면 저장하지 않는다. */
+export function saveCostPreset(db: Db, isDemo: boolean, id: number | null, v: ValidCostPreset, expectedRevision?: string): PresetSaveResult {
+  return db.transaction((tx): PresetSaveResult => {
+    const before = id === null ? undefined : getCostPreset(tx, isDemo, id);
+    if (id !== null && !before) return { ok: false, reason: "NOT_FOUND" };
+    if (before && expectedRevision !== undefined && libraryEditRevision(before) !== expectedRevision) return { ok: false, reason: "CHANGED" };
+    const named = tx.select({ id: costPresets.id }).from(costPresets)
+      .where(and(eq(costPresets.isDemo, isDemo), eq(costPresets.name, v.name))).get();
+    if (named && named.id !== id) return { ok: false, reason: "DUPLICATE_NAME" };
+    const saved = id === null
+      ? tx.insert(costPresets).values({ ...v, isDemo }).returning().get()
+      : tx.update(costPresets).set({ ...v, updatedAt: now }).where(and(eq(costPresets.id, id), eq(costPresets.isDemo, isDemo))).returning().get();
+    return { ok: true, id: saved.id, revision: libraryEditRevision(saved) };
+  }, { behavior: "immediate" });
+}
+
+export function deleteCostPreset(db: Db, isDemo: boolean, id: number, expectedRevision?: string): boolean {
+  return db.transaction(tx => {
+    const before = getCostPreset(tx, isDemo, id);
+    if (!before || (expectedRevision !== undefined && libraryEditRevision(before) !== expectedRevision)) return false;
+    tx.delete(costPresets).where(and(eq(costPresets.id, id), eq(costPresets.isDemo, isDemo))).run();
+    return true;
+  }, { behavior: "immediate" });
 }
 
 // ---- 판매글 템플릿 ----
@@ -1033,22 +1068,31 @@ export function getTemplate(db: Db, isDemo: boolean, id: number) {
   return db.select().from(listingTemplates).where(and(eq(listingTemplates.id, id), eq(listingTemplates.isDemo, isDemo))).get();
 }
 
-export type TemplateSaveResult = { ok: true; id: number } | { ok: false; reason: "DUPLICATE_NAME" | "NOT_FOUND" };
+export type TemplateSaveResult = { ok: true; id: number; revision: string } | { ok: false; reason: "DUPLICATE_NAME" | "NOT_FOUND" | "CHANGED" };
 
 /** id가 있으면 고치고 없으면 만든다. 같은 모드에 같은 이름이 있으면 저장하지 않는다. */
-export function saveTemplate(db: Db, isDemo: boolean, id: number | null, v: { name: string; body: string }): TemplateSaveResult {
-  const same = listTemplates(db, isDemo).find((t) => t.name === v.name);
-  if (same && same.id !== id) return { ok: false, reason: "DUPLICATE_NAME" };
-  if (id === null) {
-    return { ok: true, id: db.insert(listingTemplates).values({ ...v, isDemo }).returning({ id: listingTemplates.id }).get().id };
-  }
-  if (!getTemplate(db, isDemo, id)) return { ok: false, reason: "NOT_FOUND" };
-  db.update(listingTemplates).set({ ...v, updatedAt: now }).where(and(eq(listingTemplates.id, id), eq(listingTemplates.isDemo, isDemo))).run();
-  return { ok: true, id };
+export function saveTemplate(db: Db, isDemo: boolean, id: number | null, v: { name: string; body: string }, expectedRevision?: string): TemplateSaveResult {
+  return db.transaction((tx): TemplateSaveResult => {
+    const before = id === null ? undefined : getTemplate(tx, isDemo, id);
+    if (id !== null && !before) return { ok: false, reason: "NOT_FOUND" };
+    if (before && expectedRevision !== undefined && libraryEditRevision(before) !== expectedRevision) return { ok: false, reason: "CHANGED" };
+    const named = tx.select({ id: listingTemplates.id }).from(listingTemplates)
+      .where(and(eq(listingTemplates.isDemo, isDemo), eq(listingTemplates.name, v.name))).get();
+    if (named && named.id !== id) return { ok: false, reason: "DUPLICATE_NAME" };
+    const saved = id === null
+      ? tx.insert(listingTemplates).values({ ...v, isDemo }).returning().get()
+      : tx.update(listingTemplates).set({ ...v, updatedAt: now }).where(and(eq(listingTemplates.id, id), eq(listingTemplates.isDemo, isDemo))).returning().get();
+    return { ok: true, id: saved.id, revision: libraryEditRevision(saved) };
+  }, { behavior: "immediate" });
 }
 
-export function deleteTemplate(db: Db, isDemo: boolean, id: number): void {
-  db.delete(listingTemplates).where(and(eq(listingTemplates.id, id), eq(listingTemplates.isDemo, isDemo))).run();
+export function deleteTemplate(db: Db, isDemo: boolean, id: number, expectedRevision?: string): boolean {
+  return db.transaction(tx => {
+    const before = getTemplate(tx, isDemo, id);
+    if (!before || (expectedRevision !== undefined && libraryEditRevision(before) !== expectedRevision)) return false;
+    tx.delete(listingTemplates).where(and(eq(listingTemplates.id, id), eq(listingTemplates.isDemo, isDemo))).run();
+    return true;
+  }, { behavior: "immediate" });
 }
 
 // ---- 사용자 설정 ----

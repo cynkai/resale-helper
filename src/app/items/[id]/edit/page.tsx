@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { ItemForm } from "@/components/ItemForm";
+import { inventoryListContext } from "@/lib/db/inventory";
 import { getDb } from "@/lib/db/client";
 import { getItem, getSaleResult, itemEditRevision } from "@/lib/db/repo";
 import { isDemoMode } from "@/lib/mode";
@@ -14,10 +15,12 @@ export default async function EditItemPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<Record<string, string | undefined>>;
+  searchParams: Promise<{ copied?: string; list?: string | string[] }>;
 }) {
   const { id } = await params;
-  const copied = (await searchParams).copied === "1";
+  const sp = await searchParams;
+  const copied = sp.copied === "1";
+  const { listQuery } = inventoryListContext(sp.list);
   const item = /^\d+$/.test(id) ? getItem(getDb(), await isDemoMode(), Number(id)) : undefined;
   if (!item) notFound();
   const initial: Record<string, string> = {};
@@ -33,7 +36,7 @@ export default async function EditItemPage({
         </p>
       ) : null}
       <div className="card">
-        <ItemForm key={item.id} initial={initial} itemId={item.id} editRevision={itemEditRevision(item)} hasSaleResult={Boolean(getSaleResult(getDb(), item.id))} />
+        <ItemForm key={item.id} initial={initial} itemId={item.id} listQuery={listQuery} editRevision={itemEditRevision(item)} hasSaleResult={Boolean(getSaleResult(getDb(), item.id))} />
       </div>
     </div>
   );

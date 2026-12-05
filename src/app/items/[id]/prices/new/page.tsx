@@ -54,13 +54,12 @@ export default async function NewPricePage({
           itemId={item.id}
           listQuery={listQuery}
           sourceNames={sourceNames}
+          referenceItem={{ identifier: item.identifier, condition: item.condition }}
           initial={{
             priceType: carriedType,
             currency: carriedCurrency,
             sourceName: carriedSource,
             checkedDate: todayYmd(),
-            productIdentifier: item.identifier ?? "",
-            condition: item.condition,
             bundleType: "SINGLE",
             shippingIncluded: "UNKNOWN",
           }}

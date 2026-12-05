@@ -22,8 +22,8 @@ export function contentSecurityPolicy(nonce: string, isDev: boolean): string {
 export const STATIC_SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
-  // 원문 URL을 눌러 매물 사이트로 나갈 때 이 앱의 주소(물건 번호 등)를 넘기지 않는다.
-  "Referrer-Policy": "no-referrer",
+  // 브라우저 기본 폼은 같은 출처로 제출할 수 있고, 다른 출처로 이동할 때는 앱 주소를 보내지 않는다.
+  "Referrer-Policy": "same-origin",
   "Cross-Origin-Opener-Policy": "same-origin",
   // 다른 웹사이트가 <img>·<script> 같은 태그로 이 앱의 응답(백업 파일, 내보내기 등)을 끌어다 쓰지 못하게 한다.
   // 본문은 원래도 동일 출처 정책으로 읽을 수 없지만, 브라우저가 응답 자체를 넘겨주지 않게 해 부채널을 한 번 더 막는다.

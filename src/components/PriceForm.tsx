@@ -13,6 +13,7 @@ import {
   CONDITION_LABEL,
   CURRENCIES,
   PRICE_TYPE_INFO,
+  type Condition,
   type PriceType,
 } from "@/lib/domain/types";
 
@@ -24,6 +25,7 @@ export function PriceForm({
   priceId,
   editRevision,
   initial,
+  referenceItem,
   sourceNames = [],
   listQuery = "",
 }: {
@@ -31,6 +33,7 @@ export function PriceForm({
   priceId?: number;
   editRevision?: string;
   initial: Record<string, string>;
+  referenceItem?: { identifier: string | null; condition: Condition };
   /** 전에 쓴 출처 이름(제안만, 고르지 않아도 된다). */
   sourceNames?: string[];
   listQuery?: string;
@@ -185,15 +188,20 @@ export function PriceForm({
       </Field>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="상품 식별정보 (ISBN·모델명)" name="productIdentifier" error={e.productIdentifier} hint="내 물건과 다르면 비교에서 제외됩니다.">
-          {input("productIdentifier")}
+        <Field label="상품 식별정보 (ISBN·모델명)" name="productIdentifier" error={e.productIdentifier} hint="매물에서 확인한 식별정보를 입력하세요. 내 물건과 다르면 비교에서 제외됩니다.">
+          {input("productIdentifier", { list: referenceItem?.identifier ? "item-identifier" : undefined })}
+          {referenceItem?.identifier ? (
+            <datalist id="item-identifier">
+              <option value={referenceItem.identifier} label="내 물건의 식별정보" />
+            </datalist>
+          ) : null}
         </Field>
-        <Field label="상태" name="condition" error={e.condition} hint="내 물건과 상태가 다르면 비교에서 제외됩니다.">
+        <Field label="상태" name="condition" error={e.condition} hint="매물에서 확인한 상태를 고르세요. 내 물건과 상태가 다르면 비교에서 제외됩니다.">
           <select id="condition" name="condition" className="input" defaultValue={v.condition ?? ""}>
             <option value="">모름</option>
             {CONDITIONS.map((c) => (
               <option key={c} value={c}>
-                {CONDITION_LABEL[c]}
+                {CONDITION_LABEL[c]}{c === referenceItem?.condition ? " (내 물건 상태)" : ""}
               </option>
             ))}
           </select>
@@ -228,7 +236,7 @@ export function PriceForm({
         </Field>
       </div>
 
-      {isQuote ? (
+      <fieldset hidden={!isQuote} disabled={!isQuote}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="견적 유효기간" name="quoteValidUntil" error={e.quoteValidUntil} hint="지나면 ‘만료’로 표시되고 비교에서 제외됩니다.">
             {input("quoteValidUntil", { type: "date" })}
@@ -237,9 +245,9 @@ export function PriceForm({
             {input("deductionTerms", { placeholder: "예: 필기 발견 시 감액" })}
           </Field>
         </div>
-      ) : null}
+      </fieldset>
 
-      <details className="rounded-md border border-stone-200 p-3">
+      <details className="rounded-md border border-stone-200 p-3" open={Boolean(e.externalId || e.tradeDate || e.components || e.verificationMethod)}>
         <summary className="cursor-pointer text-sm font-medium">추가 정보 (선택)</summary>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           <Field label="출처의 매물 번호" name="externalId" error={e.externalId} hint="같은 매물을 두 번 넣는 것을 막아 줍니다.">

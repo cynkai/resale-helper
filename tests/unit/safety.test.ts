@@ -401,8 +401,8 @@ describe("가져오기 API 본문 처리", () => {
     withDb((db, itemId) => {
       seedDemo(db, TODAY);
       const demoId = listItems(db, true)[0]!.item.id;
-      expect(importRecords(db, { itemId: demoId, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404 });
-      expect(importRecords(db, { itemId: 999999, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404 });
+      expect(importRecords(db, { itemId: demoId, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404, code: "ITEM_NOT_FOUND" });
+      expect(importRecords(db, { itemId: 999999, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404, code: "ITEM_NOT_FOUND" });
       expect(importRecords(db, { itemId: String(itemId), records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 400 });
       expect(importRecords(db, { itemId, records: [] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 400 });
       expect(importRecords(db, [rec()], "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 400 });
@@ -425,7 +425,7 @@ describe("보안 헤더", () => {
     expect(prod).not.toMatch(/https?:|\*/); // 외부 출처·와일드카드 없음
     // 개발 모드에서만 eval을 허용한다
     expect(contentSecurityPolicy("abc123", true)).toContain("'unsafe-eval'");
-    expect(STATIC_SECURITY_HEADERS).toMatchObject({ "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" });
+    expect(STATIC_SECURITY_HEADERS).toMatchObject({ "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff" });
   });
 });
 
