@@ -16,6 +16,7 @@ import { PHOTO_ERROR_MESSAGE, PHOTO_MAX_BYTES } from "@/lib/domain/photo";
 import { processPhoto } from "@/lib/photos/process";
 import * as repo from "@/lib/db/repo";
 import { processCsvImport, readCsvUpload, type CsvImportState } from "@/lib/db/csv-import";
+import { LISTING_CONFLICT_MESSAGE } from "@/lib/domain/compare";
 import { ITEM_FIELDS, validateItemInput, type ItemInputRaw } from "@/lib/domain/item-input";
 import { parseAmount, parsePercentToBp } from "@/lib/domain/money";
 import { itemDetailHref, withInventoryList } from "@/lib/domain/next-step";
@@ -242,7 +243,7 @@ export async function savePriceAction(_prev: FormState, fd: FormData): Promise<F
       case "CHANGED":
         return { stale: true, message: "다른 탭에서 가격 자료가 바뀌었습니다. 입력한 내용은 이 화면에 남아 있습니다.", values: values(fd) };
       case "CONFLICT":
-        return { values: values(fd), message: "출처 ID와 원문 URL이 서로 다른 자료를 가리킵니다(휴지통 포함). 입력한 ID와 URL을 확인해 주세요." };
+        return { values: values(fd), message: LISTING_CONFLICT_MESSAGE };
       case "DUPLICATE":
         return {
           values: values(fd),

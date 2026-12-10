@@ -318,6 +318,28 @@ describe("가져오기 API 본문 처리", () => {
     });
   });
 
+  it("직접 담기와 외부 수집의 한글 출처 표기가 달라도 같은 매물 번호를 두 번 저장하지 않는다", () => {
+    withDb((db, itemId) => {
+      const source = "가상 장터";
+      const first = importRecords(db, { itemId, records: [rec({ source_name: source.normalize("NFD") })] }, "CLIP", TODAY);
+      if (!first.ok || !first.results[0]?.ok) throw new Error("Missing price fixture");
+      const savedId = first.results[0].id;
+
+      const next = importRecords(db, { itemId, records: [
+        rec({ source_name: source, amount: 13000 }),
+        rec({ source_name: "다른 장터" }),
+        rec({ source_name: source, external_id: "x-1" }),
+      ] }, "EXTERNAL", TODAY);
+
+      expect(next).toMatchObject({ ok: true, imported: 2, rejected: 1, results: [
+        { ok: false, duplicateOf: savedId, changed: true }, { ok: true }, { ok: true },
+      ] });
+      expect(listPrices(db, itemId).find((p) => p.id === savedId)).toMatchObject({
+        amountMinor: 12000, sourceName: source.normalize("NFD"),
+      });
+    });
+  });
+
   it("중복이면 저장하지 않되, 어느 자료와 겹치는지와 가격·유형이 달라졌는지를 알려 준다(저장된 금액은 돌려주지 않음)", () => {
     withDb((db, itemId) => {
       const first = importRecords(db, { itemId, records: [rec()] }, "CLIP", TODAY);

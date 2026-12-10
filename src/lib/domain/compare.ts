@@ -3,6 +3,7 @@
 
 import { normalizeIdentifier } from "./isbn";
 import { medianInt } from "./money";
+import { channelKey } from "./review";
 import {
   MIN_SAMPLES_FOR_SUMMARY,
   PRICE_TYPES,
@@ -169,20 +170,16 @@ export function buildComparison<R extends ComparableRecord>(
 
 export type DedupKeyed = { sourceName: string; externalId: string | null; normalizedUrl: string | null };
 
-function sourceKey(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, " ");
-}
+export const LISTING_CONFLICT_MESSAGE = "출처와 매물 번호 또는 원문 URL에 일치하는 자료가 여러 건입니다(충돌, 휴지통 포함). 기존 기록에서 매물 번호와 주소를 확인해 주세요.";
 
 /**
  * 같은 매물인지 판단한다. 출처+외부 ID가 같거나 정규화 URL이 같을 때만 중복이다.
  * 금액·날짜가 같다는 이유만으로는 중복으로 보지 않는다.
  */
 export function isSameListing(a: DedupKeyed, b: DedupKeyed): boolean {
-  if (a.externalId && b.externalId && sourceKey(a.sourceName) === sourceKey(b.sourceName)) {
-    if (a.externalId.trim() === b.externalId.trim()) return true;
-  }
-  if (a.normalizedUrl && b.normalizedUrl && a.normalizedUrl === b.normalizedUrl) return true;
-  return false;
+  if (a.normalizedUrl && a.normalizedUrl === b.normalizedUrl) return true;
+  if (!a.externalId || !b.externalId) return false;
+  return a.externalId.trim() === b.externalId.trim() && channelKey(a.sourceName) === channelKey(b.sourceName);
 }
 
 // ---- 목록 보기 순서 ----

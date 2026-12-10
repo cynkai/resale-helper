@@ -2,6 +2,7 @@
 
 import type { Db } from "../db/client";
 import { getItem, insertPrice } from "../db/repo";
+import { LISTING_CONFLICT_MESSAGE } from "../domain/compare";
 import { CSV_COLUMNS } from "../domain/csv";
 import { validatePriceInput, type PriceField, type PriceInputRaw } from "../domain/price-input";
 
@@ -88,7 +89,7 @@ export function importRecords(db: Db, body: unknown, route: "CLIP" | "EXTERNAL",
       const saved = insertPrice(tx, item, v.value, route);
       if (saved.ok) return { index, ok: true, id: saved.id };
       if (saved.reason === "CONFLICT") {
-        return { index, ok: false, error: "출처 ID와 원문 URL이 서로 다른 자료를 가리킵니다(휴지통 포함). 저장하지 않았습니다. 보낸 ID와 URL을 확인해 주세요." };
+        return { index, ok: false, error: LISTING_CONFLICT_MESSAGE };
       }
       if (saved.inTrash) {
         // 휴지통의 자료는 고칠 수 없으므로 수정 화면 번호(duplicateOf)를 주지 않는다.

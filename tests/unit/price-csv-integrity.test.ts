@@ -25,6 +25,33 @@ function csvRow(id: string, url: string) {
 }
 
 describe("CSV 매물 식별 충돌", () => {
+  it("같은 파일에서 한글 출처 조합 방식만 다른 매물은 한 건만 가져온다", () => {
+    const item = itemFixture();
+    const source = "가상 장터";
+    const csv = [HEADER,
+      `ASKING,12000,${source},${TODAY},A,`,
+      `ASKING,13000,${source.normalize("NFD")},${TODAY},A,`,
+    ].join("\n");
+
+    const plan = planCsvImport(csv, TODAY, [], item);
+    const imported = importPrices(connection.db, item, plan.valid.map(({ value }) => value));
+
+    expect(plan.errors).toEqual([{ line: 3, messages: [expect.stringContaining("중복")] }]);
+    expect(imported).toBe(1);
+    expect(listPricesForDedup(connection.db, item.id)).toMatchObject([{ sourceName: source, amountMinor: 12000 }]);
+  });
+
+  it("예전 자료에 같은 매물 번호가 두 표기로 남아 있으면 URL 없이도 충돌로 알린다", () => {
+    const source = "가상 장터";
+    const existing = [source, source.normalize("NFD")].map((sourceName) => ({ sourceName, externalId: "A", normalizedUrl: null }));
+    const csv = [HEADER, `ASKING,13000,${source},${TODAY},A,`].join("\n");
+
+    const plan = planCsvImport(csv, TODAY, existing, itemFixture());
+
+    expect(plan.valid).toEqual([]);
+    expect(plan.errors).toEqual([{ line: 2, messages: [expect.stringContaining("충돌")] }]);
+  });
+
   it("로컬 상대 경로로 열리는 원문 URL은 건너뛰고 절대 주소만 가져온다", () => {
     // Given
     const item = itemFixture();
