@@ -49,6 +49,19 @@ export function findProducts(doc: Document): ProductNode[] {
   return out;
 }
 
+function documentBaseUrl(doc: Document, pageUrl: string): URL {
+  const page = new URL(pageUrl);
+  // 실제 문서는 CSP 등 브라우저가 적용한 기준 주소를 따른다.
+  if (cleanUrl(new URL(doc.URL)) === cleanUrl(page)) return new URL(doc.baseURI);
+  // 별도로 파싱한 문서는 주어진 매물 주소를 기준으로 해석한다.
+  try {
+    return new URL(doc.querySelector("base[href]")?.getAttribute("href") ?? "", page);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return page;
+  }
+}
+
 function pageFragment(id: unknown, base: URL, pageUrl: string): string | null {
   if (typeof id !== "string" || !id.trim()) return null;
   try {
@@ -67,12 +80,7 @@ function singleOffer({ product, peers }: ProductNode, doc: Document, pageUrl: st
   if (Array.isArray(offers) && offers.length !== 1) return null;
   let offer: unknown = Array.isArray(offers) ? offers[0] : offers;
   if (isObj(offer) && Object.keys(offer).length === 1 && "@id" in offer) {
-    let base: URL;
-    try {
-      base = new URL(doc.querySelector("base[href]")?.getAttribute("href") ?? "", pageUrl);
-    } catch {
-      return null;
-    }
+    const base = documentBaseUrl(doc, pageUrl);
     const id = pageFragment(offer["@id"], base, pageUrl);
     if (!id) return null;
     const matches = peers.filter((node): node is Json => isObj(node) && pageFragment(node["@id"], base, pageUrl) === id);
@@ -147,7 +155,7 @@ export function readProduct(doc: Document, base: Pick<ClipResult, "sourceName" |
     let matches = false;
     if (typeof address === "string" && address.trim()) {
       try {
-        const linkedUrl = new URL(address, base.url);
+        const linkedUrl = new URL(address, documentBaseUrl(doc, base.url));
         const identityProblem = base.externalId === null ? identityLossReason(linkedUrl) : null;
         if (identityProblem) {
           result.url = "";
