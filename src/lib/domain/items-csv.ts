@@ -34,7 +34,9 @@ export type ItemIdentity = { category: string; name: string; identifier: string 
 
 /** 같은 물건으로 보는 기준: 카테고리와 이름, 식별자(ISBN·모델명)가 모두 같다. */
 export function isSameItem(a: ItemIdentity, b: ItemIdentity): boolean {
-  return a.category === b.category && a.name === b.name && (a.identifier ?? "") === (b.identifier ?? "");
+  return a.category === b.category
+    && a.name.normalize("NFC") === b.name.normalize("NFC")
+    && (a.identifier ?? "").normalize("NFC") === (b.identifier ?? "").normalize("NFC");
 }
 
 export type ItemsCsvPlan = CsvPlan<ValidItemInput>;

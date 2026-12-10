@@ -36,6 +36,41 @@ async function run(
 }
 
 describe("CSV 미리보기 후 가져오기", () => {
+  it("직접 등록한 같은 물건 두 개는 유지하고 같은 CSV의 추가 등록만 막는다", async () => {
+    // Given: 같은 모델을 두 개 소유해 직접 각각 등록했다.
+    const first = item("소유한 게임기".normalize("NFD"));
+    const second = item("소유한 게임기");
+
+    // When: 두 물건과 같은 이름의 CSV를 가져온다.
+    const result = await run(ITEMS, `${ITEM_HEADER}\nCONSOLE,소유한 게임기,GOOD`);
+
+    // Then: 직접 등록한 두 물건의 ID와 원문은 그대로이며 추가 행만 건너뛴다.
+    expect(result).toMatchObject({ imported: 0, rowErrors: [{ line: 2 }] });
+    expect(listAllItems(connection.db, false).map(({ id, name }) => ({ id, name }))).toEqual([
+      { id: first, name: "소유한 게임기".normalize("NFD") },
+      { id: second, name: "소유한 게임기" },
+    ]);
+  });
+
+  it.each(["NFC", "NFD"] as const)("%s 물건을 가져온 뒤 한글 조합 방식만 바뀐 CSV는 중복 등록하지 않는다", async (form) => {
+    // Given: 이름과 모델명에 한글이 있는 물건을 이미 가져왔다.
+    const header = `${ITEM_HEADER},identifier`;
+    const original = `CONSOLE,게임기,GOOD,한정판-1`.normalize(form);
+    await run(ITEMS, `${header}\n${original}`);
+    const otherForm = form === "NFC" ? "NFD" : "NFC";
+    const duplicate = original.normalize(otherForm);
+
+    // When: 같은 물건과 다른 모델의 물건을 한 파일로 다시 가져온다.
+    const result = await run(ITEMS, `${header}\n${duplicate}\nCONSOLE,게임기,GOOD,한정판-2`);
+
+    // Then: 실제로 다른 모델만 등록하고, 기존 표기를 보존한다.
+    expect(result).toMatchObject({ imported: 1, rowErrors: [{ line: 2 }] });
+    expect(listAllItems(connection.db, false).map(({ name, identifier }) => ({ name, identifier }))).toEqual([
+      { name: "게임기".normalize(form), identifier: "한정판-1".normalize(form) },
+      { name: "게임기", identifier: "한정판-2" },
+    ]);
+  });
+
   it("일반 CSV로 저장한 한글 물건명이 깨지면 파일 전체를 거부하고 UTF-8로 다시 올릴 수 있다", async () => {
     // CP949로 인코딩한 ‘한글’. 헤더·코드·다른 행은 모두 올바른 UTF-8이다.
     const csv = new Blob([`${ITEM_HEADER}\nBOOK,First,GOOD\nBOOK,`, Uint8Array.of(0xc7, 0xd1, 0xb1, 0xdb), ",GOOD"]);
