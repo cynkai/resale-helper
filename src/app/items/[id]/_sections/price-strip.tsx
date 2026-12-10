@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { formatMoney } from "@/lib/domain/money";
 import { shortWon, type PriceStrip } from "@/lib/domain/price-strip";
 import { PRICE_TYPE_INFO, type PriceType } from "@/lib/domain/types";
+import styles from "./price-strip.module.css";
 
 // 유형별 점 색(배지 색과 같은 계열). 어두운 화면에서는 팔레트가 뒤집혀도 같은 클래스가 그대로 맞는다.
 const FILLED: Record<PriceType, string> = {
@@ -28,10 +29,11 @@ export function PriceStripFigure({ strip }: { strip: PriceStrip }) {
   const sale = strip.markers.find((m) => m.key === "SALE");
   const even = strip.markers.find((m) => m.key === "BREAK_EVEN");
   const posted = strip.markers.find((m) => m.key === "POSTED");
+  const longLabels = strip.ticks.some(tick => shortWon(tick.amount).length > 8);
   return (
     <figure className="mt-3" data-testid="price-strip" aria-labelledby="price-strip-title">
       <figcaption id="price-strip-title" className="text-sm font-medium">
-        가격 자료 분포 <span className="font-normal text-stone-600">— 유형마다 따로 그리고 같은 금액 축(원, 만 = 10,000원)에 나란히 둡니다. 유형끼리 합치지 않습니다.</span>
+        가격 자료 분포 <span className="font-normal text-stone-600">— 유형마다 따로 그리고 같은 금액 축(원)에 나란히 둡니다. 유형끼리 합치지 않습니다.</span>
       </figcaption>
       <ul className="sr-only">
         {strip.rows.map((r) => {
@@ -71,16 +73,25 @@ export function PriceStripFigure({ strip }: { strip: PriceStrip }) {
           </Fragment>
         ))}
         <div />
-        <div className="relative h-4 text-[11px] text-stone-600">
-          {strip.ticks.map((t, i) => (
-            <span
-              key={t.amount}
-              className={`absolute whitespace-nowrap ${i === 0 ? "" : i === strip.ticks.length - 1 ? "-translate-x-full" : "-translate-x-1/2"}`}
-              style={{ left: pct(t.x) }}
-            >
-              {shortWon(t.amount)}
-            </span>
-          ))}
+        <div className={`${styles.axis} text-[11px] text-stone-600`}>
+          <div className={`${styles.ticks} relative`}>
+            {strip.ticks.map((t, i) => (
+              <span
+                key={t.amount}
+                data-testid="strip-tick"
+                className={`absolute whitespace-nowrap ${i === 0 ? "" : i === strip.ticks.length - 1 ? `${styles.end} -translate-x-full` : "-translate-x-1/2"}`}
+                style={{ left: pct(t.x) }}
+                title={formatMoney(t.amount)}
+              >
+                {i === 0 || i === strip.ticks.length - 1 ? shortWon(t.amount) : (
+                  <>
+                    <span className={`${longLabels ? styles.longMark : styles.mark} block h-2 border-l border-stone-300`} />
+                    <span className={longLabels ? styles.longLabel : styles.label}>{shortWon(t.amount)}</span>
+                  </>
+                )}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
       <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-700">
