@@ -251,16 +251,20 @@ it.each(["0", "12,3", "1,000,000,000,001"])("저장할 수 없는 원화 금액 
   expect(document.getElementById("message")?.textContent).toContain("금액");
 });
 
-it("unconfirmed save outcome requires a fresh confirmation and links the original item", async () => {
+it.each(["lost response", "contradictory report"])("unconfirmed save outcome (%s) requires a fresh confirmation and links the original item", async cause => {
   // Given
   const confirmation = prepareSave();
-  request.mockRejectedValueOnce(new TypeError("response lost"));
+  if (cause === "lost response") request.mockRejectedValueOnce(new TypeError("response lost"));
+  else request.mockResolvedValueOnce(Response.json({
+    imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 12, error: "row rejection" }],
+  }));
   // When
   button("save")?.click();
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   await vi.waitFor(() => expect(button("save")?.disabled).toBe(false));
   // Then
   expect(confirmation.checked).toBe(false);
+  expect(document.getElementById("message")?.textContent).toContain("저장 여부를 확인하지 못했습니다");
   expect(document.querySelector<HTMLAnchorElement>("#message a")?.href).toBe("http://127.0.0.1:3000/items/7");
   button("save")?.click();
   await setImmediate();

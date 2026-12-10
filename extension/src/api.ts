@@ -32,13 +32,14 @@ function isId(value: unknown): value is number {
 }
 
 function parseImportResult(body: unknown): RowResult {
-  if (!isObject(body) || !Array.isArray(body.results) || body.results.length !== 1) throw new SaveOutcomeUnknown();
+  if (!isObject(body) || body.error != null || !Array.isArray(body.results) || body.results.length !== 1) throw new SaveOutcomeUnknown();
   const row: unknown = body.results[0];
   if (!isObject(row) || row.index !== 0) throw new SaveOutcomeUnknown();
   if (row.ok === true && isId(row.id) && body.imported === 1 && body.rejected === 0) {
+    if (row.error != null || row.duplicateOf != null || row.changed != null) throw new SaveOutcomeUnknown();
     return { index: 0, ok: true, id: row.id };
   }
-  if (row.ok === false && typeof row.error === "string" && row.error.trim() && body.imported === 0 && body.rejected === 1
+  if (row.ok === false && row.id == null && typeof row.error === "string" && row.error.trim() && body.imported === 0 && body.rejected === 1
     && (row.duplicateOf === undefined || isId(row.duplicateOf))
     && (row.changed === undefined || (typeof row.changed === "boolean" && isId(row.duplicateOf)))) {
     return { index: 0, ok: false, error: row.error,
