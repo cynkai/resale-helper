@@ -3,7 +3,7 @@ import { breakEvenFor, checkupItem, countFindings, needsAttention, type CheckupP
 import { OLD_DATA_DAYS } from "@/lib/domain/compare";
 
 const TODAY = "2026-11-14";
-const item = { identifier: "HAC-001", condition: "GOOD" } as const;
+const item = { category: "CONSOLE", identifier: "HAC-001", condition: "GOOD" } as const;
 const price = (over: Partial<CheckupPrice> = {}): CheckupPrice => ({
   id: 1,
   priceType: "ASKING",

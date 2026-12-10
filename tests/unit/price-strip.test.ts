@@ -3,7 +3,7 @@ import { buildComparison, type ComparableRecord } from "@/lib/domain/compare";
 import { buildPriceStrip, niceStep, shortWon } from "@/lib/domain/price-strip";
 
 const TODAY = "2026-11-27";
-const item = { identifier: null, condition: "GOOD" as const };
+const item = { category: "CONSOLE", identifier: null, condition: "GOOD" } as const;
 let nextId = 1;
 const rec = (o: Partial<ComparableRecord>): ComparableRecord => ({
   id: nextId++,

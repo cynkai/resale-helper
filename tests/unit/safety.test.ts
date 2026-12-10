@@ -99,7 +99,7 @@ describe("판매 방법 선택 후 계산이 바뀐 경우", () => {
 });
 
 describe("오래된 자료 표시", () => {
-  const item = { identifier: null, condition: "GOOD" as const };
+  const item = { category: "CONSOLE", identifier: null, condition: "GOOD" } as const;
   const rec = (checkedDate: string) => ({
     id: 1,
     priceType: "ASKING" as const,

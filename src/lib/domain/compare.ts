@@ -8,6 +8,7 @@ import {
   MIN_SAMPLES_FOR_SUMMARY,
   PRICE_TYPES,
   type BundleType,
+  type Category,
   type Condition,
   type Currency,
   type PriceType,
@@ -15,6 +16,7 @@ import {
 } from "./types";
 
 export type ComparableItem = {
+  category: Category;
   identifier: string | null;
   condition: Condition;
 };
@@ -109,8 +111,8 @@ export function classifyRecord<R extends ComparableRecord>(
   if (!record.includedInComparison) exclusions.push("USER_EXCLUDED");
   if (record.currency !== "KRW") exclusions.push("FOREIGN_CURRENCY");
 
-  const itemId = normalizeIdentifier(item.identifier);
-  const recId = normalizeIdentifier(record.productIdentifier);
+  const itemId = normalizeIdentifier(item.identifier, item.category);
+  const recId = normalizeIdentifier(record.productIdentifier, item.category);
   if (itemId && recId) {
     if (itemId !== recId) exclusions.push("DIFFERENT_PRODUCT");
   } else {
