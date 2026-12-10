@@ -46,3 +46,20 @@ it("ASCII 이외의 문자를 대문자로 바꾸어 다른 모델과 합치지 
     expect(listItems(db, false, { q: query })).toEqual([]);
   }
 });
+
+it("보유 물건과 과거 판매는 같은 한글 모델의 표기를 양방향으로 맞추고 개정 번호를 구분한다", () => {
+  const { db } = connection;
+  const item = (name: string, identifier: string) => db.insert(items).values({
+    name, category: "ELECTRONICS", condition: "GOOD", identifier,
+  }).returning().get();
+  const composed = item("첫 기기", "한정판-A");
+  const decomposed = item("두 번째 기기", "한정판-a".normalize("NFD"));
+  const sold = item("판매한 기기", "한정판_a".normalize("NFD"));
+  item("개정판", "한정판-A2");
+  upsertSaleResult(db, false, sold.id, { channel: "직거래", soldDate: "2026-01-08", amount: 18000, costTotal: null, minutesSpent: null, memo: null });
+
+  for (const [current, other] of [[composed, decomposed], [decomposed, composed]] as const) {
+    expect(listSameIdentifierItems(db, false, current).map(row => row.id)).toEqual([other.id]);
+    expect(listPastSalesForSameIdentifier(db, false, current).map(row => row.itemId)).toEqual([sold.id]);
+  }
+});

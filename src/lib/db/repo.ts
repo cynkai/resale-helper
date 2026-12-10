@@ -26,7 +26,7 @@ import { plannedCostItems } from "../domain/review";
 import { basisIssues } from "../domain/scenario";
 import { todayYmd } from "../today";
 import { isSameListing } from "../domain/compare";
-import { normalizeIsbn } from "../domain/isbn";
+import { normalizeIdentifier, normalizeIsbn } from "../domain/isbn";
 import { modelLookupKey } from "../domain/model-identifier";
 import type { CsvPrice, ExportRow } from "../domain/csv";
 import type { ValidCostPreset } from "../domain/cost-preset";
@@ -862,11 +862,8 @@ export function listSaleReviews(db: Db, isDemo: boolean) {
 }
 
 function matchingItemIdentifier(item: Pick<Item, "category" | "identifier">): SQL | undefined {
-  const identifier = item.identifier ?? "";
-  const key = identifier.toLowerCase().replace(/\s+/g, "");
-  if (key === "") return;
-  const sameIdentifier = sql`lower(replace(coalesce(${items.identifier}, ''), ' ', '')) = ${key}`;
-  return item.category === "BOOK" ? sameIdentifier : or(sameIdentifier, matchingModelCode(identifier));
+  const key = normalizeIdentifier(item.identifier, item.category);
+  return key === null ? undefined : sql`item_identifier_key(${items.identifier}, ${items.category}) = ${key}`;
 }
 
 /**
