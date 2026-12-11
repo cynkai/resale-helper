@@ -693,8 +693,17 @@ export function updateScenario(db: Db, itemId: number, id: number, channel: stri
   });
 }
 
-export function deleteScenario(db: Db, itemId: number, id: number): void {
-  db.delete(costScenarios).where(and(eq(costScenarios.id, id), eq(costScenarios.itemId, itemId))).run();
+export function scenarioRemovalRevision(scenario: ScenarioInput & { id: number; channel: string; isPrimary: boolean }): string {
+  return `${scenarioEditRevision(scenario)}:${Number(scenario.isPrimary)}`;
+}
+
+export function deleteScenario(db: Db, isDemo: boolean, itemId: number, id: number, expectedRevision: string): boolean {
+  return db.transaction((tx) => {
+    const target = and(eq(costScenarios.id, id), eq(costScenarios.itemId, itemId));
+    const scenario = tx.select().from(costScenarios).where(target).get();
+    if (!scenario || !getItem(tx, isDemo, itemId) || scenarioRemovalRevision(scenario) !== expectedRevision) return false;
+    return tx.delete(costScenarios).where(target).run().changes === 1;
+  }, { behavior: "immediate" });
 }
 
 /** 그 방식의 기준 계산을 하나로 정한다(같은 방식의 다른 계산은 기준에서 내린다). */

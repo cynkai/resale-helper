@@ -446,7 +446,7 @@ export async function saveScenarioAction(_prev: FormState, fd: FormData): Promis
   revalidatePath(`/items/${itemId}`);
   revalidatePath("/triage");
   // 제출한 값을 그대로 돌려줘 저장 후에도 폼이 입력값을 유지하게 한다(React의 폼 자동 초기화 대비).
-  return { ok: true, message: "저장했습니다.", values: { ...values(fd), scenarioId: String(result.id), scenarioRevision: result.revision } };
+  return { ok: true, message: "저장했습니다.", values: { ...values(fd), scenarioId: String(result.id), scenarioRevision: result.revision, removalRevision: result.removalRevision } };
 }
 
 export async function chooseMethodAction(_prev: FormState, fd: FormData): Promise<FormState> {
@@ -479,14 +479,18 @@ export async function setPrimaryScenarioAction(fd: FormData): Promise<void> {
   revalidatePath("/triage");
 }
 
-export async function deleteScenarioAction(fd: FormData): Promise<void> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
+export type ScenarioRemovalState = { deletedId?: number; message?: string };
+
+export async function deleteScenarioAction(previous: ScenarioRemovalState, fd: FormData): Promise<ScenarioRemovalState> {
+  const itemId = intId(s(fd, "itemId"));
   const id = intId(s(fd, "scenarioId"));
-  if (id === null) return;
-  repo.deleteScenario(db, item.id, id);
-  revalidatePath(`/items/${item.id}`);
+  if (itemId === null || id === null || !repo.deleteScenario(getDb(), await isDemoMode(), itemId, id, s(fd, "removalRevision"))) {
+    return { deletedId: previous.deletedId, message: "계산이나 기준 지정 상태가 바뀌었거나 현재 모드에서 찾을 수 없습니다. 최신 내용을 확인한 뒤 다시 지워 주세요." };
+  }
+  revalidatePath(`/items/${itemId}`);
   revalidatePath("/triage");
   revalidatePath("/");
+  return { deletedId: id };
 }
 
 // ---- 실제 판매 결과 ----

@@ -1,10 +1,9 @@
-import { deleteScenarioAction, setPrimaryScenarioAction } from "@/app/actions";
-import { ConfirmSubmit } from "@/components/client-bits";
+import { setPrimaryScenarioAction } from "@/app/actions";
 import { ScenarioForm } from "@/components/ScenarioForm";
 import { TargetNetCalculator } from "@/components/TargetNetCalculator";
 import { Badge, Section } from "@/components/ui";
 import { needsPrimary } from "@/lib/domain/scenario";
-import { scenarioEditRevision } from "@/lib/db/repo";
+import { scenarioEditRevision, scenarioRemovalRevision } from "@/lib/db/repo";
 import { SALE_METHOD_LABEL, SALE_METHODS } from "@/lib/domain/types";
 import { NetBox, scenarioInitial } from "./shared";
 import type { ItemView } from "../view";
@@ -46,6 +45,7 @@ export function NetSection({ v }: { v: ItemView }) {
                     method={m}
                     scenarioId={only?.id}
                     editRevision={only && scenarioEditRevision(only)}
+                    removalRevision={only && scenarioRemovalRevision(only)}
                     initial={scenarioInitial(only)}
                     basisOptions={basisOptions[m]}
                     channelNames={channelNames}
@@ -86,17 +86,13 @@ export function NetSection({ v }: { v: ItemView }) {
                               method={m}
                               scenarioId={sc.id}
                               editRevision={scenarioEditRevision(sc)}
+                              removalRevision={scenarioRemovalRevision(sc)}
                               idSuffix={`-${sc.id}`}
                               initial={scenarioInitial(sc)}
                               basisOptions={basisOptions[m]}
                               channelNames={channelNames}
                               copyOptions={presetOptions}
                             />
-                            <form action={deleteScenarioAction}>
-                              <input type="hidden" name="itemId" value={item.id} />
-                              <input type="hidden" name="scenarioId" value={sc.id} />
-                              <ConfirmSubmit message="이 계산을 지울까요? 되돌릴 수 없습니다.">이 계산 지우기</ConfirmSubmit>
-                            </form>
                           </div>
                         </details>
                       </div>

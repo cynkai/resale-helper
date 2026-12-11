@@ -1,12 +1,12 @@
 import { basisOptionIssue, basisRevision } from "@/lib/domain/scenario";
 import type { SaleMethod } from "@/lib/domain/types";
 import type { Db } from "./client";
-import { getItem, getPrice, listScenarios, scenarioEditRevision, updateScenario, upsertScenario, type ScenarioInput } from "./repo";
+import { getItem, getPrice, listScenarios, scenarioEditRevision, scenarioRemovalRevision, updateScenario, upsertScenario, type ScenarioInput } from "./repo";
 
 type Target = { itemId: number; isDemo: boolean; method: SaleMethod; scenarioId: number | null; expectedRevision: string };
 type BasisSelection = ({ kind: "manual" } | { kind: "record"; id: number | null; revision: string }) & { confirmed: boolean };
 type Draft = Omit<ScenarioInput, "basisPriceRecordId" | "basisPriceType"> & { channel: string; basis: BasisSelection };
-type SaveResult = { ok: true; id: number; revision: string } | { ok: false; message: string; field?: "channel" | "basisPriceRecordId"; refresh?: boolean; stale?: boolean };
+type SaveResult = { ok: true; id: number; revision: string; removalRevision: string } | { ok: false; message: string; field?: "channel" | "basisPriceRecordId"; refresh?: boolean; stale?: boolean };
 
 function basisError(message: string): SaveResult {
   return { ok: false, field: "basisPriceRecordId", message, refresh: true };
@@ -65,6 +65,7 @@ export function saveScenarioWithBasis(db: Db, target: Target, draft: Draft, toda
     } else {
       id = upsertScenario(tx, itemId, method, input, channel);
     }
-    return { ok: true, id, revision: scenarioEditRevision({ ...input, id, channel }) };
+    const saved = { ...input, id, channel, isPrimary: editing?.isPrimary ?? false };
+    return { ok: true, id, revision: scenarioEditRevision(saved), removalRevision: scenarioRemovalRevision(saved) };
   }, { behavior: "immediate" });
 }

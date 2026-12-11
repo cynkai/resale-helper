@@ -13,6 +13,7 @@ import {
   listTriageCandidates,
   setChosenMethod,
   scenarioEditRevision,
+  scenarioRemovalRevision,
   chosenMethodRevision,
   setPrimaryScenario,
   updateScenario,
@@ -163,9 +164,28 @@ describe("판매처별 계산 저장", () => {
     upsertScenario(db, other, "DIRECT", scenario());
     const sc = listScenarios(db, other)[0]!;
     setPrimaryScenario(db, mine, sc.id);
-    deleteScenario(db, mine, sc.id);
+    expect(deleteScenario(db, false, mine, sc.id, scenarioRemovalRevision(sc))).toBe(false);
     updateScenario(db, mine, sc.id, "바꿈", scenario({ saleAmount: 1 }));
     expect(listScenarios(db, other)).toMatchObject([{ isPrimary: false, channel: "", saleAmount: 10000 }]);
+  });
+
+  it("삭제 직전까지 비용과 기준 지정을 확인하고 최신 계산만 지운다", () => {
+    const id = createItem(db, false, item("책"));
+    const sid = upsertScenario(db, id, "DIRECT", scenario());
+    const opened = listScenarios(db, id)[0]!;
+    updateScenario(db, id, sid, "", scenario({ shipping: 3500 }));
+    const edited = listScenarios(db, id)[0]!;
+    expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(opened))).toBe(false);
+    expect(listScenarios(db, id)).toEqual([edited]);
+
+    setPrimaryScenario(db, id, sid);
+    const primary = listScenarios(db, id)[0]!;
+    expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(edited))).toBe(false);
+    expect(deleteScenario(db, true, id, sid, scenarioRemovalRevision(primary))).toBe(false);
+    expect(listScenarios(db, id)).toEqual([primary]);
+    expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(primary))).toBe(true);
+    expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(primary))).toBe(false);
+    expect(listScenarios(db, id)).toEqual([]);
   });
 
   it("자동완성 이름은 현재 모드에서 내가 적은 것만(빈 이름 제외)", () => {
@@ -205,7 +225,7 @@ describe("선택한 판매처", () => {
 
     const selected = getItem(db, false, id)!;
     expect(isChoiceOutdated(selected, listScenarios(db, id)[0])).toBe(true);
-    deleteScenario(db, id, original.id);
+    expect(deleteScenario(db, false, id, original.id, scenarioRemovalRevision(listScenarios(db, id)[0]!))).toBe(true);
     const review = listSaleReviews(db, false)[0]!;
     expect(review.plannedChannel).toBe("");
     expect(review.expectedMinutes).toBe(0);
@@ -274,7 +294,7 @@ describe("선택한 판매처", () => {
     setPrimaryScenario(db, id, sid);
     expect(setChosenMethod(db, false, id, sid, TODAY, revision)).toBe(true);
     const before = getItem(db, false, id);
-    deleteScenario(db, id, sid);
+    expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(listScenarios(db, id)[0]!))).toBe(true);
     expect(setChosenMethod(db, false, id, sid, TODAY, revision)).toBe(false);
     expect(getItem(db, false, id)).toEqual(before);
   });
@@ -316,7 +336,8 @@ describe("선택한 판매처", () => {
     setChosenMethod(db, false, id, listScenarios(db, id).find((s) => s.method === "DIRECT" && s.channel === "가")!.id);
     const it0 = getItem(db, false, id)!;
     expect(isChoiceOutdated(it0, chosenScenario(it0, listScenarios(db, id)))).toBe(false);
-    deleteScenario(db, id, listScenarios(db, id)[0]!.id);
+    const sc = listScenarios(db, id)[0]!;
+    expect(deleteScenario(db, false, id, sc.id, scenarioRemovalRevision(sc))).toBe(true);
     expect(isChoiceOutdated(it0, chosenScenario(it0, listScenarios(db, id)))).toBe(true);
   });
 });

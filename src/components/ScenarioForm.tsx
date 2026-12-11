@@ -1,10 +1,11 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { saveScenarioAction, type FormState } from "@/app/actions";
+import { deleteScenarioAction, saveScenarioAction, type FormState } from "@/app/actions";
 import { formatMoney } from "@/lib/domain/money";
 import { Field } from "./ui";
 import { EditConflictNotice } from "./EditConflictNotice";
+import { ConfirmSubmit } from "./client-bits";
 import type { SaleMethod } from "@/lib/domain/types";
 
 export type BasisOption = { id: number; label: string; amount: number; revision: string };
@@ -13,18 +14,7 @@ export type CopyOption = { id: number; label: string; values: Record<string, str
 
 const COPY_FIELDS = ["feeMode", "feeAmount", "feeRate", "shipping", "packing", "transport", "expectedMinutes"] as const;
 
-export function ScenarioForm({
-  itemId,
-  method,
-  initial,
-  basisOptions,
-  scenarioId,
-  editRevision,
-  idSuffix = "",
-  submitLabel = "금액·비용 저장",
-  channelNames = [],
-  copyOptions = [],
-}: {
+type ScenarioFormProps = {
   itemId: number;
   method: SaleMethod;
   initial: Record<string, string>;
@@ -32,16 +22,41 @@ export function ScenarioForm({
   /** 저장된 계산을 고칠 때 그 계산의 id. 없으면 새 계산. */
   scenarioId?: number;
   editRevision?: string;
+  removalRevision?: string;
   /** 같은 방식의 폼이 여러 개일 때 id 충돌을 피하는 꼬리표. */
   idSuffix?: string;
   submitLabel?: string;
   /** 내가 전에 적은 판매처 이름(자동완성용). */
   channelNames?: string[];
   copyOptions?: CopyOption[];
-}) {
+};
+
+export function ScenarioForm(props: ScenarioFormProps) {
+  const [removal, remove, removing] = useActionState(deleteScenarioAction, {});
+  return <ScenarioEditor key={removal.deletedId} {...props} remove={remove} removing={removing} removalMessage={removal.message} />;
+}
+
+function ScenarioEditor({
+  itemId,
+  method,
+  initial,
+  basisOptions,
+  scenarioId,
+  editRevision,
+  removalRevision,
+  remove,
+  removing,
+  removalMessage,
+  idSuffix = "",
+  submitLabel = "금액·비용 저장",
+  channelNames = [],
+  copyOptions = [],
+}: ScenarioFormProps & { remove: (fd: FormData) => void; removing: boolean; removalMessage?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveScenarioAction, {});
   // 다른 작업으로 화면이 갱신돼도 편집을 시작한 계산을 가리킨다. 직접 저장한 뒤에만 대상을 갱신한다.
-  const [opened] = useState({ id: scenarioId ?? "", revision: editRevision ?? "" });
+  const [opened] = useState({ id: String(scenarioId ?? ""), revision: editRevision ?? "", removalRevision: removalRevision ?? "" });
+  const reviewedId = state.values?.scenarioId ?? opened.id;
+  const reviewedRemoval = state.values?.removalRevision ?? opened.removalRevision;
   // 베껴 온 값은 그 뒤에 폼을 제출하면(state가 바뀌면) 더 쓰지 않는다.
   const [copied, setCopied] = useState<{ values: Record<string, string>; at: FormState; n: number } | null>(null);
   const base = state.values ?? initial;
@@ -86,16 +101,17 @@ export function ScenarioForm({
     </Field>
   );
 
-  return (
+  const editor = (
     <form action={action} noValidate key={key} aria-busy={pending}>
-      <fieldset disabled={pending} className="min-w-0 space-y-3">
+      <fieldset disabled={pending || removing} className="min-w-0 space-y-3">
       <input type="hidden" name="itemId" value={itemId} />
       <input type="hidden" name="method" value={method} />
       <input type="hidden" name="basisPriceRecordId" value={basis} />
       <input type="hidden" name="basisRevision" value={reviewedRevision} />
       <input type="hidden" name="basisConfirmed" value={basisChoice.confirmed ? "1" : ""} />
-      <input type="hidden" name="scenarioId" value={state.values?.scenarioId ?? opened.id} />
+      <input type="hidden" name="scenarioId" value={reviewedId} />
       <input type="hidden" name="scenarioRevision" value={state.values?.scenarioRevision ?? opened.revision} />
+      <input type="hidden" name="removalRevision" value={reviewedRemoval} />
 
       <Field
         label="판매처 이름 (선택)"
@@ -295,5 +311,21 @@ export function ScenarioForm({
       {state.stale && state.message ? <EditConflictNotice message={state.message} href="#net" /> : null}
       </fieldset>
     </form>
+  );
+  return (
+    <>
+      {editor}
+      {scenarioId !== undefined && reviewedId === String(scenarioId) && reviewedRemoval ? (
+        <form action={remove}>
+          <input type="hidden" name="itemId" value={itemId} />
+          <input type="hidden" name="scenarioId" value={reviewedId} />
+          <input type="hidden" name="removalRevision" value={reviewedRemoval} />
+          <ConfirmSubmit message="이 계산을 지울까요? 되돌릴 수 없습니다." disabled={pending || removing || !!removalMessage}>
+            이 계산 지우기
+          </ConfirmSubmit>
+          {removalMessage ? <EditConflictNotice message={removalMessage} href="#net" /> : null}
+        </form>
+      ) : null}
+    </>
   );
 }

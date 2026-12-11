@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "@/lib/db/client";
-import { createItem, deletePrice, getItem, insertPrice, listScenarios, listTrashedPrices, purgePrice, scenarioEditRevision, setPriceIncluded, setPrimaryScenario, trashItem, updatePrice } from "@/lib/db/repo";
+import { createItem, deletePrice, getItem, insertPrice, listScenarios, listTrashedPrices, purgePrice, scenarioEditRevision, scenarioRemovalRevision, setPriceIncluded, setPrimaryScenario, trashItem, updatePrice } from "@/lib/db/repo";
 import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
 import { validateItemInput } from "@/lib/domain/item-input";
 import { validatePriceInput } from "@/lib/domain/price-input";
@@ -56,7 +56,8 @@ describe("판매 계산의 기준 자료 명시 확인", () => {
     const opened = { ...target, expectedRevision: scenarioEditRevision(initial) };
     setPrimaryScenario(connection.db, target.itemId, initial.id);
     const saved = save(opened, basis, { shipping: 3500 });
-    expect(saved).toMatchObject({ ok: true, id: initial.id });
+    const current = listScenarios(connection.db, target.itemId)[0]!;
+    expect(saved).toMatchObject({ ok: true, id: initial.id, removalRevision: scenarioRemovalRevision(current) });
     expect(save(opened, basis, { shipping: 1000 })).toMatchObject({ ok: false, stale: true });
     expect(listScenarios(connection.db, target.itemId)).toMatchObject([{ shipping: 3500, isPrimary: true }]);
   });
