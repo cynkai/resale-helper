@@ -17,7 +17,7 @@ const draftEdits = new Set<string>();
 
 function rememberDraft(): void {
   draftEdits.clear();
-  for (const id of ["priceType", "amount", "productIdentifier", "condition", "componentsMatch", "checkedDate", "sourceName", "sourceUrl", "externalId", "memo"]) {
+  for (const id of ["priceType", "amount", "productIdentifier", "condition", "bundleType", "componentsMatch", "checkedDate", "sourceName", "sourceUrl", "externalId", "memo"]) {
     draftBaseline.set(id, $<HTMLInputElement | HTMLSelectElement>(id).value);
   }
 }
@@ -88,6 +88,7 @@ function fill(d: PreviewDraft): void {
   ($("amount") as HTMLInputElement).value = d.amount;
   $<HTMLInputElement>("productIdentifier").value = "";
   ($("condition") as HTMLSelectElement).value = d.condition;
+  $<HTMLSelectElement>("bundleType").value = "SINGLE";
   ($("checkedDate") as HTMLInputElement).value = d.checkedDate;
   ($("checkedDate") as HTMLInputElement).max = d.checkedDate;
   ($("sourceName") as HTMLInputElement).value = d.sourceName;
@@ -115,6 +116,7 @@ function updatePreviewSource(): void {
   previewSource = url;
   if (samePreviewSource(previous, url)) return;
 
+  if (previous) $<HTMLSelectElement>("bundleType").value = "SINGLE";
   const suggestion = suggestFromUrl(url);
   for (const id of ["sourceName", "externalId", "priceType", "amount", "memo"] as const) {
     if (edited.has(id)) continue;
@@ -213,6 +215,7 @@ async function save(ev: Event): Promise<void> {
         externalId: v("externalId"),
         memo: v("memo"),
         condition: v("condition"),
+        bundleType: v("bundleType"),
         componentsMatch: v("componentsMatch"),
         checkedDate: v("checkedDate"),
       }),

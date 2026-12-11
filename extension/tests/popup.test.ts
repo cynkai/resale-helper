@@ -212,6 +212,7 @@ it.each([
   ["sourceName", "새 장터", "source_name", "새 장터"],
   ["checkedDate", "2026-01-01", "checked_date", "2026-01-01"],
   ["componentsMatch", "NO", "components_match", "NO"],
+  ["bundleType", "BUNDLE", "bundle_type", "BUNDLE"],
   ["productIdentifier", " HEG-002 ", "product_identifier", "HEG-002"],
 ])("확인 뒤 %s을 수정하면 다시 대조한 값만 저장한다", async (id, updated, key, sent) => {
   // Given
@@ -335,6 +336,42 @@ async function readSourceFixture() {
   await vi.waitFor(() => expect(sourceField("externalId").value).toBe("101"));
   radio()?.click();
 }
+
+it("묶음 표시는 같은 매물에서 연결할 물건을 다시 찾아도 유지되고 다른 매물로 바꾸면 초기화된다", async () => {
+  await readSourceFixture();
+  expect(sourceField("bundleType").value).toBe("SINGLE");
+  changeField("bundleType", "BUNDLE");
+  changeField("sourceUrl", "https://web.joongna.com/product/101?utm_source=test");
+  changeField("itemQuery", "#8");
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 8, name: "두 번째 기기" }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("8"));
+  radio()?.click();
+  expect(sourceField("bundleType").value).toBe("BUNDLE");
+  changeField("sourceUrl", "https://web.joongna.com/product/102");
+  expect(sourceField("bundleType").value).toBe("SINGLE");
+});
+
+it("묶음만 표시한 초안도 재읽기 전에 확인하고 새로 읽은 매물은 단품에서 시작한다", async () => {
+  await readSourceFixture();
+  changeField("bundleType", "BUNDLE");
+  confirmReread.mockReturnValue(false);
+  button("readPage")?.click();
+  expect(confirmReread).toHaveBeenCalledOnce();
+  expect(sourceField("bundleType").value).toBe("BUNDLE");
+  confirmReread.mockReturnValue(true);
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("bundleType").value).toBe("SINGLE"));
+});
+
+it("주소를 읽을 수 없는 매물은 사용자가 처음 붙여 넣은 URL에도 직접 고른 묶음 표시를 유지한다", async () => {
+  vi.spyOn(chrome.scripting, "executeScript").mockImplementation(async () => [{ frameId: 0, result: { supported: false, url: "" } }]);
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("sourceUrl").value).toBe(""));
+  changeField("bundleType", "BUNDLE");
+  changeField("sourceUrl", "https://example.com/listing/1");
+  expect(sourceField("bundleType").value).toBe("BUNDLE");
+});
 
 it("원문 주소가 다른 매물이 되면 이전 페이지에서 읽은 값으로 전송할 수 없다", async () => {
   await readSourceFixture();

@@ -85,6 +85,7 @@ export function toRecord(d: {
   externalId: string;
   memo: string;
   condition: string;
+  bundleType?: string;
   /** "" = 모름(보내지 않음), "YES", "NO". 추정하지 않고 사용자가 고른 값만 보낸다. */
   componentsMatch?: string;
   checkedDate: string;
@@ -100,6 +101,7 @@ export function toRecord(d: {
   const identifier = d.productIdentifier?.trim();
   if (identifier) rec.product_identifier = identifier;
   if (d.condition) rec.condition = d.condition;
+  if (d.bundleType === "BUNDLE") rec.bundle_type = "BUNDLE";
   if (d.componentsMatch === "YES" || d.componentsMatch === "NO") rec.components_match = d.componentsMatch;
   if (d.memo.trim()) rec.memo = d.memo.trim();
   return rec;
