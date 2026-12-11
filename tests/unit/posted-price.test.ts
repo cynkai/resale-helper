@@ -53,7 +53,7 @@ describe("판매처별 올린 가격 변화", () => {
     // When: 공백을 정리한 B의 판매 당시 이력을 조회한다.
     const summary = postedOnSoldChannel(rows, "2026-01-04", " 장터   B ");
     // Then: A의 3만 원 대신 B의 2만 원부터 비교한다.
-    expect(summary).toEqual({ first: 20000, firstDate: "2026-01-02" });
+    expect(summary).toEqual({ first: 20000, firstDate: "2026-01-02", last: 22000, lastDate: "2026-01-04", singlePost: false });
   });
 
   it("같은 날 기록은 입력 순서로 정리하고 판매 뒤의 기록은 제외한다", () => {
@@ -66,7 +66,14 @@ describe("판매처별 올린 가격 변화", () => {
     // When: 최초 게시 당일의 판매와 비교한다.
     const summary = postedOnSoldChannel(history, "2026-01-01", " MARKET A ");
     // Then: 최초 입력 2만5천 원을 기준으로 삼는다.
-    expect(summary).toEqual({ first: 25000, firstDate: "2026-01-01" });
+    expect(summary).toEqual({ first: 25000, firstDate: "2026-01-01", last: 22000, lastDate: "2026-01-01", singlePost: false });
+  });
+
+  it("같은 날짜·금액의 재게시도 서로 다른 기록으로 구분한다", () => {
+    const first = { id: 1, postedDate: "2026-01-02", amount: 20000, channel: "장터 B" };
+    const summary = { first: 20000, firstDate: first.postedDate, last: 20000, lastDate: first.postedDate };
+    expect(postedOnSoldChannel([first], first.postedDate, first.channel)).toEqual({ ...summary, singlePost: true });
+    expect(postedOnSoldChannel([{ ...first, id: 2 }, first], first.postedDate, first.channel)).toEqual({ ...summary, singlePost: false });
   });
 
   it.each(["", "  ", "다른 매입업체", "Market C"])("판매처 %j의 게시 이력을 확인할 수 없으면 다른 기록으로 대체하지 않는다", (channel) => {

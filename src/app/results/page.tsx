@@ -327,10 +327,15 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
                               ? "은 전체 첫 기록과 같음"
                               : ` ${formatMoney(channelPosted.first)}`}
                             {" · 판매금액 차이 "}{signed(result.amount - channelPosted.first, "won")}
+                            <span className="block">
+                              {channelPosted.singlePost
+                                ? `판매일까지 이 판매처의 게시 기록은 이 한 건입니다(${channelPosted.lastDate}).`
+                                : `판매일까지 마지막 게시 가격 ${formatMoney(channelPosted.last)} (${channelPosted.lastDate}) · 판매금액 차이 ${signed(result.amount - channelPosted.last, "won")}`}
+                            </span>
                           </>
                         ) : (
                           channelKey(result.channel) === ""
-                            ? "판매처 이름이 없어 첫 게시 가격을 비교할 수 없습니다."
+                            ? "판매처 이름이 없어 게시 가격을 비교할 수 없습니다."
                             : "판매일까지 실제 판매처에 올린 가격 기록이 없어 비교할 수 없습니다."
                         )}
                       </div>

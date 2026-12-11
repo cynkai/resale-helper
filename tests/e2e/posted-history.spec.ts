@@ -43,6 +43,7 @@ test("여러 판매처의 가격 이력을 적으면 같은 판매처의 변경�
   await expect(history).toContainText("처음 올린 가격 30,000원 · 1번 내림");
   await expect(page.getByTestId(`days-to-sell-${itemId}`)).toContainText("3일 만에 판매");
   await expect(page.getByTestId(`posted-channel-${itemId}`)).toContainText("첫 게시 가격 20,000원 · 판매금액 차이 +1,000원");
+  await expect(page.getByTestId(`posted-channel-${itemId}`)).toContainText("판매일까지 마지막 게시 가격 22,000원 (2026-01-04) · 판매금액 차이 -1,000원");
   const csv = await page.request.get("/api/export/results?mode=real");
   expect(csv.ok()).toBeTruthy();
   const [header = "", ...recordsCsv] = (await csv.text()).replace(/^\uFEFF/, "").trim().split("\r\n");
@@ -53,6 +54,7 @@ test("여러 판매처의 가격 이력을 적으면 같은 판매처의 변경�
   expect(cells).toMatchObject({
     first_posted_price: "30000", first_posted_date: "2026-01-01", days_first_posted_to_sold: "3",
     sold_channel_first_posted_price: "20000", sold_channel_first_posted_date: "2026-01-02", sold_vs_channel_first_posted: "1000",
+    sold_channel_last_posted_price: "22000", sold_channel_last_posted_date: "2026-01-04", sold_vs_channel_last_posted: "-1000",
   });
   await page.getByTestId(`review-${itemId}`).screenshot({ path: testInfo.outputPath("posted-channel-sale-review.png") });
 });

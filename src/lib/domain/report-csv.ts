@@ -78,6 +78,9 @@ export const RESULTS_CSV_HEADERS = [
   "sold_channel_first_posted_price",
   "sold_channel_first_posted_date",
   "sold_vs_channel_first_posted",
+  "sold_channel_last_posted_price",
+  "sold_channel_last_posted_date",
+  "sold_vs_channel_last_posted",
 ];
 
 export type ResultsCsvRow = ReviewInput & {
@@ -92,6 +95,8 @@ export type ResultsCsvRow = ReviewInput & {
   firstPostedDate?: string | null;
   soldChannelFirstPostedPrice?: number | null;
   soldChannelFirstPostedDate?: string | null;
+  soldChannelLastPostedPrice?: number | null;
+  soldChannelLastPostedDate?: string | null;
   purchaseAmount?: number | null;
   isDemo: boolean;
 };
@@ -127,6 +132,9 @@ export function buildResultsCsv(rows: ResultsCsvRow[]): string {
         r.soldChannelFirstPostedPrice ?? null,
         r.soldChannelFirstPostedDate ?? null,
         r.soldChannelFirstPostedPrice == null ? null : r.amount - r.soldChannelFirstPostedPrice,
+        r.soldChannelLastPostedPrice ?? null,
+        r.soldChannelLastPostedDate ?? null,
+        r.soldChannelLastPostedPrice == null ? null : r.amount - r.soldChannelLastPostedPrice,
       ];
     }),
   );

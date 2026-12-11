@@ -158,7 +158,7 @@ pnpm test:e2e
 
 판매 결과에서 특정 달을 열면 그 달의 기록만 표시하고 내보냅니다. 기록이 없는 달에는 빈 표를 내려받거나 전체 기간으로 돌아갈 수 있습니다. 처음 올린 가격과 가격을 내린 횟수는 판매 당일까지의 기록으로 계산합니다.
 
-결과 화면은 전체 판매처 중 처음 올린 가격과 실제로 판 판매처의 첫 게시 가격을 구분합니다. 같은 판매처의 게시 기록이 없거나 판매처 이름이 없으면 해당 비교는 불가로 표시합니다. CSV의 기존 `first_posted_price`, `first_posted_date`, `days_first_posted_to_sold`는 전체 기록 기준을 유지합니다. 마지막 세 열 `sold_channel_first_posted_price`, `sold_channel_first_posted_date`, `sold_vs_channel_first_posted`는 실제 판매처 기준 첫 가격·날짜·실제 판매금액과의 차이이며, 비교할 수 없으면 빈 칸입니다.
+결과 화면은 전체 판매처 중 처음 올린 가격과 실제로 판 판매처의 첫 게시 가격을 구분합니다. 같은 판매처의 게시 기록이 없거나 판매처 이름이 없으면 해당 비교는 불가로 표시합니다. CSV의 기존 `first_posted_price`, `first_posted_date`, `days_first_posted_to_sold`는 전체 기록 기준을 유지합니다. 실제 판매처의 첫 가격·날짜·판매금액 차이는 `sold_channel_first_posted_price`, `sold_channel_first_posted_date`, `sold_vs_channel_first_posted`에 담습니다. 마지막 세 열 `sold_channel_last_posted_price`, `sold_channel_last_posted_date`, `sold_vs_channel_last_posted`는 판매일까지 같은 판매처에 기록한 마지막 게시 가격·날짜·판매금액 차이입니다. 같은 날 기록이 여러 개면 입력 순서를 따릅니다. 비교할 수 없으면 해당 열은 빈 칸입니다.
 
 ## 실제 연동 / 수동 기능 / 미구현
 

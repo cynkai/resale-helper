@@ -47,6 +47,8 @@ export async function GET(req: Request) {
         firstPostedDate: history?.firstDate ?? null,
         soldChannelFirstPostedPrice: channelHistory?.first ?? null,
         soldChannelFirstPostedDate: channelHistory?.firstDate ?? null,
+        soldChannelLastPostedPrice: channelHistory?.last ?? null,
+        soldChannelLastPostedDate: channelHistory?.lastDate ?? null,
         purchaseAmount: r.item.purchaseAmount,
         isDemo: r.item.isDemo,
       };
