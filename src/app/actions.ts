@@ -267,11 +267,18 @@ export async function savePriceAction(_prev: FormState, fd: FormData): Promise<F
   redirect(`${itemDetailHref(item.id, listQuery)}#prices`);
 }
 
-export async function deletePriceAction(fd: FormData): Promise<void> {
+export async function deletePriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const { item, db } = await requireItem(s(fd, "itemId"));
   const priceId = intId(s(fd, "priceId"));
-  if (priceId !== null) repo.deletePrice(db, item.id, priceId);
+  const revision = s(fd, "deleteRevision");
+  if (priceId === null || !/^[a-f0-9]{64}$/.test(revision)) {
+    return { message: "삭제할 자료 정보가 없습니다. 화면을 새로 고친 뒤 다시 확인해 주세요." };
+  }
+  const result = repo.deleteReviewedPrices(db, item, [{ id: priceId, revision }]);
   revalidatePath(`/items/${item.id}`);
+  return result.ok
+    ? { ok: true, message: "가격 자료를 휴지통으로 옮겼습니다." }
+    : { message: "다른 탭에서 가격 자료가 바뀌거나 삭제되어 삭제하지 않았습니다. 갱신된 금액·출처·확인일·비교 포함 여부를 확인하고 삭제할 자료만 다시 눌러 주세요." };
 }
 
 /** 가격이 그대로인 것을 출처에서 다시 확인했을 때 확인일만 오늘로 바꾼다. */
@@ -308,8 +315,17 @@ export async function bulkPriceAction(_prev: FormState, fd: FormData): Promise<F
   if (!BULK_PRICE_OPS.includes(op)) return {};
   const ids = [...new Set(fd.getAll("priceIds").map((v) => (typeof v === "string" ? intId(v) : null)))].filter((v): v is number => v !== null);
   if (ids.length === 0 || ids.length > MAX_BULK_PRICES) return { message: "처리할 자료를 선택해 주세요(최대 1,000건)." };
-  if (op === "DELETE") repo.deletePrices(db, item.id, ids);
-  else if (op === "RECHECK") {
+  if (op === "DELETE") {
+    const selected = ids.map((id) => ({ id, revision: s(fd, `deleteRevision-${id}`) }));
+    if (selected.some(({ revision }) => !/^[a-f0-9]{64}$/.test(revision))) {
+      return { message: "삭제할 자료 정보가 없습니다. 화면을 새로 고친 뒤 다시 선택해 주세요." };
+    }
+    const result = repo.deleteReviewedPrices(db, item, selected);
+    revalidatePath(`/items/${item.id}`);
+    return result.ok
+      ? { ok: true, message: `${result.deleted}건의 가격 자료를 휴지통으로 옮겼습니다.` }
+      : { message: "선택한 가격 자료 중 다른 탭에서 바뀌거나 삭제된 자료가 있어 한 건도 휴지통으로 옮기지 않았습니다. 갱신된 금액·출처·확인일·비교 포함 여부를 확인하고 삭제할 자료만 선택해 다시 눌러 주세요." };
+  } else if (op === "RECHECK") {
     const selected = ids.map((id) => ({ id, revision: s(fd, `revision-${id}`) }));
     if (selected.some(({ revision }) => !/^[a-f0-9]{64}$/.test(revision))) {
       return { message: "확인할 자료 정보가 없습니다. 화면을 새로 고친 뒤 다시 선택해 주세요." };

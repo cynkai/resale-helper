@@ -501,6 +501,27 @@ export function deletePrice(db: Db, itemId: number, id: number): void {
   deletePrices(db, itemId, [id]);
 }
 
+export type DeleteReviewedPricesResult =
+  | { readonly ok: true; readonly deleted: number }
+  | { readonly ok: false; readonly reason: "CHANGED" | "NOT_FOUND" };
+
+export function priceDeleteRevision(price: PriceRecord): string {
+  return createHash("sha256").update(JSON.stringify(["price-delete", priceEditRevision(price), price.includedInComparison])).digest("hex");
+}
+
+/** Check the entire reviewed selection before moving any records to trash. */
+export function deleteReviewedPrices(db: Db, item: Item, selected: readonly ReviewedPrice[]): DeleteReviewedPricesResult {
+  return db.transaction((tx): DeleteReviewedPricesResult => {
+    if (!getItem(tx, item.isDemo, item.id)) return { ok: false, reason: "NOT_FOUND" };
+    for (const expected of selected) {
+      const current = getPrice(tx, item.id, expected.id);
+      if (!current || current.isDemo !== item.isDemo) return { ok: false, reason: "NOT_FOUND" };
+      if (expected.revision !== priceDeleteRevision(current)) return { ok: false, reason: "CHANGED" };
+    }
+    return { ok: true, deleted: deletePrices(tx, item.id, selected.map(({ id }) => id)) };
+  }, { behavior: "immediate" });
+}
+
 export function setPriceIncluded(db: Db, itemId: number, id: number, included: boolean): void {
   db.update(priceRecords)
     .set({ includedInComparison: included, updatedAt: now })

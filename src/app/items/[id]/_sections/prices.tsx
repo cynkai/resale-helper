@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { priceEditRevision } from "@/lib/db/repo";
+import { priceDeleteRevision, priceEditRevision } from "@/lib/db/repo";
 import { BulkPriceCheckbox, BulkPriceForm, PriceActionFeedbackProvider, PriceActionForm } from "./price-action-form";
 import { deletePriceAction, recheckPriceAction, togglePriceAction } from "@/app/actions";
 import { ConfirmSubmit, CsvImportForm, SelectAllToggle } from "@/components/client-bits";
@@ -25,6 +25,7 @@ export function PricesSection({ v }: { v: ItemView }) {
     const p = c.record;
     const sourceHref = sourceUrlHref(p.sourceUrl);
     const revision = priceEditRevision(p);
+    const deleteRevision = priceDeleteRevision(p);
     const age = daysBetween(p.checkedDate, today);
     const expired = isQuoteExpired(p, today);
     return (
@@ -104,6 +105,7 @@ export function PricesSection({ v }: { v: ItemView }) {
         </td>
         <td className="px-2 py-2 align-top">
           <input type="hidden" form="bulk-prices" name={`revision-${p.id}`} value={revision} />
+          <input type="hidden" form="bulk-prices" name={`deleteRevision-${p.id}`} value={deleteRevision} />
           <label className="mb-1 flex items-center gap-1 text-xs text-stone-700">
             <BulkPriceCheckbox id={p.id} label={`${p.sourceName} ${formatMoney(p.amountMinor, p.currency)} 선택`} />
             선택
@@ -133,13 +135,14 @@ export function PricesSection({ v }: { v: ItemView }) {
             <Link href={priceEditHref(item.id, p.id, v.listQuery)} className="btn px-2 py-1 text-xs">
               수정
             </Link>
-            <form action={deletePriceAction}>
+            <PriceActionForm action={deletePriceAction}>
+              <input type="hidden" name="deleteRevision" value={deleteRevision} />
               <input type="hidden" name="itemId" value={item.id} />
               <input type="hidden" name="priceId" value={p.id} />
               <ConfirmSubmit message="이 가격 자료를 휴지통으로 옮길까요? 휴지통에서 되살릴 수 있습니다." className="btn-danger px-2 py-1 text-xs">
                 삭제
               </ConfirmSubmit>
-            </form>
+            </PriceActionForm>
           </div>
         </td>
       </tr>
