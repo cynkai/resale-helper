@@ -33,8 +33,8 @@ export type CheckupFinding =
   | { kind: "BASIS_ISSUE"; method: SaleMethod; channel: string; issues: BasisIssue[] }
   /** 답하지 않은 제안이 있음(며칠 지났는지만 알려 준다. "빨리 답하라"는 기준은 두지 않는다) */
   | { kind: "OPEN_OFFERS"; count: number; oldestReceivedDate: string; oldestDays: number }
-  /** 지금 올린 내 판매글 가격이 손익분기 개인 판매금액보다 낮음(내가 입력한 비용으로 한 산수) */
-  | { kind: "POSTED_BELOW_BREAK_EVEN"; posted: number; breakEven: number };
+  /** 판매처별 마지막으로 기록한 가격이 손익분기 개인 판매금액보다 낮음(내가 입력한 비용으로 한 산수) */
+  | { kind: "POSTED_BELOW_BREAK_EVEN"; posted: number; breakEven: number; channel: string; postedDate: string; postedId: number };
 
 export type CheckupOffer = { status: string; receivedDate: string };
 
@@ -101,11 +101,14 @@ export function checkupItem(input: CheckupInput, today: string): CheckupFinding[
     const issues = basisIssues(sc, basis, today);
     if (issues.length > 0) out.push({ kind: "BASIS_ISSUE", method: sc.method, channel: sc.channel ?? "", issues });
   }
-  // 지금 올린 가격이 손익분기보다 낮은지(올린 가격을 적어 둔 물건만). 그 가격에 팔면 업체에 넘길 때보다 덜 남는다는 산수일 뿐 추천이 아니다.
-  const latest = sortPosted(input.posted ?? []).at(-1);
-  if (latest !== undefined) {
+  // 판매처별 마지막 기록을 해당 판매처 비용으로 점검한다. 날짜가 같으면 나중에 입력한 기록을 쓴다.
+  const latestByChannel = new Map<string, PostedPoint>();
+  for (const posted of sortPosted(input.posted ?? [])) latestByChannel.set(channelKey(posted.channel ?? ""), posted);
+  for (const latest of latestByChannel.values()) {
     const even = breakEvenFor(input.scenarios, input.prices, today, latest.channel);
-    if (even !== null && latest.amount < even) out.push({ kind: "POSTED_BELOW_BREAK_EVEN", posted: latest.amount, breakEven: even });
+    if (even !== null && latest.amount < even) {
+      out.push({ kind: "POSTED_BELOW_BREAK_EVEN", posted: latest.amount, breakEven: even, channel: latest.channel ?? "", postedDate: latest.postedDate, postedId: latest.id });
+    }
   }
   const open = (input.offers ?? []).filter((o) => o.status === "OPEN");
   if (open.length > 0) {

@@ -53,8 +53,22 @@ test("최근 판매처의 비용으로 손익분기를 비교하고 자료 점�
     await posted.screenshot({ path: testInfo.outputPath(`posted-${date}.png`) });
     await page.goto("/checkup?kind=POSTED_BELOW_BREAK_EVEN");
     const finding = page.getByTestId(`checkup-${itemId}`);
-    if (below) await expect(finding).toContainText("손익분기 개인 판매금액 18,000원보다");
-    else await expect(finding).toHaveCount(0);
+    if (date !== "2026-01-05") {
+      await expect(finding).toContainText("손익분기 개인 판매금액 18,000원보다");
+      await expect(finding).toContainText("택배 장터".normalize("NFD"));
+      await expect(finding).toContainText("2026-01-06");
+      await finding.getByRole("link", { name: "이 가격 기록 보기" }).click();
+      await expect(page.locator("li:target")).toContainText("2026-01-06");
+      await expect(page.locator("li:target")).toContainText("택배 장터".normalize("NFD"));
+    } else await expect(finding).toHaveCount(0);
     await page.goto(itemPath);
   }
+  const posted = page.getByTestId("posted-prices");
+  await posted.locator("#posted-postedDate").fill("2026-01-08");
+  await posted.locator("#posted-amount").fill("18000");
+  await posted.locator("#posted-channel").fill("택배 장터");
+  await posted.getByRole("button", { name: "올린 가격 기록" }).click();
+  await expect(posted.getByText("2026-01-08", { exact: true })).toBeVisible();
+  await page.goto("/checkup?kind=POSTED_BELOW_BREAK_EVEN");
+  await expect(page.getByTestId(`checkup-${itemId}`)).toHaveCount(0);
 });

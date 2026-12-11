@@ -165,7 +165,7 @@ describe("올린 가격이 손익분기보다 낮음", () => {
   it("올린 판매처 비용이 기준 계산보다 높으면 해당 판매처 손익분기로 알린다", () => {
     const scenarios = [buyback, { ...direct, channel: "직거래", shipping: 0, isPrimary: true }, { ...direct, channel: "Market A", shipping: 3000 }];
     const findings = checkupItem({ item, prices: [quote], scenarios, posted: [{ ...posted(17000), channel: "market   a" }] }, TODAY);
-    expect(findings).toContainEqual({ kind: "POSTED_BELOW_BREAK_EVEN", posted: 17000, breakEven: 18000 });
+    expect(findings).toContainEqual({ kind: "POSTED_BELOW_BREAK_EVEN", posted: 17000, breakEven: 18000, channel: "market   a", postedDate: "2026-11-10", postedId: 1 });
   });
 
   it("올린 판매처의 계산이 없으면 다른 판매처의 비용으로 경고하지 않는다", () => {
@@ -207,9 +207,26 @@ describe("올린 가격이 손익분기보다 낮음", () => {
     expect(breakEvenFor([scenario({ method: "BUYBACK" }), scenario({ method: "DIRECT" })], [], TODAY)).toBeNull();
   });
 
+  it("다른 판매처를 새로 기록해도 각 판매처의 마지막 가격을 점검한다", () => {
+    const scenarios = [buyback, { ...direct, channel: "택배 장터", isPrimary: true }, { ...direct, channel: "직거래", shipping: 0 }];
+    const rows = [
+      { ...posted(17000, 1, "2026-11-01"), channel: "택배 장터" },
+      { ...posted(14000, 2, "2026-11-02"), channel: "직거래" },
+      { ...posted(19000, 3, "2026-11-03"), channel: "계산 없는 장터" },
+    ];
+    const findings = checkupItem({ item, prices: [quote], scenarios, posted: rows }, TODAY);
+    expect(findings.filter(f => f.kind === "POSTED_BELOW_BREAK_EVEN")).toHaveLength(2);
+    expect(countFindings([findings]).POSTED_BELOW_BREAK_EVEN).toBe(2);
+    const raised = [...rows, { ...posted(18000, 4, "2026-11-01"), channel: "택배 장터".normalize("NFD") }];
+    expect(checkupItem({ item, prices: [quote], scenarios, posted: raised.reverse() }, TODAY)
+      .filter(f => f.kind === "POSTED_BELOW_BREAK_EVEN")).toEqual([
+      { kind: "POSTED_BELOW_BREAK_EVEN", posted: 14000, breakEven: 15000, channel: "직거래", postedDate: "2026-11-02", postedId: 2 },
+    ]);
+  });
+
   it("지금(가장 최근) 올린 가격이 손익분기보다 낮을 때만 알린다", () => {
     const below = checkupItem({ item, prices: [quote], scenarios: [buyback, direct], posted: [posted(24000, 1, "2026-11-01"), posted(17000, 2)] }, TODAY);
-    expect(below).toContainEqual({ kind: "POSTED_BELOW_BREAK_EVEN", posted: 17000, breakEven: 18000 });
+    expect(below).toContainEqual({ kind: "POSTED_BELOW_BREAK_EVEN", posted: 17000, breakEven: 18000, channel: "", postedDate: "2026-11-10", postedId: 2 });
     expect(needsAttention(below)).toBe(true);
     expect(countFindings([below]).POSTED_BELOW_BREAK_EVEN).toBe(1);
     // 같거나 높으면 알리지 않는다(처음에 낮았다가 올린 경우 포함)

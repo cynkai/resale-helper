@@ -121,7 +121,7 @@ export function ListingSection({ v }: { v: ItemView }) {
                 {posted.map((pp) => {
                   const d = postedDelta.get(pp.id) ?? null;
                   return (
-                    <li key={pp.id} className="flex flex-wrap items-center gap-2 py-1.5" data-testid={`posted-${pp.id}`}>
+                    <li id={`posted-${pp.id}`} key={pp.id} className="scroll-mt-4 flex flex-wrap items-center gap-2 py-1.5 target:bg-amber-50" data-testid={`posted-${pp.id}`}>
                       <span className="text-stone-600">{pp.postedDate}</span>
                       <strong>{formatMoney(pp.amount)}</strong>
                       {d !== null ? <span className="text-stone-700">({d === 0 ? "직전과 같음" : `직전보다 ${signed(d)}`})</span> : null}

@@ -75,9 +75,9 @@ function findingLine(f: CheckupFinding, itemId: number) {
     case "POSTED_BELOW_BREAK_EVEN":
       return (
         <>
-          <strong>올린 가격이 손익분기보다 낮음</strong> — 지금 올린 가격 {formatMoney(f.posted)}이 손익분기 개인 판매금액 {formatMoney(f.breakEven)}보다
+          <strong>올린 가격이 손익분기보다 낮음</strong> — {f.channel || "판매처 미입력"} · {f.postedDate}에 마지막으로 기록한 가격 {formatMoney(f.posted)}이 손익분기 개인 판매금액 {formatMoney(f.breakEven)}보다
           낮습니다. 내가 입력한 비용대로라면 이 가격에 팔 때 업체에 넘기는 것보다 덜 남습니다.{" "}
-          <a href={`${itemHref}#listing`} className="underline">판매글·올린 가격 보기</a>
+          <a href={`${itemHref}#posted-${f.postedId}`} className="underline">이 가격 기록 보기</a>
         </>
       );
     case "BASIS_ISSUE":
