@@ -500,13 +500,12 @@ export async function chooseMethodAction(_prev: FormState, fd: FormData): Promis
   if (!repo.getItem(db, isDemo, itemId)) return { message: "물건을 찾을 수 없습니다. 휴지통이나 현재 사용 모드를 확인해 주세요." };
   try {
     if (!repo.setChosenMethod(db, isDemo, itemId, scenarioId, todayYmd(), s(fd, "scenarioRevision"), s(fd, "choiceRevision"))) {
-      return { stale: true, message: "다른 화면에서 판매 방법이나 계산이 바뀌었습니다. 최신 금액과 비용, 선택한 방법을 확인한 뒤 다시 선택해 주세요." };
+      return { stale: true, message: "다른 화면에서 판매 결과, 방법 또는 계산이 바뀌었습니다. 최신 금액과 비용, 선택한 방법을 확인한 뒤 다시 선택해 주세요." };
     }
   } catch {
     return { stale: true, message: "판매 방법을 저장하지 못했습니다. 계산과 기준 가격 자료를 확인한 뒤 다시 선택해 주세요." };
   }
-  revalidatePath(`/items/${itemId}`);
-  revalidatePath("/");
+  revalidateSaleResult(itemId);
   return { ok: true };
 }
 

@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb, type Db } from "@/lib/db/client";
 import {
   createItem,
+  deleteSaleResult,
   deleteScenario,
   getItem,
+  getSaleResult,
   listChannelNames,
   listSaleReviews,
   listScenarios,
@@ -15,6 +17,7 @@ import {
   scenarioEditRevision,
   scenarioRemovalRevision,
   chosenMethodRevision,
+  saleResultRevision,
   setPrimaryScenario,
   updateScenario,
   upsertSaleResult,
@@ -344,6 +347,33 @@ describe("선택한 판매처", () => {
     expect(getItem(db, false, id)).toEqual(latest);
     expect(setChosenMethod(db, false, id, null, TODAY, "", chosenMethodRevision(latest))).toBe(true);
     expect(getItem(db, false, id)?.chosenMethod).toBeNull();
+  });
+
+  it("판매 결과를 기록·수정·취소하기 전에 본 선택으로 회고의 어림을 바꾸지 않는다", () => {
+    const id = createItem(db, false, item("책"));
+    const direct = upsertScenario(db, id, "DIRECT", scenario(), "장터");
+    const buyback = upsertScenario(db, id, "BUYBACK", scenario({ saleAmount: 5000 }), "서점");
+    setChosenMethod(db, false, id, direct);
+    const choiceRevision = () => chosenMethodRevision(getItem(db, false, id)!, getSaleResult(db, id));
+    const opened = choiceRevision();
+    const buybackRevision = scenarioEditRevision(listScenarios(db, id).find((s) => s.id === buyback)!);
+    const result = { channel: "장터", soldDate: TODAY, amount: 9000, costTotal: 0, minutesSpent: 40, memo: null };
+    upsertSaleResult(db, false, id, result);
+    expect(setChosenMethod(db, false, id, buyback, TODAY, buybackRevision, opened)).toBe(false);
+    expect(setChosenMethod(db, false, id, null, TODAY, "", opened)).toBe(false);
+    expect(listSaleReviews(db, false)[0]?.item.chosenSaleAmount).toBe(10000);
+
+    db.run(sql`update sale_results set updated_at = '2000-01-01 00:00:00' where item_id = ${id}`);
+    const recorded = choiceRevision();
+    upsertSaleResult(db, false, id, result);
+    expect(choiceRevision()).toBe(recorded);
+    upsertSaleResult(db, false, id, { ...result, amount: 8000 });
+    expect(setChosenMethod(db, false, id, null, TODAY, "", recorded)).toBe(false);
+    const edited = choiceRevision();
+    expect(deleteSaleResult(db, false, id, saleResultRevision(getSaleResult(db, id)), "SOLD").ok).toBe(true);
+    expect(setChosenMethod(db, false, id, null, TODAY, "", edited)).toBe(false);
+    expect(setChosenMethod(db, false, id, null, TODAY, "", opened)).toBe(false);
+    expect(setChosenMethod(db, false, id, buyback, TODAY, buybackRevision, choiceRevision())).toBe(true);
   });
 
   it("물건 메모만 바뀌면 확인한 선택을 취소하거나 다른 계산으로 바꿀 수 있다", () => {

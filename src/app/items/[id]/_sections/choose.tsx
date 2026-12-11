@@ -9,7 +9,7 @@ import type { ItemView } from "../view";
 export function ChooseSection({ v }: { v: ItemView }) {
   const { item, scenarios, byMethod, ofMethod, netOf, issuesOf, issuesByMethod, undecidedPrimary, chosenSc, diff, directSc, breakEven, choiceOutdated } = v;
 
-  const choiceRevision = chosenMethodRevision(item);
+  const choiceRevision = chosenMethodRevision(item, v.result);
   return (
     <Section id="choose" step={3} title="판매 방법 선택">
       {scenarios.length === 0 ? (
@@ -89,6 +89,9 @@ export function ChooseSection({ v }: { v: ItemView }) {
             <p className="text-stone-700">
               내가 어림한 소요시간은 개인 판매 {byMethod("DIRECT")!.expectedMinutes}분, 업체 판매 {byMethod("BUYBACK")!.expectedMinutes}분입니다.
             </p>
+          ) : null}
+          {v.result ? (
+            <p className="warn">실제 판매 결과는 {v.result.soldDate} · {v.result.channel} · {formatMoney(v.result.amount)}입니다. 판매 방법을 다시 선택하거나 취소하면 판매 결과 표와 CSV의 비교 기준도 바뀝니다.</p>
           ) : null}
           <div className="flex flex-wrap gap-2">
             {scenarios.map((sc) => {

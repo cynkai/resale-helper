@@ -19,6 +19,7 @@ import {
   type PostedPrice,
   type PriceHistoryRow,
   type PriceRecord,
+  type SaleResult,
 } from "./schema";
 import { listPhotosByItem } from "./photos";
 import { computeNet } from "../domain/net";
@@ -808,10 +809,11 @@ export function listChannelNames(db: Db, isDemo: boolean): string[] {
   return [...new Set([...a, ...b].map((r) => r.c).filter((c) => c !== ""))].sort((x, y) => x.localeCompare(y, "ko"));
 }
 
-/** 다른 화면의 선택을 덮어쓰지 않도록 선택 당시 값만 대조한다. */
-export function chosenMethodRevision(item: Item): string {
+/** 선택 당시 값과 비교할 실제 결과를 함께 확인한다. 같은 내용의 재저장은 선택에 영향을 주지 않는다. */
+export function chosenMethodRevision(item: Item, result?: SaleResult): string {
   return createHash("sha256").update(JSON.stringify([
     item.id, item.isDemo, item.chosenMethod, item.chosenChannel, item.chosenSaleAmount, item.chosenNetAmount, item.chosenEstimate, item.chosenAt,
+    item.saleResultGeneration, result ? { ...result, updatedAt: undefined } : null,
   ])).digest("hex");
 }
 
@@ -826,7 +828,7 @@ export function setChosenMethod(
 ): boolean {
   return db.transaction((tx) => {
     const item = getItem(tx, isDemo, itemId);
-    if (!item || (expectedChoice !== undefined && chosenMethodRevision(item) !== expectedChoice)) return false;
+    if (!item || (expectedChoice !== undefined && chosenMethodRevision(item, getSaleResult(tx, itemId)) !== expectedChoice)) return false;
     const sc = scenarioId === null ? undefined : tx.select().from(costScenarios)
       .where(and(eq(costScenarios.id, scenarioId), eq(costScenarios.itemId, itemId))).get();
     if (expectedRevision !== undefined && scenarioId !== null && (!sc || scenarioEditRevision(sc) !== expectedRevision)) return false;

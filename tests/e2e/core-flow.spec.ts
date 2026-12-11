@@ -162,6 +162,9 @@ test("판매 방법 저장 → 판매글 복사 → 판매 결과 기록", async
   expect(clip).toContain("선형대수학 입문 2판");
   expect(clip).toContain("ISBN: 9780306406157");
 
+  const beforeSale = await page.context().newPage();
+  await beforeSale.goto(page.url());
+  await expect(beforeSale.getByTestId("chosen")).toContainText("14,335원");
   // 판매 결과
   await page.locator("#result-channel").fill("직거래");
   await page.locator("#result-amount").fill("18000");
@@ -172,10 +175,15 @@ test("판매 방법 저장 → 판매글 복사 → 판매 결과 기록", async
   await expect(summary).toContainText("내가 기록한 결과 · 외부 검증 아님");
   await expect(page.getByTestId("result-diff")).toContainText("19,000원 → 실제 18,000원 (-1,000원)");
   await expect(page.getByTestId("result-diff")).toContainText("14,335원 → 실제 14,000원 (-335원)");
+  await expect(page.locator("#choose")).toContainText("직거래 · 18,000원");
+  await beforeSale.getByRole("button", { name: "선택 취소", exact: true }).click();
+  await expect(beforeSale.locator("#choose").getByRole("alert")).toContainText("판매 결과");
+  await beforeSale.close();
 
   // 새로 고침해도 유지되고, 목록에서 판매 완료로 보인다
   await page.reload();
   await expect(page.getByTestId("result-summary")).toContainText("18,000원");
+  await expect(page.getByTestId("result-diff")).toContainText("14,335원 → 실제 14,000원 (-335원)");
   await page.goto("/");
   await expect(page.getByRole("link", { name: /선형대수학 입문/ })).toContainText("판매 완료");
   await expect(page.getByRole("link", { name: /선형대수학 입문/ })).toContainText("가격 자료 4건");
