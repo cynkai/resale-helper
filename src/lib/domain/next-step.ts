@@ -56,7 +56,8 @@ export function nextStep(s: NextStepInput): NextStepCode {
   if (s.hasResult) return "DONE";
   // 판매 완료로 표시했는데 결과 기록이 없으면 기록이 먼저다.
   if (s.status === "SOLD") return "RECORD_RESULT";
-  if (s.priceCount === 0) return "ADD_PRICES";
+  // 가격 자료 없이 금액을 직접 입력한 계산도 다음 단계로 이어진다.
+  if (s.priceCount === 0 && s.scenarioCount === 0) return "ADD_PRICES";
   if (s.scenarioCount === 0) return "ENTER_COSTS";
   if (s.chosenMethod === null) return "CHOOSE_METHOD";
   // 업체에 넘기기로 했으면 판매글이 필요 없다.
