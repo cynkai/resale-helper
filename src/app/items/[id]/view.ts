@@ -11,8 +11,8 @@ import { positionAmong, postedDeltas, summarizePosted } from "@/lib/domain/poste
 import { buildTimeline } from "@/lib/domain/timeline";
 import { COST_KEYS, costItemDiffs } from "@/lib/domain/review";
 import { countOfferStatuses } from "@/lib/domain/offer";
-import { buildComparison, type PriceSort } from "@/lib/domain/compare";
-import { priceViewParams, readPriceView } from "@/lib/domain/price-view";
+import { buildComparison } from "@/lib/domain/compare";
+import { readPriceView } from "@/lib/domain/price-view";
 import { buildListingDraft, resolveListingPrice } from "@/lib/domain/listing";
 import { formatMoney } from "@/lib/domain/money";
 import { computeNet, netDifference, type NetResult } from "@/lib/domain/net";
@@ -28,15 +28,6 @@ import { scenarioInitial } from "./_sections/shared";
  */
 export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<string, string | string[] | undefined>, today: string, listQuery: string) {
   const { windowParam, windowDays, priceSort, hideExcluded } = readPriceView(sp);
-  const pricesHref = (over: { days?: string; sort?: PriceSort; hide?: boolean }) => {
-    const days = over.days ?? windowParam;
-    const sort = over.sort ?? priceSort;
-    const hide = over.hide ?? hideExcluded;
-    const q = priceViewParams({ windowParam: days, priceSort: sort, hideExcluded: hide });
-    if (listQuery) q.set("list", listQuery);
-    const qs = q.toString();
-    return `/items/${item.id}${qs ? `?${qs}` : ""}#prices`;
-  };
   const prices = listPrices(db, item.id, demo);
   const trashedPriceCount = countTrashedPrices(db, demo, item.id);
   const history = listPriceHistory(db, item.id);
@@ -163,7 +154,6 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
     windowDays,
     priceSort,
     hideExcluded,
-    pricesHref,
     prices,
     trashedPriceCount,
     history,

@@ -7,20 +7,18 @@ import { convertToKrw, fxRateToPlain } from "@/lib/domain/fx";
 import { nextStepHref, priceEditHref } from "@/lib/domain/next-step";
 import { Badge, PriceTypeBadge, Section } from "@/components/ui";
 import type { PriceRecord } from "@/lib/db/schema";
-import { daysBetween, EXCLUSION_LABEL, isQuoteExpired, PRICE_SORT_LABEL, PRICE_SORTS, WARNING_LABEL, type Classified } from "@/lib/domain/compare";
+import { daysBetween, EXCLUSION_LABEL, isQuoteExpired, WARNING_LABEL, type Classified } from "@/lib/domain/compare";
 import { CSV_COLUMNS } from "@/lib/domain/csv";
 import { formatMoney } from "@/lib/domain/money";
 import { sourceUrlHref } from "@/lib/domain/url";
 import { BUNDLE_LABEL, CONDITION_LABEL, DISCLAIMER, INPUT_ROUTE_LABEL, MIN_SAMPLES_FOR_SUMMARY, PRICE_TYPE_INFO, PRICE_TYPES } from "@/lib/domain/types";
 import { PriceStripFigure } from "./price-strip";
-import { PRICE_WINDOWS, priceViewParams, withPriceView, visiblePriceRows } from "@/lib/domain/price-view";
+import { withPriceView, visiblePriceRows } from "@/lib/domain/price-view";
+import { PriceViewControls } from "./price-view-controls";
 import type { ItemView } from "../view";
 
 export function PricesSection({ v }: { v: ItemView }) {
-  const { item, today, windowParam, priceSort, hideExcluded, pricesHref, prices, history, comparison, pastSales, trashedPriceCount, priceStrip } = v;
-  const fullExport = new URLSearchParams({ itemId: String(item.id), mode: v.demo ? "demo" : "real" });
-  const viewExport = priceViewParams(v);
-  viewExport.set("scope", "visible");
+  const { item, today, windowParam, priceSort, hideExcluded, prices, history, comparison, pastSales, trashedPriceCount, priceStrip } = v;
   const priceRow = (c: Classified<PriceRecord>) => {
     const p = c.record;
     const sourceHref = sourceUrlHref(p.sourceUrl);
@@ -156,17 +154,9 @@ export function PricesSection({ v }: { v: ItemView }) {
       step={1}
       title="가격 자료와 비교"
       aside={
-        <div className="flex flex-wrap gap-2">
-          <Link href={withPriceView(nextStepHref(item.id, "ADD_PRICES", v.listQuery), v)} className="btn-primary">
-            가격 자료 추가
-          </Link>
-          {prices.length > 0 ? (
-            <>
-              <a href={`/api/export/prices?${fullExport}&${viewExport}`} className="btn">현재 보기 CSV</a>
-              <a href={`/api/export/prices?${fullExport}`} className="btn">전체 자료 CSV</a>
-            </>
-          ) : null}
-        </div>
+        <Link href={withPriceView(nextStepHref(item.id, "ADD_PRICES", v.listQuery), v)} className="btn-primary">
+          가격 자료 추가
+        </Link>
       }
     >
       <PriceActionFeedbackProvider>
@@ -227,41 +217,8 @@ export function PricesSection({ v }: { v: ItemView }) {
         </div>
       ) : (
         <>
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-stone-700">기준 기간(확인일):</span>
-            {PRICE_WINDOWS.map((w) => (
-              <Link
-                key={w.value}
-                href={pricesHref({ days: w.value })}
-                aria-current={w.value === windowParam ? "true" : undefined}
-                className={`rounded-full border px-2.5 py-0.5 ${
-                  w.value === windowParam ? "border-teal-800 bg-teal-800 text-white" : "border-stone-300 bg-white hover:bg-stone-100"
-                }`}
-              >
-                {w.label}
-              </Link>
-            ))}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="price-sort">
-            <span className="text-stone-700">보기 순서:</span>
-            {PRICE_SORTS.map((so) => (
-              <Link
-                key={so}
-                href={pricesHref({ sort: so })}
-                aria-current={so === priceSort ? "true" : undefined}
-                className={`rounded-full border px-2.5 py-0.5 ${
-                  so === priceSort ? "border-teal-800 bg-teal-50 font-medium" : "border-stone-300 bg-white hover:bg-stone-100"
-                }`}
-              >
-                {PRICE_SORT_LABEL[so]}
-              </Link>
-            ))}
-            {comparison.excludedCount > 0 ? (
-              <Link href={pricesHref({ hide: !hideExcluded })} className="underline" data-testid="toggle-excluded">
-                {hideExcluded ? `제외된 자료 ${comparison.excludedCount}건 보이기` : "제외된 자료 숨기기"}
-              </Link>
-            ) : null}
-          </div>
+          <PriceViewControls itemId={item.id} demo={v.demo} listQuery={v.listQuery}
+            view={{ windowParam, priceSort, hideExcluded }} excludedCount={comparison.excludedCount} />
           <p className="mt-2 text-sm text-stone-700">
             전체 {prices.length}건 중 비교에 포함 {comparison.eligibleCount}건, 제외 {comparison.excludedCount}건. 유형이 다른 가격은 서로 합치지 않습니다.
           </p>

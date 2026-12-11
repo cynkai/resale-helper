@@ -1154,9 +1154,34 @@ test("가격 자료 목록: 보기 순서를 바꾸고 제외된 자료를 숨�
   await page.getByTestId("toggle-excluded").click();
   await expect(firstCells()).toHaveCount(4);
   expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터", "해외 장터", "지난 거래"]);
-  await page.getByTestId("toggle-excluded").click();
-  await page.getByRole("link", { name: "전체 기간", exact: true }).click();
-  expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터", "지난 거래"]);
+  const itemPath = new URL(page.url()).pathname;
+  const { promise: filtersHeld, resolve: releaseFilters } = Promise.withResolvers<void>();
+  await page.route("**/items/**", async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === itemPath && (url.searchParams.has("hide") || url.searchParams.has("days"))) await filtersHeld;
+    await route.continue();
+  });
+  try {
+    await page.reload(); // 이전 이동에서 미리 읽어 둔 응답도 비운다.
+    await page.getByTestId("toggle-excluded").click();
+    await page.getByRole("link", { name: "전체 기간", exact: true }).click();
+    expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터", "지난 거래"]);
+  } finally {
+    releaseFilters();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await expect(page).toHaveURL(/days=all&sort=amount_desc&hide=excluded#prices$/);
+  await expect(firstCells()).toHaveCount(3);
+  const allDays = page.getByRole("link", { name: "전체 기간", exact: true });
+  const recent = page.getByRole("link", { name: "최근 30일", exact: true });
+  await recent.click();
+  await expect(page).toHaveURL(/days=30&sort=amount_desc&hide=excluded#prices$/);
+  await page.goBack();
+  await expect(allDays).toHaveAttribute("aria-current", "true");
+  expect(await sourcesFromDownload("현재 보기 CSV")).toContain("지난 거래");
+  await page.goForward();
+  await expect(recent).toHaveAttribute("aria-current", "true");
+  expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터"]);
 });
 
 test("휴지통: 삭제한 물건은 목록에서 빠지고, 되살리면 자료가 그대로 돌아오며, 완전히 지우면 사라진다", async ({ page }) => {
