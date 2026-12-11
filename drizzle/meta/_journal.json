@@ -155,6 +155,13 @@
       "when": 1796127514929,
       "tag": "0021_item_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797017799434,
+      "tag": "0022_trash_generation",
+      "breakpoints": true
     }
   ]
 }

@@ -51,6 +51,35 @@ async function emptyTrash(page: Page) {
   await page.getByRole("button", { name: /^휴지통 비우기/ }).click();
 }
 
+test("다른 탭에서 되살리고 다시 삭제한 물건은 최신 목록을 확인해야 복구된다", async ({ page, context }) => {
+  const original = "처음 확인한 기기";
+  const revised = "수정 뒤 다시 삭제한 기기";
+  const path = await registerItem(page, original);
+  await trashItem(page, path);
+  await page.goto("/trash");
+  await expect(page.getByText(original, { exact: true })).toBeVisible();
+
+  const other = await context.newPage();
+  await other.goto("/trash");
+  await other.getByRole("button", { name: "되살리기" }).click();
+  await expect(other.getByTestId("trash-empty")).toBeVisible();
+  await other.goto(`${path}/edit`);
+  await other.locator("#name").fill(revised);
+  await other.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(other.getByRole("heading", { name: revised, exact: true })).toBeVisible();
+  await trashItem(other, path);
+
+  await page.getByRole("button", { name: "되살리기" }).click();
+  const warning = page.getByRole("alert").filter({ hasText: "되살리지 않았습니다" });
+  await expect(warning).toBeVisible();
+  const current = page.getByRole("listitem").filter({ hasText: revised });
+  await current.getByRole("button", { name: "되살리기" }).click();
+  await expect(page.getByTestId("trash-empty")).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name: revised, exact: true })).toBeVisible();
+});
+
 test("개별 영구 삭제를 눌러도 다른 탭에서 물건과 함께 휴지통에 넣은 가격 자료가 보존된다", async ({ page, context }) => {
   const item = "가격 이력을 보존할 기기";
   const path = await registerItem(page, item);

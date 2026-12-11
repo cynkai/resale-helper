@@ -125,10 +125,8 @@ export async function deleteItemAction(fd: FormData): Promise<void> {
 
 export async function restoreItemAction(fd: FormData): Promise<void> {
   const id = intId(s(fd, "itemId"));
-  if (id === null) return;
-  repo.restoreItem(getDb(), await isDemoMode(), id);
-  revalidatePath("/");
-  revalidatePath("/trash");
+  const restored = id !== null && repo.restoreItem(getDb(), await isDemoMode(), id, s(fd, "trashRevision"));
+  finishTrashRestore(restored ? id : null);
 }
 
 export async function purgeItemAction(fd: FormData): Promise<void> {
@@ -153,10 +151,16 @@ export async function emptyTrashAction(fd: FormData): Promise<void> {
 
 export async function restorePriceAction(fd: FormData): Promise<void> {
   const id = intId(s(fd, "priceId"));
-  if (id === null) return;
-  const itemId = repo.restorePrice(getDb(), await isDemoMode(), id);
+  const itemId = id === null ? null : repo.restorePrice(getDb(), await isDemoMode(), id, s(fd, "trashRevision"));
+  finishTrashRestore(itemId);
+}
+
+function finishTrashRestore(itemId: number | null): never {
   revalidatePath("/trash");
-  if (itemId !== null) revalidatePath(`/items/${itemId}`);
+  if (itemId === null) redirect("/trash?changed=restore");
+  revalidatePath("/");
+  revalidatePath(`/items/${itemId}`);
+  redirect("/trash");
 }
 
 export async function purgePriceAction(fd: FormData): Promise<void> {

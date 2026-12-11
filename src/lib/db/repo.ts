@@ -218,8 +218,7 @@ export function bulkItems(db: Db, isDemo: boolean, ids: number[], op: "LISTED" |
     let done = 0;
     for (const id of ids) {
       if (op === "TRASH") {
-        const r = db.update(items).set({ deletedAt: now, updatedAt: now }).where(and(eq(items.id, id), live(isDemo))).returning({ id: items.id }).all();
-        done += r.length;
+        if (trashItem(db, isDemo, id)) done++;
       } else if (setItemStatus(db, isDemo, id, op)) done += 1;
     }
     return { done, skipped: ids.length - done };
@@ -237,8 +236,10 @@ export function adjacentItems(db: Db, isDemo: boolean, id: number): { prev: { id
 // ---- 휴지통 ----
 
 /** 물건을 휴지통으로 옮긴다. 딸린 자료는 그대로 두므로 되살리면 모두 돌아온다. */
-export function trashItem(db: Db, isDemo: boolean, id: number): void {
-  db.update(items).set({ deletedAt: now, updatedAt: now }).where(and(eq(items.id, id), live(isDemo))).run();
+export function trashItem(db: Db, isDemo: boolean, id: number): boolean {
+  return db.update(items)
+    .set({ deletedAt: now, updatedAt: now, trashGeneration: sql`${items.trashGeneration} + 1` })
+    .where(and(eq(items.id, id), live(isDemo))).run().changes === 1;
 }
 
 const trashed = (isDemo: boolean) => and(eq(items.isDemo, isDemo), isNotNull(items.deletedAt))!;
@@ -271,8 +272,11 @@ export function countTrashedItems(db: Db, isDemo: boolean): number {
 }
 
 /** 휴지통에서 되살린다. 휴지통에 있는 물건에만 동작한다. */
-export function restoreItem(db: Db, isDemo: boolean, id: number): void {
-  db.update(items).set({ deletedAt: null, updatedAt: now }).where(and(eq(items.id, id), trashed(isDemo))).run();
+export function restoreItem(db: Db, isDemo: boolean, id: number, expectedRevision?: string): boolean {
+  return db.transaction((tx) => {
+    if (expectedRevision !== undefined && listTrashedItems(tx, isDemo, id)[0]?.revision !== expectedRevision) return false;
+    return tx.update(items).set({ deletedAt: null, updatedAt: now }).where(and(eq(items.id, id), trashed(isDemo))).run().changes === 1;
+  }, { behavior: "immediate" });
 }
 
 /** 휴지통의 물건 하나를 완전히 지운다(딸린 자료도 함께). 살아 있는 물건은 지우지 않는다. */
@@ -567,7 +571,7 @@ export function deletePrices(db: Db, itemId: number, ids: number[]): number {
   if (ids.length === 0) return 0;
   return db
     .update(priceRecords)
-    .set({ deletedAt: now, updatedAt: now })
+    .set({ deletedAt: now, updatedAt: now, trashGeneration: sql`${priceRecords.trashGeneration} + 1` })
     .where(and(inArray(priceRecords.id, ids), eq(priceRecords.itemId, itemId), livePrice))
     .returning({ id: priceRecords.id })
     .all().length;
@@ -601,14 +605,15 @@ export function countTrashedPrices(db: Db, isDemo: boolean, itemId?: number): nu
 }
 
 /** 휴지통의 가격 자료를 되살린다. 물건이 살아 있을 때만. 되살린 자료의 물건 번호를 돌려준다. */
-export function restorePrice(db: Db, isDemo: boolean, id: number): number | null {
-  const row = db
-    .update(priceRecords)
-    .set({ deletedAt: null, updatedAt: now })
-    .where(and(eq(priceRecords.id, id), trashedPrice(isDemo), inArray(priceRecords.itemId, db.select({ id: items.id }).from(items).where(live(isDemo)))))
-    .returning({ itemId: priceRecords.itemId })
-    .get();
-  return row?.itemId ?? null;
+export function restorePrice(db: Db, isDemo: boolean, id: number, expectedRevision?: string): number | null {
+  return db.transaction((tx) => {
+    if (expectedRevision !== undefined && listTrashedPrices(tx, isDemo, id)[0]?.revision !== expectedRevision) return null;
+    const row = tx.update(priceRecords)
+      .set({ deletedAt: null, updatedAt: now })
+      .where(and(eq(priceRecords.id, id), trashedPrice(isDemo), inArray(priceRecords.itemId, tx.select({ id: items.id }).from(items).where(live(isDemo)))))
+      .returning({ itemId: priceRecords.itemId }).get();
+    return row?.itemId ?? null;
+  }, { behavior: "immediate" });
 }
 
 /** 휴지통의 가격 자료 하나를 완전히 지운다(그 자료를 기준으로 삼은 계산은 "기준 자료 삭제됨"으로 남는다). */

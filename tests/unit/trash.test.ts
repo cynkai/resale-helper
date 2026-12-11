@@ -204,6 +204,42 @@ describe("휴지통", () => {
     expect(listTrashedItems(db, false).map(({ item }) => item.id)).toEqual([other]);
   });
 
+  it("같은 초에 그대로 다시 넣은 물건과 가격은 최신 삭제 회차에서만 되살릴 수 있다", () => {
+    const id = fullItem("되살릴 기기", false);
+    const [price] = listPrices(db, id);
+    const priceId = price!.id;
+    const other = createItem(db, false, input("별도 물건"));
+    const stamp = "2026-12-01 00:00:00";
+    const fixItemTime = () => db.run(sql`update items set deleted_at = ${stamp}, updated_at = ${stamp} where id = ${id}`);
+    const fixPriceTime = () => db.run(sql`update price_records set deleted_at = ${stamp}, updated_at = ${stamp} where id = ${priceId}`);
+
+    trashItem(db, false, id);
+    fixItemTime();
+    const firstItem = listTrashedItems(db, false, id)[0]!.revision;
+    expect(restoreItem(db, false, id, firstItem)).toBe(true);
+    bulkItems(db, false, [id], "TRASH");
+    fixItemTime();
+    const currentItem = listTrashedItems(db, false, id)[0]!.revision;
+    expect(restoreItem(db, false, id, firstItem)).toBe(false);
+    expect(restoreItem(db, false, id, "")).toBe(false);
+    expect(restoreItem(db, true, id, currentItem)).toBe(false);
+    trashItem(db, false, other);
+    expect(restoreItem(db, false, id, currentItem)).toBe(true);
+
+    deletePrices(db, id, [priceId]);
+    fixPriceTime();
+    const firstPrice = listTrashedPrices(db, false, priceId)[0]!.revision;
+    expect(restorePrice(db, false, priceId, firstPrice)).toBe(id);
+    deletePrices(db, id, [priceId]);
+    fixPriceTime();
+    const currentPrice = listTrashedPrices(db, false, priceId)[0]!.revision;
+    expect(restorePrice(db, false, priceId, firstPrice)).toBeNull();
+    expect(restorePrice(db, false, priceId, "")).toBeNull();
+    expect(restorePrice(db, true, priceId, currentPrice)).toBeNull();
+    expect(restorePrice(db, false, priceId, currentPrice)).toBe(id);
+    expect(listTrashedItems(db, false).map(({ item }) => item.id)).toEqual([other]);
+  });
+
   it("휴지통에 있는 물건과 같은 물건을 CSV로 다시 등록할 수 있다", () => {
     const id = createItem(db, false, input("게임기"));
     const csv = "category,name,identifier,condition\nCONSOLE,게임기,ABC-1,GOOD";
