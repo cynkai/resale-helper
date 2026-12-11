@@ -13,13 +13,13 @@ import { formatMoney } from "@/lib/domain/money";
 import { sourceUrlHref } from "@/lib/domain/url";
 import { BUNDLE_LABEL, CONDITION_LABEL, DISCLAIMER, INPUT_ROUTE_LABEL, MIN_SAMPLES_FOR_SUMMARY, PRICE_TYPE_INFO, PRICE_TYPES } from "@/lib/domain/types";
 import { PriceStripFigure } from "./price-strip";
-import { PRICE_WINDOWS, priceViewParams, visiblePriceRows } from "@/lib/domain/price-view";
+import { PRICE_WINDOWS, priceViewParams, withPriceView, visiblePriceRows } from "@/lib/domain/price-view";
 import type { ItemView } from "../view";
 
 export function PricesSection({ v }: { v: ItemView }) {
   const { item, today, windowParam, priceSort, hideExcluded, pricesHref, prices, history, comparison, pastSales, trashedPriceCount, priceStrip } = v;
   const fullExport = new URLSearchParams({ itemId: String(item.id), mode: v.demo ? "demo" : "real" });
-  const viewExport = priceViewParams(windowParam, priceSort, hideExcluded);
+  const viewExport = priceViewParams(v);
   viewExport.set("scope", "visible");
   const priceRow = (c: Classified<PriceRecord>) => {
     const p = c.record;
@@ -133,7 +133,7 @@ export function PricesSection({ v }: { v: ItemView }) {
                 </ConfirmSubmit>
               </PriceActionForm>
             ) : null}
-            <Link href={priceEditHref(item.id, p.id, v.listQuery)} className="btn px-2 py-1 text-xs">
+            <Link href={withPriceView(priceEditHref(item.id, p.id, v.listQuery), v)} className="btn px-2 py-1 text-xs">
               수정
             </Link>
             <PriceActionForm action={deletePriceAction}>
@@ -157,7 +157,7 @@ export function PricesSection({ v }: { v: ItemView }) {
       title="가격 자료와 비교"
       aside={
         <div className="flex flex-wrap gap-2">
-          <Link href={nextStepHref(item.id, "ADD_PRICES", v.listQuery)} className="btn-primary">
+          <Link href={withPriceView(nextStepHref(item.id, "ADD_PRICES", v.listQuery), v)} className="btn-primary">
             가격 자료 추가
           </Link>
           {prices.length > 0 ? (

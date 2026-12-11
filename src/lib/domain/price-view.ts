@@ -23,12 +23,20 @@ export function readPriceView({ days, sort, hide }: { days?: QueryValue; sort?: 
   };
 }
 
-export function priceViewParams(days: string, sort: PriceSort, hideExcluded: boolean) {
+export type PriceView = { windowParam: string; priceSort: PriceSort; hideExcluded: boolean };
+
+export function priceViewParams({ windowParam, priceSort, hideExcluded }: PriceView) {
   const params = new URLSearchParams();
-  if (days !== "180") params.set("days", days);
-  if (sort !== "default") params.set("sort", sort);
+  if (windowParam !== "180") params.set("days", windowParam);
+  if (priceSort !== "default") params.set("sort", priceSort);
   if (hideExcluded) params.set("hide", "excluded");
   return params;
+}
+
+/** 가격 자료 폼과 상세 화면을 오갈 때 같은 보기 조건을 유지한다. */
+export function withPriceView(path: string, view: PriceView): string {
+  const query = priceViewParams(view);
+  return query.size ? `${path}${path.includes("?") ? "&" : "?"}${query}` : path;
 }
 
 export function visiblePriceRows<R extends ComparableRecord>(group: TypeGroup<R>, sort: PriceSort, hideExcluded: boolean) {

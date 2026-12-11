@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("가격 자료 추가의 취소·연속 저장·저장 후에도 보던 할 일 목록으로 돌아간다", async ({ page }, testInfo) => {
+test("가격 자료 추가의 취소·연속 저장·저장 후에도 가격 보기와 보던 할 일 목록을 유지한다", async ({ page }, testInfo) => {
   const query = "가격 흐름 & +";
   const name = "가격 흐름 가";
   const other = "가격 흐름 나";
@@ -19,19 +19,30 @@ test("가격 자료 추가의 취소·연속 저장·저장 후에도 보던 할
   await expect(page).toHaveURL(url => url.pathname === `${itemPath}/prices/new` && url.searchParams.get("list") === filters.toString());
   await page.getByRole("link", { name: "취소", exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === itemPath && url.hash === "#prices" && url.searchParams.get("list") === filters.toString());
-  await page.getByRole("link", { name: "가격 자료 추가", exact: true }).click();
-  await expect(page).toHaveURL(url => url.pathname === `${itemPath}/prices/new` && url.searchParams.get("list") === filters.toString());
+  const context = new URLSearchParams({ list: filters.toString(), days: "all", sort: "amount_desc", hide: "excluded" });
+  const detail = `${itemPath}?${context}#prices`;
+  await page.goto(detail);
+  const add = page.getByRole("link", { name: "가격 자료 추가", exact: true });
+  await add.click();
+  await expect(page.getByRole("link", { name: "취소", exact: true })).toHaveAttribute("href", detail);
+  await page.getByRole("link", { name: "취소", exact: true }).click();
+  await expect(page).toHaveURL(detail);
+  await add.click();
+  await expect(page).toHaveURL(`${itemPath}/prices/new?${context}`);
   await page.locator("#amount").fill("12000");
   await page.locator("#sourceName").fill("목록 유지 장터");
   await page.getByRole("button", { name: "저장하고 하나 더 추가" }).click();
   await expect(page.getByTestId("saved-again")).toBeVisible();
-  await expect(page).toHaveURL(url => url.pathname === `${itemPath}/prices/new` && url.searchParams.get("list") === filters.toString());
+  await expect(page).toHaveURL(url => url.pathname === `${itemPath}/prices/new`
+    && Array.from(context).every(([key, value]) => url.searchParams.get(key) === value));
   await expect(page.locator("#amount")).toHaveValue("");
   await page.getByRole("button", { name: "가격 자료 저장", exact: true }).click();
   await expect(page.locator("#amount")).toHaveAttribute("aria-invalid", "true");
   await page.locator("#amount").fill("13000");
   await page.getByRole("button", { name: "가격 자료 저장", exact: true }).click();
-  await expect(page).toHaveURL(url => url.pathname === itemPath && url.hash === "#prices" && url.searchParams.get("list") === filters.toString());
+  await expect(page).toHaveURL(detail);
+  await expect(page.getByRole("link", { name: "전체 기간" })).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("link", { name: "금액 높은 순" })).toHaveAttribute("aria-current", "true");
   const nav = page.getByRole("navigation", { name: "보던 목록의 물건" });
   await expect(nav.getByRole("link", { name: "‹ 이전 물건" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "다음 물건 ›" })).toHaveCount(0);
@@ -63,7 +74,7 @@ test("가격 추가 목록 문맥은 허용한 필터만 잇고 직접 연 링�
   await page.getByRole("button", { name: "저장하고 하나 더 추가" }).click();
   await expect(page.getByTestId("saved-again")).toBeVisible();
   await expect(page).toHaveURL(url => url.pathname === `${itemPath}/prices/new` && url.searchParams.get("list") === canonical);
-  await page.goto(`${itemPath}/prices/new?list=q%3Dfirst&list=q%3Dsecond`);
+  await page.goto(`${itemPath}/prices/new?list=q%3Dfirst&list=q%3Dsecond&days=10&sort=bogus&hide=all`);
   await page.getByRole("link", { name: "취소", exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === itemPath && !url.search && url.hash === "#prices");
   await page.goto(`${itemPath}/prices/new`);

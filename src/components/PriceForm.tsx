@@ -5,6 +5,7 @@ import { savePriceAction, type FormState } from "@/app/actions";
 import { EditConflictNotice } from "./EditConflictNotice";
 import { Field } from "./ui";
 import { suggestFromUrl } from "@/lib/domain/url-suggest";
+import { priceViewParams, withPriceView, type PriceView } from "@/lib/domain/price-view";
 import { itemDetailHref, priceEditHref } from "@/lib/domain/next-step";
 import {
   BUNDLE_LABEL,
@@ -28,6 +29,7 @@ export function PriceForm({
   referenceItem,
   sourceNames = [],
   listQuery = "",
+  view,
 }: {
   itemId: number;
   priceId?: number;
@@ -37,6 +39,7 @@ export function PriceForm({
   /** 전에 쓴 출처 이름(제안만, 고르지 않아도 된다). */
   sourceNames?: string[];
   listQuery?: string;
+  view: PriceView;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(savePriceAction, {});
   const [openedRevision] = useState(editRevision);
@@ -85,6 +88,7 @@ export function PriceForm({
     <form action={action} onSubmitCapture={(ev) => fillFromUrl(ev.currentTarget)} className="space-y-4" noValidate key={key}>
       <input type="hidden" name="itemId" value={itemId} />
       {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}
+      {Array.from(priceViewParams(view), ([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
       {priceId !== undefined ? (
         <>
           <input type="hidden" name="priceId" value={priceId} />
@@ -92,7 +96,7 @@ export function PriceForm({
         </>
       ) : null}
       {state.stale && state.message && priceId !== undefined ? (
-        <EditConflictNotice message={state.message} href={priceEditHref(itemId, priceId, listQuery)} />
+        <EditConflictNotice message={state.message} href={withPriceView(priceEditHref(itemId, priceId, listQuery), view)} />
       ) : state.message ? (
         <p role="alert" className="warn">
           {state.message}
@@ -292,7 +296,7 @@ export function PriceForm({
             저장하고 하나 더 추가
           </button>
         ) : null}
-        <a href={`${itemDetailHref(itemId, listQuery)}#prices`} className="btn">
+        <a href={`${withPriceView(itemDetailHref(itemId, listQuery), view)}#prices`} className="btn">
           취소
         </a>
       </div>

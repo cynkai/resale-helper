@@ -4,6 +4,7 @@ import { PriceForm } from "@/components/PriceForm";
 import { getDb } from "@/lib/db/client";
 import { inventoryListContext } from "@/lib/db/inventory";
 import { getItem, listSourceNames } from "@/lib/db/repo";
+import { readPriceView, withPriceView } from "@/lib/domain/price-view";
 import { itemDetailHref } from "@/lib/domain/next-step";
 import { CURRENCIES } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
@@ -30,6 +31,7 @@ export default async function NewPricePage({
   const carriedCurrency = CURRENCIES.find((currency) => currency === sp.currency) ?? "KRW";
   const carriedSource = typeof sp.source === "string" ? sp.source.slice(0, 100) : "";
   const { listQuery } = inventoryListContext(sp.list);
+  const view = readPriceView(sp);
   const db = getDb();
   const demo = await isDemoMode();
   const item = /^\d+$/.test(id) ? getItem(db, demo, Number(id)) : undefined;
@@ -38,7 +40,7 @@ export default async function NewPricePage({
   return (
     <div className="space-y-4">
       <p className="text-sm">
-        <Link href={`${itemDetailHref(item.id, listQuery)}#prices`} className="underline">← {item.name}</Link>
+        <Link href={`${withPriceView(itemDetailHref(item.id, listQuery), view)}#prices`} className="underline">← {item.name}</Link>
       </p>
       <h1 className="text-xl font-bold">가격 자료 추가</h1>
       {sp.saved === "1" ? (
@@ -53,6 +55,7 @@ export default async function NewPricePage({
         <PriceForm
           itemId={item.id}
           listQuery={listQuery}
+          view={view}
           sourceNames={sourceNames}
           referenceItem={{ identifier: item.identifier, condition: item.condition }}
           initial={{

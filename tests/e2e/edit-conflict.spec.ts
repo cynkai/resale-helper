@@ -65,7 +65,7 @@ test("가격 수정 충돌은 새 금액과 이력을 보존하고 확인 후 �
   await page.locator("#sourceName").fill("가격 편집 장터");
   await page.getByRole("button", { name: "가격 자료 저장" }).click();
   const filters = new URLSearchParams({ q: "두 탭 가격 편집", category: "CONSOLE", sort: "name" }).toString();
-  const detail = `/items/${id}?${new URLSearchParams({ list: filters })}#prices`;
+  const detail = `/items/${id}?${new URLSearchParams({ list: filters, days: "all", sort: "checked_desc", hide: "excluded" })}#prices`;
   await page.goto(detail);
   const edit = page.getByRole("row", { name: /가격 편집 장터/ }).getByRole("link", { name: "수정" });
   await edit.click();

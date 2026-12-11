@@ -32,7 +32,7 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
     const days = over.days ?? windowParam;
     const sort = over.sort ?? priceSort;
     const hide = over.hide ?? hideExcluded;
-    const q = priceViewParams(days, sort, hide);
+    const q = priceViewParams({ windowParam: days, priceSort: sort, hideExcluded: hide });
     if (listQuery) q.set("list", listQuery);
     const qs = q.toString();
     return `/items/${item.id}${qs ? `?${qs}` : ""}#prices`;
