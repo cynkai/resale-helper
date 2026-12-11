@@ -605,6 +605,9 @@ describe("물건 한꺼번에 다루기", () => {
     const demo = createItem(db, true, { ...input("데모"), identifier: "D-1" });
     expect(bulkItems(db, false, [a, b, sold, demo, 99999], "LISTED")).toEqual({ done: 2, skipped: 3 });
     expect([a, b].map((id) => getItem(db, false, id)!.status)).toEqual(["LISTED", "LISTED"]);
+    db.run(sql`update items set updated_at = '2020-01-01 00:00:00' where id = ${b}`);
+    expect(bulkItems(db, false, [b], "LISTED")).toEqual({ done: 0, skipped: 1 });
+    expect(getItem(db, false, b)?.updatedAt).toBe("2020-01-01 00:00:00");
     expect(getItem(db, false, sold)!.status).toBe("SOLD");
     expect(getItem(db, true, demo)!.status).toBe("OWNED");
     expect(bulkItems(db, false, [a], "OWNED")).toEqual({ done: 1, skipped: 0 });

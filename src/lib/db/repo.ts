@@ -1,7 +1,7 @@
 // 데이터 접근 계층. 모든 조회·변경은 isDemo로 범위를 제한해 데모와 실제 자료가 섞이지 않게 한다.
 
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, notExists, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, notExists, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "./client";
 import {
   costPresets,
@@ -203,7 +203,7 @@ export function setItemStatus(db: Db, isDemo: boolean, id: number, status: "OWNE
     db
       .update(items)
       .set({ status, updatedAt: now })
-      .where(and(eq(items.id, id), live(isDemo), notExists(result)))
+      .where(and(eq(items.id, id), live(isDemo), ne(items.status, status), notExists(result)))
       .returning({ id: items.id })
       .all().length === 1
   );

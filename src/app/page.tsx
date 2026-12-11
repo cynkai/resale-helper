@@ -6,7 +6,7 @@ import { ConfirmSubmit, SelectAllToggle } from "@/components/client-bits";
 import { PhotoImage } from "@/components/PhotoImage";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
-import { DEFAULT_INVENTORY_QUERY, inventoryFilterParams, inventoryRows, parseInventoryFilter } from "@/lib/db/inventory";
+import { DEFAULT_INVENTORY_QUERY, inventoryFilterParams, inventoryRows, MAX_BULK_ITEMS, parseInventoryFilter } from "@/lib/db/inventory";
 import { listCheckupSources, countTrashedItems, countTrashedPrices, ITEM_SORT_LABEL, ITEM_SORTS } from "@/lib/db/repo";
 import { checkupItem, needsAttention } from "@/lib/domain/checkup";
 import { photoHref } from "@/lib/domain/photo";
@@ -61,8 +61,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       ) : null}
       {bulkDone ? (
         <p className="notice" role="status" data-testid="bulk-items-notice">
-          물건 {bulkDone.done}개를 {BULK_DONE_LABEL[bulkDone.op]}.
-          {bulkDone.skipped > 0 ? ` ${bulkDone.skipped}개는 판매 완료(판매 결과 있음)이거나 이미 없는 물건이라 건너뛰었습니다.` : ""}
+          {bulkDone.done > 0 ? `물건 ${bulkDone.done}개를 ${BULK_DONE_LABEL[bulkDone.op]}.` : "변경한 물건은 없습니다."}
+          {bulkDone.skipped > 0 && (bulkDone.op === "TRASH"
+            ? ` 현재 목록에 없는 물건 ${bulkDone.skipped}개는 건너뛰었습니다.`
+            : ` 이미 해당 상태이거나 판매 결과가 있거나 현재 목록에 없는 물건 ${bulkDone.skipped}개는 건너뛰었습니다.`)}
           {bulkDone.op === "TRASH" && bulkDone.done > 0 ? (
             <>
               {" "}
@@ -71,6 +73,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
               </Link>
             </>
           ) : null}
+        </p>
+      ) : null}
+      {sp.bulk === "LIMIT" ? (
+        <p className="warn" role="alert">
+          일괄 작업은 한 번에 {MAX_BULK_ITEMS.toLocaleString("ko-KR")}개까지 가능합니다. 변경한 물건은 없습니다. 선택 범위를 줄여 다시 시도해 주세요.
         </p>
       ) : null}
       {sp.trashed === "1" ? (
@@ -195,7 +202,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         <>
         <form id="bulk-items" action={bulkItemsAction} className="flex flex-wrap items-center gap-2 text-sm" data-testid="bulk-items">
           <input type="hidden" name="back" value={listQuery} />
-          <span className="text-stone-700">일괄 작업</span>
+          <span className="text-stone-700">일괄 작업{rows.length > MAX_BULK_ITEMS ? ` (최대 ${MAX_BULK_ITEMS.toLocaleString("ko-KR")}개)` : ""}</span>
           <SelectAllToggle formId="bulk-items" name="itemIds" />
           <button type="submit" name="op" value="LISTED" className="btn px-2 py-1 text-xs">
             판매 중으로 표시

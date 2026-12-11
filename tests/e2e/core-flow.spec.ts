@@ -1578,6 +1578,30 @@ test("물건 한꺼번에: 고른 물건을 판매 중으로 표시하고 휴지
   await expect(page).toHaveURL(/q=/);
   await expect(page.getByRole("link", { name: /한꺼번에 물건 가/ })).toContainText("판매 중");
 
+  await page.getByTestId("bulk-items").getByRole("button", { name: "모두 선택" }).click();
+  await page.getByTestId("bulk-items").getByRole("button", { name: "판매 중으로 표시" }).click();
+  await expect(page.getByTestId("bulk-items-notice")).toContainText("2개는 건너뛰었습니다.");
+
+  // 실제 두 물건을 포함한 한도 초과 요청은 일부만 변경하지 않고 검색 결과로 돌아온다.
+  const bulk = page.getByTestId("bulk-items");
+  await bulk.getByRole("button", { name: "모두 선택" }).click();
+  await bulk.evaluate(form => {
+    for (let i = 0; i < 999; i++) {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "itemIds";
+      input.value = String(1000000 + i);
+      form.append(input);
+    }
+  });
+  await bulk.getByRole("button", { name: "보유 중으로 되돌리기" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "1,000개" })).toBeVisible();
+  await expect(page.getByLabel("검색", { exact: true })).toHaveValue("한꺼번에 물건");
+  for (const suffix of ["가", "나"]) {
+    await expect(page.getByRole("link", { name: new RegExp(`한꺼번에 물건 ${suffix}`) })).toContainText("판매 중");
+  }
+  await page.reload();
+
   await page.getByRole("checkbox", { name: "한꺼번에 물건 나 선택" }).check();
   page.once("dialog", (d) => void d.accept());
   await page.getByTestId("bulk-items").getByRole("button", { name: "휴지통으로" }).click();

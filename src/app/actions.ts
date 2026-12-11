@@ -9,7 +9,7 @@ import { validateBackup } from "@/lib/db/backup";
 import { checkDbHealth, type HealthReport } from "@/lib/db/health";
 import { clearImportEvents } from "@/lib/import/events";
 import { saveScenarioWithBasis } from "@/lib/db/scenario-save";
-import { inventoryListContext } from "@/lib/db/inventory";
+import { inventoryListContext, MAX_BULK_ITEMS } from "@/lib/db/inventory";
 import { seedDemo } from "@/lib/db/demo-seed";
 import { deletePhoto, insertPhoto, movePhotoToPosition } from "@/lib/db/photos";
 import { PHOTO_ERROR_MESSAGE, PHOTO_MAX_BYTES } from "@/lib/domain/photo";
@@ -170,7 +170,6 @@ function finishTrashPurge(removed: boolean): never {
 }
 
 const BULK_ITEM_OPS = ["LISTED", "OWNED", "TRASH"] as const;
-const MAX_BULK_ITEMS = 1000;
 
 /** 목록에서 고른 물건을 한꺼번에 판매 중·보유 중으로 바꾸거나 휴지통으로 옮긴다. 결과는 목록 위에 알린다. */
 export async function bulkItemsAction(fd: FormData): Promise<void> {
@@ -180,7 +179,9 @@ export async function bulkItemsAction(fd: FormData): Promise<void> {
   for (const k of ["bulk", "done", "skipped"]) back.delete(k);
   if (!BULK_ITEM_OPS.includes(op)) redirect(`/?${back.toString()}`);
   const ids = [...new Set(fd.getAll("itemIds").map((v) => (typeof v === "string" ? intId(v) : null)))].filter((v): v is number => v !== null);
-  if (ids.length > 0 && ids.length <= MAX_BULK_ITEMS) {
+  if (ids.length > MAX_BULK_ITEMS) {
+    back.set("bulk", "LIMIT");
+  } else if (ids.length > 0) {
     const r = repo.bulkItems(getDb(), await isDemoMode(), ids, op);
     back.set("bulk", op);
     back.set("done", String(r.done));
