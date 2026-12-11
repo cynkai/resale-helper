@@ -4,7 +4,7 @@
 
 import { daysFromFirstPost } from "./posted-price";
 import { escapeCsvCell } from "./csv";
-import { reviewRow, type ReviewInput } from "./review";
+import { reviewRow, type CostItems, type ReviewInput } from "./review";
 import { reasonText, VERDICT_LABEL, type TriageResult } from "./triage";
 import { CATEGORY_LABEL, ITEM_STATUS_LABEL, type Category, type ItemStatus } from "./types";
 
@@ -71,9 +71,14 @@ export const RESULTS_CSV_HEADERS = [
   "days_first_posted_to_sold",
   "purchase_amount",
   "is_demo",
+  "fee_actual",
+  "shipping_actual",
+  "packing_actual",
+  "transport_actual",
 ];
 
 export type ResultsCsvRow = ReviewInput & {
+  actualCosts: CostItems;
   name: string;
   category: Category;
   soldDate: string;
@@ -110,6 +115,10 @@ export function buildResultsCsv(rows: ResultsCsvRow[]): string {
         r.firstPostedDate ? daysFromFirstPost(r.firstPostedDate, r.soldDate) : null,
         r.purchaseAmount ?? null,
         r.isDemo ? "true" : "false",
+        r.actualCosts.fee,
+        r.actualCosts.shipping,
+        r.actualCosts.packing,
+        r.actualCosts.transport,
       ];
     }),
   );

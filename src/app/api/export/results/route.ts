@@ -37,6 +37,10 @@ export async function GET(req: Request) {
         expectedMinutes: r.expectedMinutes,
         amount: r.result.amount,
         costTotal: r.result.costTotal,
+        actualCosts: {
+          fee: r.result.feeActual, shipping: r.result.shippingActual,
+          packing: r.result.packingActual, transport: r.result.transportActual,
+        },
         minutesSpent: r.result.minutesSpent,
         firstPostedPrice: history?.first ?? null,
         firstPostedDate: history?.firstDate ?? null,
