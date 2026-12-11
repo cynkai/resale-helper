@@ -90,6 +90,18 @@ export function postedAtSale(rows: PostedPoint[], soldDate: string) {
   return summary && { ...summary, daysToSale: daysFromFirstPost(summary.firstDate, soldDate) };
 }
 
+/** 실제 판매처에 올린 가격만 견준다. 이름이 없거나 일치하는 이력이 없으면 비교하지 않는다. */
+export function postedOnSoldChannel(rows: readonly PostedPoint[], soldDate: string, soldChannel: string) {
+  const key = channelKey(soldChannel);
+  if (key === "") return null;
+  let first: PostedPoint | undefined;
+  for (const row of rows) {
+    if (row.postedDate > soldDate || channelKey(row.channel ?? "") !== key) continue;
+    if (!first || row.postedDate < first.postedDate || (row.postedDate === first.postedDate && row.id < first.id)) first = row;
+  }
+  return first ? { first: first.amount, firstDate: first.postedDate } : null;
+}
+
 /**
  * 내 판매글 가격이 다른 금액들 사이에서 어디쯤인지: 더 낮은 것·같은 것·더 높은 것의 건수.
  * 순위나 권장 가격을 만들지 않고 건수만 센다.

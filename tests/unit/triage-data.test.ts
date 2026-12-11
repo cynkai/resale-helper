@@ -237,9 +237,35 @@ describe("배분·결과 CSV", () => {
     ]);
     const lines = csv.replace(/^\uFEFF/, "").trim().split("\r\n");
     expect(lines[0]).toBe(RESULTS_CSV_HEADERS.join(","));
-    expect(RESULTS_CSV_HEADERS.slice(-4)).toEqual(["fee_actual", "shipping_actual", "packing_actual", "transport_actual"]);
-    expect(lines[1]).toBe("가,도서,2026-11-01,가 장터,개인에게 직접 판매 · 가 장터,10000,9500,9000,1000,8500,-500,30,40,11000,2026-10-20,12,12000,false,100,200,300,400");
-    expect(lines[2]).toBe("나,게임기,2026-11-02,직거래,,,5000,,,,,,,,,,,false,0,1200,,");
+    expect(RESULTS_CSV_HEADERS.slice(18, 22)).toEqual(["fee_actual", "shipping_actual", "packing_actual", "transport_actual"]);
+    expect(lines[1]).toBe("가,도서,2026-11-01,가 장터,개인에게 직접 판매 · 가 장터,10000,9500,9000,1000,8500,-500,30,40,11000,2026-10-20,12,12000,false,100,200,300,400,,,");
+    expect(lines[2]).toBe("나,게임기,2026-11-02,직거래,,,5000,,,,,,,,,,,false,0,1200,,,,,");
     expect(lines).toHaveLength(3);
+  });
+
+  it.each([
+    { price: 20000, date: "2026-01-02", diff: "1000" },
+    { price: 21000, date: "2026-01-02", diff: "0" },
+    { price: 22000, date: "2026-01-02", diff: "-1000" },
+    { price: null, date: null, diff: "" },
+  ])("실제 판매처 첫 가격 $price 대비 차이를 내보내면서 전체 최초 게시 기록을 보존한다", ({ price, date, diff }) => {
+    // Given: 전체 첫 가격은 3만 원이고 실제 판매처 첫 가격은 별도로 알려져 있거나 모른다.
+    const row = {
+      name: "두 판매처", category: "BOOK", soldDate: "2026-01-04", channel: "장터 B", chosen: "",
+      chosenSaleAmount: null, chosenNetAmount: null, expectedMinutes: null, amount: 21000, costTotal: 0, minutesSpent: null,
+      actualCosts: { fee: null, shipping: null, packing: null, transport: null },
+      firstPostedPrice: 30000, firstPostedDate: "2026-01-01", isDemo: false,
+      soldChannelFirstPostedPrice: price, soldChannelFirstPostedDate: date,
+    } as const;
+    // When: 두 범위의 게시 가격을 CSV로 내보낸다.
+    const [header = "", record = ""] = buildResultsCsv([row]).replace(/^\uFEFF/, "").split("\r\n");
+    const fields = record.split(",");
+    const cells = Object.fromEntries(header.split(",").map((key, i) => [key, fields[i]]));
+    // Then: 기존 전체 가격·기간과 판매처 가격·차이가 각자의 열에 남고 모름은 빈 칸이다.
+    expect(cells).toMatchObject({
+      first_posted_price: "30000", first_posted_date: "2026-01-01", days_first_posted_to_sold: "3",
+      sold_channel_first_posted_price: price === null ? "" : String(price),
+      sold_channel_first_posted_date: date ?? "", sold_vs_channel_first_posted: diff,
+    });
   });
 });

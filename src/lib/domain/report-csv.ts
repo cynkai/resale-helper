@@ -75,6 +75,9 @@ export const RESULTS_CSV_HEADERS = [
   "shipping_actual",
   "packing_actual",
   "transport_actual",
+  "sold_channel_first_posted_price",
+  "sold_channel_first_posted_date",
+  "sold_vs_channel_first_posted",
 ];
 
 export type ResultsCsvRow = ReviewInput & {
@@ -87,6 +90,8 @@ export type ResultsCsvRow = ReviewInput & {
   chosen: string;
   firstPostedPrice: number | null;
   firstPostedDate?: string | null;
+  soldChannelFirstPostedPrice?: number | null;
+  soldChannelFirstPostedDate?: string | null;
   purchaseAmount?: number | null;
   isDemo: boolean;
 };
@@ -119,6 +124,9 @@ export function buildResultsCsv(rows: ResultsCsvRow[]): string {
         r.actualCosts.shipping,
         r.actualCosts.packing,
         r.actualCosts.transport,
+        r.soldChannelFirstPostedPrice ?? null,
+        r.soldChannelFirstPostedDate ?? null,
+        r.soldChannelFirstPostedPrice == null ? null : r.amount - r.soldChannelFirstPostedPrice,
       ];
     }),
   );

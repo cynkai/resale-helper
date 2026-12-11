@@ -1,6 +1,6 @@
 import { getDb } from "@/lib/db/client";
 import { listPostedPricesByItem, listSaleReviews } from "@/lib/db/repo";
-import { postedAtSale } from "@/lib/domain/posted-price";
+import { postedAtSale, postedOnSoldChannel } from "@/lib/domain/posted-price";
 import { isMonthKey, soldMonth } from "@/lib/domain/review";
 import { buildResultsCsv } from "@/lib/domain/report-csv";
 import { scenarioLabel } from "@/lib/domain/scenario";
@@ -26,6 +26,7 @@ export async function GET(req: Request) {
     .filter((r) => month === null || soldMonth(r.result.soldDate) === month)
     .map((r) => {
       const history = postedAtSale(posted.get(r.item.id) ?? [], r.result.soldDate);
+      const channelHistory = postedOnSoldChannel(posted.get(r.item.id) ?? [], r.result.soldDate, r.result.channel);
       return {
         name: r.item.name,
         category: r.item.category,
@@ -44,6 +45,8 @@ export async function GET(req: Request) {
         minutesSpent: r.result.minutesSpent,
         firstPostedPrice: history?.first ?? null,
         firstPostedDate: history?.firstDate ?? null,
+        soldChannelFirstPostedPrice: channelHistory?.first ?? null,
+        soldChannelFirstPostedDate: channelHistory?.firstDate ?? null,
         purchaseAmount: r.item.purchaseAmount,
         isDemo: r.item.isDemo,
       };
