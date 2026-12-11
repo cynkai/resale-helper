@@ -168,7 +168,10 @@ export function ItemForm({ initial, itemId, newItemMode, editRevision, hasSaleRe
 
   // 실패한 제출 뒤에도 select의 화면 값과 보존한 초안이 일치하도록 기본 초기화를 막는다.
   return (
-    <form action={action} onReset={event => event.preventDefault()} className="space-y-4" noValidate>
+    <form action={action} onSubmitCapture={() => {
+      lookupRequest.current?.abort();
+      if (lookup.kind === "loading") setLookup({ kind: "idle" });
+    }} onReset={event => event.preventDefault()} className="space-y-4" noValidate>
       {openedMode ? <input type="hidden" name="newItemMode" value={openedMode} /> : null}
       {itemId !== undefined ? (
         <>
@@ -185,6 +188,7 @@ export function ItemForm({ initial, itemId, newItemMode, editRevision, hasSaleRe
         </p>
       ) : null}
 
+      <fieldset disabled={pending} className="min-w-0 space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="카테고리" name="category" error={e.category} required>
           <select id="category" name="category" className="input" value={v.category ?? ""} onChange={set("category")}>
@@ -383,6 +387,7 @@ export function ItemForm({ initial, itemId, newItemMode, editRevision, hasSaleRe
           취소
         </Link>
       </div>
+      </fieldset>
     </form>
   );
 }

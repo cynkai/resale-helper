@@ -99,6 +99,7 @@ export function PriceForm({
         </p>
       ) : null}
 
+      <fieldset disabled={pending} className="min-w-0 space-y-4">
       <Field label="가격 유형" name="priceType" error={e.priceType} required>
         <select
           id="priceType"
@@ -295,6 +296,7 @@ export function PriceForm({
           취소
         </a>
       </div>
+      </fieldset>
     </form>
   );
 }
