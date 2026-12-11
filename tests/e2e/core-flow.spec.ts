@@ -658,6 +658,18 @@ test("판매처별 계산: 여러 개면 기준을 직접 정해야 차이를 �
   await expect(page.getByTestId("break-even")).toHaveCount(0);
 
   const second = direct.locator('[data-testid^="scenario-DIRECT-"]').filter({ hasText: "나 직거래" });
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  const firstInOtherTab = other.getByTestId("scenario-DIRECT").locator('[data-testid^="scenario-DIRECT-"]').filter({ hasText: "가 장터" });
+  await firstInOtherTab.getByRole("button", { name: "기준으로 쓰기" }).click();
+  await expect(other.getByTestId("net-DIRECT")).toHaveText("6,000원");
+  await second.getByRole("button", { name: "기준으로 쓰기" }).click();
+  await expect(second.getByRole("alert")).toContainText("최신 금액과 기준");
+  await expect(second.getByRole("button", { name: "기준으로 쓰기" })).toBeDisabled();
+  await other.close();
+  page.once("dialog", dialog => dialog.accept());
+  await second.getByRole("button", { name: "이 화면에 최신 내용 불러오기" }).click();
+  await expect(page.getByTestId("net-DIRECT")).toHaveText("6,000원");
   await second.getByRole("button", { name: "기준으로 쓰기" }).click();
   await expect(page.getByTestId("needs-primary-DIRECT")).toHaveCount(0);
   await expect(page.getByTestId("net-DIRECT")).toHaveText("12,000원");

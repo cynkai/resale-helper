@@ -169,6 +169,36 @@ describe("판매처별 계산 저장", () => {
     expect(listScenarios(db, other)).toMatchObject([{ isPrimary: false, channel: "", saleAmount: 10000 }]);
   });
 
+  it("확인한 계산이나 같은 방식의 기준이 바뀌면 기존 기준을 유지한다", () => {
+    const id = createItem(db, false, item("책"));
+    const a = upsertScenario(db, id, "DIRECT", scenario(), "가");
+    const b = upsertScenario(db, id, "DIRECT", scenario(), "나");
+    const buyback = upsertScenario(db, id, "BUYBACK", scenario(), "매입");
+    const target = () => listScenarios(db, id).find(sc => sc.id === b)!;
+    const review = () => ({
+      isDemo: false, scenarioRevision: scenarioEditRevision(target()),
+      primaryRevision: String(primaryScenario(listScenarios(db, id), "DIRECT")?.id ?? "none"),
+    });
+    const original = review();
+    updateScenario(db, id, b, "나", scenario({ shipping: 3000 }));
+    setPrimaryScenario(db, id, b, original);
+    expect(target().isPrimary).toBe(false);
+
+    const edited = review();
+    setPrimaryScenario(db, id, a);
+    expect(setPrimaryScenario(db, id, b, edited)).toBe(false);
+    expect(primaryScenario(listScenarios(db, id), "DIRECT")?.id).toBe(a);
+    const refreshed = review();
+    setPrimaryScenario(db, id, buyback);
+    expect(setPrimaryScenario(db, id, b, { ...refreshed, isDemo: true })).toBe(false);
+    expect(setPrimaryScenario(db, id, b, { ...refreshed, primaryRevision: "" })).toBe(false);
+    expect(setPrimaryScenario(db, id, b, refreshed)).toBe(true);
+    const stored = listScenarios(db, id);
+    expect(stored.filter(sc => sc.isPrimary).map(sc => sc.id)).toEqual([b, buyback]);
+    expect(setPrimaryScenario(db, id, b, refreshed)).toBe(true);
+    expect(listScenarios(db, id)).toEqual(stored);
+  });
+
   it("삭제 직전까지 비용과 기준 지정을 확인하고 최신 계산만 지운다", () => {
     const id = createItem(db, false, item("책"));
     const sid = upsertScenario(db, id, "DIRECT", scenario());

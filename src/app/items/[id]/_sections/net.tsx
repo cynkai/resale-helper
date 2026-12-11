@@ -1,4 +1,4 @@
-import { setPrimaryScenarioAction } from "@/app/actions";
+import { ScenarioChoiceForm } from "@/components/ScenarioChoiceForm";
 import { ScenarioForm } from "@/components/ScenarioForm";
 import { TargetNetCalculator } from "@/components/TargetNetCalculator";
 import { Badge, Section } from "@/components/ui";
@@ -68,13 +68,12 @@ export function NetSection({ v }: { v: ItemView }) {
                           {isPrimary ? (
                             <Badge tone="teal">기준</Badge>
                           ) : (
-                            <form action={setPrimaryScenarioAction}>
-                              <input type="hidden" name="itemId" value={item.id} />
-                              <input type="hidden" name="scenarioId" value={sc.id} />
+                            <ScenarioChoiceForm purpose="primary" itemId={item.id} scenarioId={sc.id}
+                              scenarioRevision={scenarioEditRevision(sc)} choiceRevision={String(primary?.id ?? "none")}>
                               <button type="submit" className="btn px-2 py-0.5 text-xs">
                                 기준으로 쓰기
                               </button>
-                            </form>
+                            </ScenarioChoiceForm>
                           )}
                         </div>
                         <NetBox sc={sc} net={netOf.get(sc.id)!} issues={issuesOf.get(sc.id)!} tid={isPrimary ? m : `${m}-${sc.id}`} purchaseAmount={item.purchaseAmount} />

@@ -1,4 +1,4 @@
-import { ChooseMethodForm } from "@/components/ChooseMethodForm";
+import { ScenarioChoiceForm } from "@/components/ScenarioChoiceForm";
 import { chosenMethodRevision, scenarioEditRevision } from "@/lib/db/repo";
 import { Section } from "@/components/ui";
 import { formatMoney } from "@/lib/domain/money";
@@ -95,7 +95,7 @@ export function ChooseSection({ v }: { v: ItemView }) {
               const picked = chosenSc?.id === sc.id;
               const bad = issuesOf.get(sc.id)!.length > 0;
               return (
-                <ChooseMethodForm key={sc.id} itemId={item.id} scenarioId={sc.id} scenarioRevision={scenarioEditRevision(sc)} choiceRevision={choiceRevision}>
+                <ScenarioChoiceForm purpose="method" key={sc.id} itemId={item.id} scenarioId={sc.id} scenarioRevision={scenarioEditRevision(sc)} choiceRevision={choiceRevision}>
                   <button
                     type="submit"
                     className={picked ? "btn-primary" : "btn"}
@@ -106,13 +106,13 @@ export function ChooseSection({ v }: { v: ItemView }) {
                     {scenarioLabel(SALE_METHOD_LABEL[sc.method], sc.channel)}
                     {picked ? " ✓" : "로 정하기"}
                   </button>
-                </ChooseMethodForm>
+                </ScenarioChoiceForm>
               );
             })}
             {item.chosenMethod ? (
-              <ChooseMethodForm itemId={item.id} scenarioId={null} scenarioRevision="" choiceRevision={choiceRevision}>
+              <ScenarioChoiceForm purpose="method" itemId={item.id} scenarioId={null} scenarioRevision="" choiceRevision={choiceRevision}>
                 <button type="submit" className="btn">선택 취소</button>
-              </ChooseMethodForm>
+              </ScenarioChoiceForm>
             ) : null}
           </div>
           {item.chosenMethod && choiceOutdated ? (

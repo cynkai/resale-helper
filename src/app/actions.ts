@@ -507,13 +507,17 @@ export async function chooseMethodAction(_prev: FormState, fd: FormData): Promis
 }
 
 /** 같은 방식의 계산이 여러 개일 때 손익분기·분류가 쓸 기준을 사용자가 정한다. */
-export async function setPrimaryScenarioAction(fd: FormData): Promise<void> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
+export async function setPrimaryScenarioAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const itemId = intId(s(fd, "itemId"));
   const id = intId(s(fd, "scenarioId"));
-  if (id === null) return;
-  repo.setPrimaryScenario(db, item.id, id);
-  revalidatePath(`/items/${item.id}`);
+  if (itemId === null || id === null) return { message: "계산을 찾을 수 없습니다." };
+  const saved = repo.setPrimaryScenario(getDb(), itemId, id, {
+    isDemo: await isDemoMode(), scenarioRevision: s(fd, "scenarioRevision"), primaryRevision: s(fd, "choiceRevision"),
+  });
+  if (!saved) return { stale: true, message: "계산이나 기준 지정 상태가 바뀌었거나 현재 모드에서 찾을 수 없습니다. 최신 금액과 기준을 확인한 뒤 다시 선택해 주세요." };
+  revalidatePath(`/items/${itemId}`);
   revalidatePath("/triage");
+  return { ok: true };
 }
 
 export type ScenarioRemovalState = { deletedId?: number; message?: string };

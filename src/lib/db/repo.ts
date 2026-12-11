@@ -23,7 +23,7 @@ import {
 import { listPhotosByItem } from "./photos";
 import { computeNet } from "../domain/net";
 import { plannedCostItems } from "../domain/review";
-import { basisIssues } from "../domain/scenario";
+import { basisIssues, primaryScenario } from "../domain/scenario";
 import { todayYmd } from "../today";
 import { isSameListing } from "../domain/compare";
 import { normalizeIdentifier, normalizeIsbn } from "../domain/isbn";
@@ -750,16 +750,26 @@ export function deleteScenario(db: Db, isDemo: boolean, itemId: number, id: numb
 }
 
 /** 그 방식의 기준 계산을 하나로 정한다(같은 방식의 다른 계산은 기준에서 내린다). */
-export function setPrimaryScenario(db: Db, itemId: number, id: number): void {
-  db.transaction((tx) => {
-    const sc = tx.select().from(costScenarios).where(and(eq(costScenarios.id, id), eq(costScenarios.itemId, itemId))).get();
-    if (!sc) return;
+export function setPrimaryScenario(
+  db: Db, itemId: number, id: number,
+  reviewed?: { isDemo: boolean; scenarioRevision: string; primaryRevision: string },
+): boolean {
+  return db.transaction((tx) => {
+    const scenarios = listScenarios(tx, itemId);
+    const sc = scenarios.find(row => row.id === id);
+    if (!sc || (reviewed && !getItem(tx, reviewed.isDemo, itemId))) return false;
+    if (reviewed) {
+      const primary = primaryScenario(scenarios, sc.method);
+      if (primary?.id === id) return true;
+      if (String(primary?.id ?? "none") !== reviewed.primaryRevision || scenarioEditRevision(sc) !== reviewed.scenarioRevision) return false;
+    }
     tx.update(costScenarios)
       .set({ isPrimary: false })
       .where(and(eq(costScenarios.itemId, itemId), eq(costScenarios.method, sc.method)))
       .run();
     tx.update(costScenarios).set({ isPrimary: true, updatedAt: now }).where(eq(costScenarios.id, id)).run();
-  });
+    return true;
+  }, { behavior: "immediate" });
 }
 
 /** 현재 모드에서 내가 적어 본 판매처 이름(계산과 판매 결과). 입력 자동완성용이며 앱이 가진 목록이 아니다. */
