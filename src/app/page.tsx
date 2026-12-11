@@ -113,7 +113,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         </div>
       </div>
 
-      <form method="get" className="card grid grid-cols-2 gap-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]" role="search">
+      <form key={listQuery} method="get" className="card grid grid-cols-2 gap-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]" role="search">
         {step ? <input type="hidden" name="step" value={step} /> : null}
         <div className="col-span-2 lg:col-span-1">
           <label htmlFor="q" className="sr-only">검색</label>
