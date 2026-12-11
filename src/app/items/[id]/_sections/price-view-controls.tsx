@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useOptimistic, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useOptimistic, useTransition } from "react";
 import { PRICE_SORT_LABEL, PRICE_SORTS } from "@/lib/domain/compare";
 import { withInventoryList } from "@/lib/domain/next-step";
 import { PRICE_WINDOWS, withPriceView, type PriceView } from "@/lib/domain/price-view";
@@ -15,10 +15,29 @@ export function PriceViewControls({ itemId, demo, listQuery, view, excludedCount
   excludedCount: number;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [selected, select] = useOptimistic(view);
   const [pending, startTransition] = useTransition();
   const fullExport = `/api/export/prices?${new URLSearchParams({ itemId: String(itemId), mode: demo ? "demo" : "real" })}`;
   const currentExport = withPriceView(`${fullExport}&scope=visible`, selected);
+
+  useEffect(() => {
+    const entryState: unknown = window.history.state;
+    if (entryState === null) return;
+    const { pathname, search } = window.location;
+    function keepSectionEntry() {
+      // 해시만 바뀐 방문 기록도 같은 화면과 쿼리를 되살릴 수 있도록 현재 라우터 기록을 물려준다.
+      if (window.history.state === null && window.location.pathname === pathname && window.location.search === search) {
+        window.history.replaceState(entryState, "");
+      }
+    }
+    window.addEventListener("popstate", keepSectionEntry);
+    window.addEventListener("hashchange", keepSectionEntry);
+    return () => {
+      window.removeEventListener("popstate", keepSectionEntry);
+      window.removeEventListener("hashchange", keepSectionEntry);
+    };
+  }, [itemId, searchParams]);
 
   function filterLink(change: Partial<PriceView>) {
     const next = { ...selected, ...change };

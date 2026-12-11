@@ -1174,14 +1174,31 @@ test("가격 자료 목록: 보기 순서를 바꾸고 제외된 자료를 숨�
   await expect(firstCells()).toHaveCount(3);
   const allDays = page.getByRole("link", { name: "전체 기간", exact: true });
   const recent = page.getByRole("link", { name: "최근 30일", exact: true });
+  const steps = page.getByRole("navigation", { name: "진행 단계" });
+  const netStep = steps.getByRole("link", { name: "2. 실수령액" });
+  await netStep.focus();
+  await netStep.press("Enter");
+  await expect(page).toHaveURL(/days=all&sort=amount_desc&hide=excluded#net$/);
+  await expect(page.locator("#net-title")).toBeInViewport();
+  await steps.getByRole("link", { name: "1. 가격 자료·비교" }).click();
+  await expect(page).toHaveURL(/days=all&sort=amount_desc&hide=excluded#prices$/);
+  await expect(page.locator("#prices-title")).toBeInViewport();
   await recent.click();
   await expect(page).toHaveURL(/days=30&sort=amount_desc&hide=excluded#prices$/);
+  const costMemo = page.locator("#direct-memo");
+  await costMemo.fill("저장 전 계산 메모");
   await page.goBack();
   await expect(allDays).toHaveAttribute("aria-current", "true");
+  const pastSale = page.getByTestId("group-SOLD_LISTING").getByRole("row").filter({ hasText: "지난 거래" });
+  await expect(pastSale).toHaveCount(1);
   expect(await sourcesFromDownload("현재 보기 CSV")).toContain("지난 거래");
+  await expect(page).toHaveURL(/days=all&sort=amount_desc&hide=excluded#prices$/);
+  await expect(costMemo).toHaveValue("저장 전 계산 메모");
   await page.goForward();
   await expect(recent).toHaveAttribute("aria-current", "true");
+  await expect(pastSale).toHaveCount(0);
   expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터"]);
+  await expect(page).toHaveURL(/days=30&sort=amount_desc&hide=excluded#prices$/);
 });
 
 test("휴지통: 삭제한 물건은 목록에서 빠지고, 되살리면 자료가 그대로 돌아오며, 완전히 지우면 사라진다", async ({ page }) => {
