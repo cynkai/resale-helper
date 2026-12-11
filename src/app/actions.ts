@@ -297,11 +297,19 @@ export async function recheckPriceAction(_prev: FormState, fd: FormData): Promis
     : { message: "다른 탭에서 가격 자료가 바뀌거나 삭제되어 확인일을 바꾸지 않았습니다. 갱신된 금액·출처·확인일을 확인하고, 출처에서 다시 확인한 뒤 눌러 주세요." };
 }
 
-export async function togglePriceAction(fd: FormData): Promise<void> {
+export async function togglePriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const { item, db } = await requireItem(s(fd, "itemId"));
   const priceId = intId(s(fd, "priceId"));
-  if (priceId !== null) repo.setPriceIncluded(db, item.id, priceId, s(fd, "include") === "1");
+  const revision = s(fd, "comparisonRevision");
+  const include = s(fd, "include");
+  if (priceId === null || !/^[a-f0-9]{64}$/.test(revision) || !["0", "1"].includes(include)) {
+    return { message: "비교 포함 여부를 바꿀 자료 정보가 없습니다. 화면을 새로 고친 뒤 다시 확인해 주세요." };
+  }
+  const result = repo.setReviewedPricesIncluded(db, item, [{ id: priceId, revision }], include === "1");
   revalidatePath(`/items/${item.id}`);
+  return result.ok
+    ? { ok: true, message: result.updated ? (include === "1" ? "가격 자료를 비교에 다시 포함했습니다." : "가격 자료를 비교에서 뺐습니다.") : "이미 요청한 비교 포함 여부여서 그대로 두었습니다." }
+    : { message: "다른 탭에서 가격 자료가 바뀌거나 삭제되어 비교 포함 여부를 바꾸지 않았습니다. 갱신된 금액·출처·확인일을 확인하고 다시 눌러 주세요." };
 }
 
 const BULK_PRICE_OPS = ["EXCLUDE", "INCLUDE", "DELETE", "RECHECK"] as const;
@@ -313,7 +321,11 @@ export async function bulkPriceAction(_prev: FormState, fd: FormData): Promise<F
   const { item, db } = await requireItem(s(fd, "itemId"));
   const op = s(fd, "op") as (typeof BULK_PRICE_OPS)[number];
   if (!BULK_PRICE_OPS.includes(op)) return {};
-  const ids = [...new Set(fd.getAll("priceIds").map((v) => (typeof v === "string" ? intId(v) : null)))].filter((v): v is number => v !== null);
+  const parsedIds = fd.getAll("priceIds").map((v) => (typeof v === "string" ? intId(v) : null));
+  if ((op === "INCLUDE" || op === "EXCLUDE") && parsedIds.some((id) => id === null)) {
+    return { message: "선택한 자료 정보가 올바르지 않습니다. 화면을 새로 고친 뒤 다시 선택해 주세요." };
+  }
+  const ids = [...new Set(parsedIds)].filter((v): v is number => v !== null);
   if (ids.length === 0 || ids.length > MAX_BULK_PRICES) return { message: "처리할 자료를 선택해 주세요(최대 1,000건)." };
   if (op === "DELETE") {
     const selected = ids.map((id) => ({ id, revision: s(fd, `deleteRevision-${id}`) }));
@@ -336,9 +348,16 @@ export async function bulkPriceAction(_prev: FormState, fd: FormData): Promise<F
     return result.ok
       ? { ok: true, message: `${result.updated}건의 확인일을 오늘로 바꿨습니다. 이미 오늘 이후 확인한 자료는 그대로 두었습니다.` }
       : { message: "선택한 자료가 다른 탭에서 바뀌거나 삭제되어 선택한 모든 자료의 확인일을 바꾸지 않았습니다. 갱신된 금액·출처·확인일을 살펴보고 출처에서 다시 확인한 자료만 선택해 다시 눌러 주세요." };
-  } else repo.setPricesIncluded(db, item.id, ids, op === "INCLUDE");
+  }
+  const selected = ids.map((id) => ({ id, revision: s(fd, `revision-${id}`) }));
+  if (selected.some(({ revision }) => !/^[a-f0-9]{64}$/.test(revision))) {
+    return { message: "비교 포함 여부를 바꿀 자료 정보가 없습니다. 화면을 새로 고친 뒤 다시 선택해 주세요." };
+  }
+  const result = repo.setReviewedPricesIncluded(db, item, selected, op === "INCLUDE");
   revalidatePath(`/items/${item.id}`);
-  return {};
+  return result.ok
+    ? { ok: true, message: `${result.updated}건의 비교 포함 여부를 바꿨습니다. 이미 요청한 상태인 자료는 그대로 두었습니다.` }
+    : { message: "선택한 가격 자료 중 다른 탭에서 바뀌거나 삭제된 자료가 있어 한 건도 비교 포함 여부를 바꾸지 않았습니다. 갱신된 금액·출처·확인일을 확인하고 자료를 다시 선택해 주세요." };
 }
 
 export type { CsvImportState } from "@/lib/db/csv-import";

@@ -529,6 +529,28 @@ export function setPriceIncluded(db: Db, itemId: number, id: number, included: b
     .run();
 }
 
+export type SetReviewedPricesIncludedResult =
+  | { readonly ok: true; readonly updated: number }
+  | { readonly ok: false; readonly reason: "CHANGED" | "NOT_FOUND" };
+
+/** Validate all selected evidence before changing any comparison choice. */
+export function setReviewedPricesIncluded(db: Db, item: Item, selected: readonly ReviewedPrice[], included: boolean): SetReviewedPricesIncludedResult {
+  return db.transaction((tx): SetReviewedPricesIncludedResult => {
+    if (!getItem(tx, item.isDemo, item.id)) return { ok: false, reason: "NOT_FOUND" };
+    const pending: number[] = [];
+    for (const expected of selected) {
+      const current = getPrice(tx, item.id, expected.id);
+      if (!current || current.isDemo !== item.isDemo) return { ok: false, reason: "NOT_FOUND" };
+      if (!/^[a-f0-9]{64}$/.test(expected.revision)) return { ok: false, reason: "CHANGED" };
+      // An already-applied choice does not include or exclude any new evidence.
+      if (current.includedInComparison === included) continue;
+      if (expected.revision !== priceEditRevision(current)) return { ok: false, reason: "CHANGED" };
+      pending.push(current.id);
+    }
+    return { ok: true, updated: setPricesIncluded(tx, item.id, pending, included) };
+  }, { behavior: "immediate" });
+}
+
 /** 여러 자료를 한 번에 비교에 넣거나 뺀다. 그 물건의 자료만 바뀐다. 바뀐 건수를 돌려준다. */
 export function setPricesIncluded(db: Db, itemId: number, ids: number[], included: boolean): number {
   if (ids.length === 0) return 0;

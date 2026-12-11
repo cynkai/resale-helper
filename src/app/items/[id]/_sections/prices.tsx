@@ -111,14 +111,15 @@ export function PricesSection({ v }: { v: ItemView }) {
             선택
           </label>
           <div className="flex flex-wrap gap-1">
-            <form action={togglePriceAction}>
+            <PriceActionForm action={togglePriceAction}>
               <input type="hidden" name="itemId" value={item.id} />
               <input type="hidden" name="priceId" value={p.id} />
+              <input type="hidden" name="comparisonRevision" value={revision} />
               <input type="hidden" name="include" value={p.includedInComparison ? "0" : "1"} />
               <button type="submit" className="btn px-2 py-1 text-xs" aria-label={`${p.sourceName} ${formatMoney(p.amountMinor, p.currency)} ${p.includedInComparison ? "비교에서 빼기" : "다시 포함"}`}>
                 {p.includedInComparison ? "빼기" : "다시 포함"}
               </button>
-            </form>
+            </PriceActionForm>
             {age > 0 ? (
               <PriceActionForm action={recheckPriceAction}>
                 <input type="hidden" name="editRevision" value={revision} />
