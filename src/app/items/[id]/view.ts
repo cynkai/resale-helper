@@ -112,7 +112,7 @@ export function loadItemView(db: Db, demo: boolean, item: Item, sp: Record<strin
   // 가격 자료 분포 그림: 유형별 줄, 내 개인 판매 계산 금액·손익분기 금액·지금 올린 가격을 함께 표시(모두 내가 넣은 숫자에서 나온 값).
   const priceStrip = buildPriceStrip(comparison, {
     hideExcluded,
-    saleAmount: directSc?.saleAmount ?? null,
+    saleAmount: issuesByMethod.DIRECT.length === 0 ? directSc?.saleAmount ?? null : null,
     breakEven: breakEven?.ok ? breakEven.saleAmount : null,
     posted: postedSummary?.latest ?? null,
   });

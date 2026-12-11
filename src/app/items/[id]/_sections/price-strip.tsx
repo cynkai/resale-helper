@@ -25,7 +25,7 @@ const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
 const LANE_TOP = ["50%", "calc(50% - 7px)", "calc(50% + 7px)"];
 
 /** 가격 자료 분포: 유형마다 한 줄, 같은 금액 축. 점 하나가 자료 한 건이며 같은 자료가 아래 표에 있다. */
-export function PriceStripFigure({ strip }: { strip: PriceStrip }) {
+export function PriceStripFigure({ strip, saleBasisNeedsReview = false }: { strip: PriceStrip; saleBasisNeedsReview?: boolean }) {
   const sale = strip.markers.find((m) => m.key === "SALE");
   const even = strip.markers.find((m) => m.key === "BREAK_EVEN");
   const posted = strip.markers.find((m) => m.key === "POSTED");
@@ -101,6 +101,12 @@ export function PriceStripFigure({ strip }: { strip: PriceStrip }) {
         {even ? <span data-testid="strip-break-even">빨간 점선: 손익분기 개인 판매금액 {formatMoney(even.amount)}</span> : null}
         {posted ? <span data-testid="strip-posted">검은 점선: 지금 올린 내 판매글 가격 {formatMoney(posted.amount)}</span> : null}
       </p>
+      {saleBasisNeedsReview ? (
+        <p className="mt-2 text-sm text-amber-900" data-testid="strip-basis-review">
+          기준 자료를 다시 확인해야 해 개인 판매 예상가 선을 숨겼습니다.{" "}
+          <a href="#net" className="underline">계산의 기준 자료 확인</a>
+        </p>
+      ) : null}
       {strip.omittedForeign > 0 ? (
         <p className="mt-1 text-xs text-stone-600">외화 자료 {strip.omittedForeign}건은 원화 축에 놓을 수 없어 그림에서 뺐습니다(아래 표에는 있습니다).</p>
       ) : null}

@@ -261,7 +261,7 @@ export function PricesSection({ v }: { v: ItemView }) {
           <p className="mt-2 text-sm text-stone-700">
             전체 {prices.length}건 중 비교에 포함 {comparison.eligibleCount}건, 제외 {comparison.excludedCount}건. 유형이 다른 가격은 서로 합치지 않습니다.
           </p>
-          {priceStrip ? <PriceStripFigure strip={priceStrip} /> : null}
+          {priceStrip ? <PriceStripFigure strip={priceStrip} saleBasisNeedsReview={v.issuesByMethod.DIRECT.length > 0} /> : null}
 
           <BulkPriceForm>
             <input type="hidden" name="itemId" value={item.id} />
