@@ -129,6 +129,36 @@ for (const demo of [false, true]) {
   });
 }
 
+test("같은 모드의 다른 탭에서 시간당 가치를 바꾸면 최신 금액을 확인한 뒤 초안을 저장한다", async ({ page, context }) => {
+  const other = await context.newPage();
+  const previous = await setTimeValue(other, "6000");
+  try {
+    await page.goto("/triage");
+    const form = page.getByRole("region", { name: "시간당 가치" });
+    const draft = form.locator("#timeValuePerHour");
+    await expect(draft).toHaveValue("6000");
+    await draft.fill("0");
+    await setTimeValue(other, "18000");
+    await form.getByRole("button", { name: "시간당 가치 저장" }).click();
+    await expect(form.getByRole("status")).toContainText("18,000원");
+    await expect(draft).toHaveValue("0");
+    await other.reload();
+    await expect(other.locator("#timeValuePerHour")).toHaveValue("18000");
+
+    await setTimeValue(other, "");
+    const retry = form.getByRole("button", { name: "현재 값 확인 후 다시 저장" });
+    await retry.click();
+    await expect(form.getByRole("status")).toContainText("미설정(모름)");
+    await expect(draft).toHaveValue("0");
+    await retry.click();
+    await expect(form.getByRole("status")).toHaveText("저장했습니다.");
+    await other.reload();
+    await expect(other.locator("#timeValuePerHour")).toHaveValue("0");
+  } finally {
+    await setTimeValue(other, previous);
+  }
+});
+
 test("데모에서 연 화면은 물건 CSV를 제출할 수 없고 실제 모드에서 연 화면은 등록할 수 있다", async ({ page, context }) => {
   const other = await context.newPage();
   await switchMode(other, true);

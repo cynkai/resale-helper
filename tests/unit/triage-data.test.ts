@@ -109,6 +109,24 @@ describe("시간당 가치 저장", () => {
     expect(getTimeValuePerHour(db, true)).toBeNull();
     expect(getTimeValuePerHour(db, false)).toBe(9000);
   });
+
+  it("다른 연결에서 고친 시간당 가치는 확인한 뒤에만 바꾸며 빈칸과 0원을 구분한다", () => {
+    const other = openDb(path.join(tmpDir, "t.db"));
+    try {
+      const initial = getTimeValuePerHour(db, false);
+      setTimeValuePerHour(other.db, false, 0);
+      setTimeValuePerHour(db, false, 15000, initial);
+      expect(getTimeValuePerHour(other.db, false)).toBe(0);
+      expect(setTimeValuePerHour(db, false, 0, initial)).toEqual({ saved: true, current: 0 });
+      expect(setTimeValuePerHour(db, false, 15000, 0)).toEqual({ saved: true, current: 15000 });
+      expect(setTimeValuePerHour(other.db, false, null, 0)).toEqual({ saved: false, current: 15000 });
+      expect(getTimeValuePerHour(db, false)).toBe(15000);
+      expect(setTimeValuePerHour(other.db, false, null, 15000)).toEqual({ saved: true, current: null });
+      expect(getTimeValuePerHour(db, false)).toBeNull();
+    } finally {
+      other.close();
+    }
+  });
 });
 
 describe("배분 대상 조회", () => {

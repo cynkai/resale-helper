@@ -859,12 +859,20 @@ export async function saveTimeValueAction(_prev: FormState, fd: FormData): Promi
   if (conflict) return conflict;
   const r = validateTimeValue(s(fd, "timeValuePerHour"));
   if (!r.ok) return { errors: { timeValuePerHour: r.error }, values: values(fd), message: "입력 내용을 확인해 주세요." };
-  repo.setTimeValuePerHour(getDb(), isDemo, r.value);
+  const rawExpected = fd.get("expectedTimeValue");
+  const expected = typeof rawExpected === "string" ? validateTimeValue(rawExpected) : null;
+  if (!expected?.ok) return { values: values(fd), message: "작성할 때의 시간당 가치를 확인할 수 없습니다. 입력값을 복사한 뒤 화면을 다시 열어 주세요." };
+  const result = repo.setTimeValuePerHour(getDb(), isDemo, r.value, expected.value);
+  const nextValues = { ...values(fd), expectedTimeValue: String(result.current ?? "") };
   revalidatePath("/triage");
+  if (!result.saved) {
+    const latest = result.current === null ? "미설정(모름)" : `${result.current.toLocaleString("ko-KR")}원`;
+    return { stale: true, values: nextValues, message: `다른 탭에서 시간당 가치를 바꿨습니다. 현재 저장된 값은 ${latest}입니다. 입력값은 남겨 두었습니다.` };
+  }
   return {
     ok: true,
     message: r.value === null ? "비워 두었습니다(모름). 시간 대비 판단은 보류됩니다." : "저장했습니다.",
-    values: values(fd),
+    values: nextValues,
   };
 }
 

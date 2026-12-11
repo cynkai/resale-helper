@@ -579,11 +579,13 @@ export function PostedPriceForm(props: DatedAmountFormProps) {
 export function TimeValueForm({ initial, isDemo }: { initial: number | null; isDemo: boolean }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveTimeValueAction, {});
   const [openedMode] = useState(state.values?.formMode ?? (isDemo ? "demo" : "real"));
-  const value = state.values?.timeValuePerHour ?? (initial === null ? "" : String(initial));
+  const [openedValue] = useState(String(initial ?? ""));
+  const value = state.values?.timeValuePerHour ?? openedValue;
   const error = state.errors?.timeValuePerHour;
   return (
     <form action={action} className="flex flex-wrap items-end gap-3" noValidate key={JSON.stringify(state.values ?? {})}>
       <input type="hidden" name="formMode" value={openedMode} />
+      <input type="hidden" name="expectedTimeValue" value={state.values?.expectedTimeValue ?? openedValue} />
       <div className="min-w-0 flex-1 sm:max-w-xs">
         <Field
           label="내 시간은 시간당 (원)"
@@ -606,7 +608,7 @@ export function TimeValueForm({ initial, isDemo }: { initial: number | null; isD
       </div>
       <div className="flex items-center gap-3 pb-6">
         <button type="submit" className="btn-primary" disabled={pending}>
-          {pending ? "저장 중…" : "시간당 가치 저장"}
+          {pending ? "저장 중…" : state.stale ? "현재 값 확인 후 다시 저장" : "시간당 가치 저장"}
         </button>
         <span role="status" className={state.ok ? "text-sm text-teal-900" : "text-sm text-red-800"}>
           {state.message}

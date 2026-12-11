@@ -1168,11 +1168,17 @@ export function getTimeValuePerHour(db: Db, isDemo: boolean): number | null {
   );
 }
 
-export function setTimeValuePerHour(db: Db, isDemo: boolean, value: number | null): void {
-  db.insert(userSettings)
-    .values({ isDemo, timeValuePerHour: value })
-    .onConflictDoUpdate({ target: userSettings.isDemo, set: { timeValuePerHour: value, updatedAt: now } })
-    .run();
+export function setTimeValuePerHour(db: Db, isDemo: boolean, value: number | null, expected?: number | null) {
+  return db.transaction(tx => {
+    const current = getTimeValuePerHour(tx, isDemo);
+    if (current === value) return { saved: true, current };
+    if (expected !== undefined && expected !== current) return { saved: false, current };
+    tx.insert(userSettings)
+      .values({ isDemo, timeValuePerHour: value })
+      .onConflictDoUpdate({ target: userSettings.isDemo, set: { timeValuePerHour: value, updatedAt: now } })
+      .run();
+    return { saved: true, current: value };
+  }, { behavior: "immediate" });
 }
 
 // ---- 가져오기 API 접근 설정(실제 모드 행에만 둔다) ----
