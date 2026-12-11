@@ -566,6 +566,17 @@ describe("판매글 초안", () => {
     expect(charCount("😀a")).toBe(2);
     expect(charCount("")).toBe(0);
   });
+  it("여러 줄 하자·구성품의 줄 구분은 한 줄 본문에서만 정리한다", () => {
+    const defects = "표지 모서리 마모\n\n  12쪽 접힘\r뒷표지 얼룩";
+    const components = "책\r\n해설집\u2028정오표\u2029보관 상자";
+    const d = buildListingDraft({ ...book, defects, components }, 15000);
+    expect(d.body).toContain(`하자: ${defects}`);
+    expect(d.body).toContain(`구성품: ${components}`);
+    expect(d.compact).not.toMatch(/[\r\n\u2028\u2029]/u);
+    expect(d.compact).toContain("하자: 표지 모서리 마모 / 12쪽 접힘 / 뒷표지 얼룩");
+    expect(d.compact).toContain("구성품: 책 / 해설집 / 정오표 / 보관 상자");
+    expect(d.compact).toContain("희망 가격: 15,000원");
+  });
   it("기기는 하자와 구성품을 그대로 옮긴다", () => {
     const d = buildListingDraft(
       { ...book, category: "CONSOLE", name: "게임기", identifier: "ABC-1", defects: "스틱 쏠림", components: "본체, 독" },

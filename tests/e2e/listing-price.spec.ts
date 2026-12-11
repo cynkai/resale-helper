@@ -187,3 +187,29 @@ test("다른 탭에서 바뀐 가격은 기본·사용자 판매글 복사 직�
   await expect(defaultTab.getByText("찾을 수 없는 화면입니다.")).toBeVisible();
   expect(await defaultTab.evaluate(() => navigator.clipboard.readText())).toBe(sentinel);
 });
+
+test("여러 줄 하자와 구성품을 한 줄 본문으로 복사하고 항목별 본문은 보존한다", async ({ page }) => {
+  await page.goto("/items/new");
+  await page.locator("#category").selectOption("CONSOLE");
+  await page.locator("#name").fill("여러 줄 설명 게임기");
+  await page.locator("#condition").selectOption("GOOD");
+  const defects = "상판 모서리 마모\n\n스틱 쏠림";
+  const components = "본체\n충전기\n보관 상자";
+  await page.locator("#defects").fill(defects);
+  await page.locator("#components").fill(components);
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(page).toHaveURL(/\/items\/\d+$/);
+
+  const body = (await page.getByTestId("draft-body").textContent())?.replace(/\r\n?/g, "\n");
+  expect(body).toContain(defects);
+  expect(body).toContain(components);
+  const compact = await page.getByTestId("draft-compact").textContent();
+  expect(compact).not.toMatch(/[\r\n\u2028\u2029]/u);
+  expect(compact).toContain("하자: 상판 모서리 마모 / 스틱 쏠림");
+  expect(compact).toContain("구성품: 본체 / 충전기 / 보관 상자");
+  await page.getByRole("button", { name: "한 줄 본문 복사", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(compact);
+  await page.getByRole("button", { name: "제목+본문 복사", exact: true }).click();
+  await expect.poll(async () => (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n?/g, "\n"))
+    .toBe(`여러 줄 설명 게임기\n\n${body}`);
+});
