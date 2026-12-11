@@ -555,3 +555,74 @@ it.each(["rejected", "unknown"])("저장이 %s 상태면 수정한 초안을 계
   expect(confirmReread).toHaveBeenCalledTimes(1);
   expect(sourceField("memo").value).toBe("저장할 메모");
 });
+
+it("저장 대상이 없어졌다면 가격 초안을 보존하고 새 물건과 구성을 다시 확인한다", async () => {
+  await readSourceFixture();
+  changeField("bundleType", "BUNDLE");
+  changeField("productIdentifier", "HEG-001");
+  changeField("componentsMatch", "YES");
+  document.querySelector<HTMLInputElement>("#confirm")!.checked = true;
+  request.mockResolvedValueOnce(Response.json({ error: "물건을 찾을 수 없습니다.", code: "ITEM_NOT_FOUND" }, { status: 404 }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("다른 물건"));
+  expect(radio()).toBeNull();
+  expect(sourceField("componentsMatch").value).toBe("");
+  expect(document.querySelector<HTMLInputElement>("#confirm")?.checked).toBe(false);
+  expect(["amount", "sourceUrl", "externalId", "bundleType", "productIdentifier"].map(id => sourceField(id).value))
+    .toEqual(["30000", "https://web.joongna.com/product/101", "101", "BUNDLE", "HEG-001"]);
+  button("save")?.click();
+  await setImmediate();
+  expect(request).toHaveBeenCalledTimes(1);
+
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 8, name: "새 물건" }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("8"));
+  radio()?.click();
+  button("save")?.click();
+  await setImmediate();
+  expect(request).toHaveBeenCalledTimes(2);
+  changeField("componentsMatch", "NO");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 21 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 8, label: "새 물건" }));
+  expect(JSON.parse(String(request.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ itemId: 8, records: [{ amount: "30000", source_url: "https://web.joongna.com/product/101", bundle_type: "BUNDLE", product_identifier: "HEG-001", components_match: "NO" }] });
+});
+
+it("없는 물건은 이 팝업의 재읽기에서 제외하고 다른 팝업이 기억한 물건은 보존한다", async () => {
+  prepareSave();
+  request.mockResolvedValueOnce(Response.json({ error: "물건을 찾을 수 없습니다." }, { status: 404 }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("다른 물건"));
+  expect(storage.lastItem).toEqual({ id: 7, label: "이전 기기" });
+  const reads = vi.spyOn(chrome.scripting, "executeScript");
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+  await setImmediate();
+  expect(radio()).toBeNull();
+  storage.lastItem = { id: 9, label: "다른 팝업의 물건" };
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("9"));
+  expect(storage.lastItem).toEqual({ id: 9, label: "다른 팝업의 물건" });
+
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 7, name: "복원한 물건" }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("7"));
+  radio()?.click();
+  prepareSave();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 22 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 7, label: "복원한 물건" }));
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("7"));
+});
+
+it("물건 없음 응답에 저장 결과가 섞이면 원래 대상에서 저장 여부를 확인한다", async () => {
+  const confirmation = prepareSave();
+  request.mockResolvedValueOnce(Response.json({ error: "물건을 찾을 수 없습니다.", code: "ITEM_NOT_FOUND", imported: 1 }, { status: 404 }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(document.querySelector<HTMLAnchorElement>("#message a")?.href).toBe("http://127.0.0.1:3000/items/7"));
+  expect(confirmation.checked).toBe(false);
+  expect(radio()?.checked).toBe(true);
+  expect(document.getElementById("message")?.textContent).toContain("저장 여부");
+});

@@ -1,5 +1,5 @@
 // 팝업. 모든 동작은 사용자의 클릭에서만 시작한다(백그라운드 스크립트·콘텐츠 스크립트 없음).
-import { APP_ORIGIN, AppError, SaveOutcomeUnknown, editUrl, importOne, searchItems } from "./api";
+import { APP_ORIGIN, AppError, MissingImportTarget, SaveOutcomeUnknown, editUrl, importOne, searchItems } from "./api";
 import { suggestFromUrl } from "../../src/lib/domain/url-suggest";
 import { parseAmount } from "../../src/lib/domain/money";
 import { CONDITION_LABEL, ITEM_STATUS_LABEL } from "../../src/lib/domain/types";
@@ -10,6 +10,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const TOKEN_KEY = "importToken";
 const LAST_ITEM_KEY = "lastItem";
 let itemRevision = 0;
+const missingItems = new Set<number>();
 let previewSource = "";
 const edited = new Set<string>();
 const draftBaseline = new Map<string, string>();
@@ -144,7 +145,7 @@ function itemRadio(id: number, name: string, detail: string): HTMLLabelElement {
 /** 지난번에 저장한 물건을 선택지 하나로 보여 준다(고르지는 않는다). 검색하면 검색 결과로 바뀐다. */
 async function showLastItem(revision: number): Promise<void> {
   const last = parseLastItem((await chrome.storage.local.get(LAST_ITEM_KEY))[LAST_ITEM_KEY]);
-  if (!last || revision !== itemRevision) return;
+  if (!last || revision !== itemRevision || missingItems.has(last.id)) return;
   $("items").replaceChildren(itemRadio(last.id, last.label, " — 지난번에 고른 물건"));
 }
 
@@ -157,6 +158,7 @@ async function findItems(): Promise<void> {
   try {
     const items = await searchItems(token, query);
     if (revision !== itemRevision) return;
+    for (const item of items) missingItems.delete(item.id);
     const box = $("items");
     box.replaceChildren(
       ...items.map((it) => {
@@ -240,6 +242,12 @@ async function save(ev: Event): Promise<void> {
     }
   } catch (e) {
     if (revision !== itemRevision) return;
+    if (e instanceof MissingImportTarget && picked) {
+      missingItems.add(Number(picked.value));
+      clearItemChoices();
+      say(e.message, "error");
+      return;
+    }
     if (e instanceof SaveOutcomeUnknown && picked) {
       $<HTMLInputElement>("confirm").checked = false;
       say(e.message, "error", { href: `${APP_ORIGIN}/items/${Number(picked.value)}`, label: "앱에서 이 물건의 자료 확인" });
@@ -265,6 +273,7 @@ async function updateToken(token: string | null): Promise<void> {
   try {
     if (token === null) await chrome.storage.local.remove([TOKEN_KEY, LAST_ITEM_KEY]);
     else await chrome.storage.local.set({ [TOKEN_KEY]: token, [LAST_ITEM_KEY]: null });
+    missingItems.clear();
     $<HTMLInputElement>("token").value = "";
     await refreshTokenStatus();
     say(token === null ? "토큰을 지웠습니다." : "토큰을 이 브라우저에 저장했습니다.", token === null ? "" : "ok");

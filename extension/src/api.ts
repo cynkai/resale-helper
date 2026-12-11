@@ -16,6 +16,13 @@ export function editUrl(itemId: number, priceId: number): string | null {
 
 export class AppError extends Error {}
 
+export class MissingImportTarget extends AppError {
+  readonly name = "MissingImportTarget";
+  constructor() {
+    super("연결할 물건을 찾을 수 없어 저장하지 않았습니다. 입력한 가격 자료는 남아 있습니다. 다른 물건을 찾거나 앱에서 물건을 복원한 뒤 다시 골라 주세요.");
+  }
+}
+
 export class SaveOutcomeUnknown extends AppError {
   readonly name = "SaveOutcomeUnknown";
   constructor() {
@@ -72,6 +79,12 @@ async function call(path: string, token: string, init: RequestInit = {}): Promis
   }
   if (!res.ok) {
     if (init.method === "POST" && (res.status < 400 || res.status >= 500)) throw new SaveOutcomeUnknown();
+    if (init.method === "POST" && res.status === 404 && isObject(body)
+      && (body.code === "ITEM_NOT_FOUND" || (body.code === undefined && body.error === "물건을 찾을 수 없습니다."))) {
+      const { imported = 0, rejected = 0, results = [] } = body;
+      if (imported !== 0 || rejected !== 0 || !Array.isArray(results) || results.length > 0) throw new SaveOutcomeUnknown();
+      throw new MissingImportTarget();
+    }
     const msg = typeof body === "object" && body !== null && "error" in body ? String((body as { error: unknown }).error) : `요청이 거부되었습니다(${res.status}).`;
     throw new AppError(msg);
   }

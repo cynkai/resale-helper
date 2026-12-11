@@ -97,3 +97,21 @@ it.each(["#0", "#1000000000000"])("잘못된 번호 %s는 요청하기 전에 �
   await expect(searchItems("fixture", query)).rejects.toThrow("물건 번호");
   expect(request).not.toHaveBeenCalled();
 });
+
+it.each([
+  { error: "물건을 찾을 수 없습니다.", code: "ITEM_NOT_FOUND" },
+  { error: "물건을 찾을 수 없습니다." },
+])("recognizes a confirmed missing destination: %j", async body => {
+  request.mockResolvedValueOnce(Response.json(body, { status: 404 }));
+  await expect(importOne("fixture", 7, {})).rejects.toMatchObject({ name: "MissingImportTarget" });
+});
+
+it.each([
+  { imported: 1 },
+  { rejected: 1 },
+  { results: [{ index: 0, ok: true, id: 12 }] },
+  { results: null },
+])("keeps contradictory missing-destination replies uncertain: %j", async extra => {
+  request.mockResolvedValueOnce(Response.json({ error: "물건을 찾을 수 없습니다.", code: "ITEM_NOT_FOUND", ...extra }, { status: 404 }));
+  await expect(importOne("fixture", 7, {})).rejects.toMatchObject({ name: "SaveOutcomeUnknown" });
+});
