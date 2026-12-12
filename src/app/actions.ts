@@ -589,6 +589,10 @@ export async function saveSaleResultAction(_prev: FormState, fd: FormData): Prom
   if (Object.keys(errors).length > 0) return { errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
 
   const isDemo = await isDemoMode();
+  const onlyOfferId = s(fd, "onlyOfferId");
+  const source = onlyOfferId || s(fd, "appliedOfferId");
+  const offerId = intId(source);
+  if (source && offerId === null) return { message: "적용한 제안을 확인할 수 없습니다. 최신 제안을 확인해 주세요.", values: values(fd) };
   const saved = repo.upsertSaleResult(getDb(), isDemo, itemId, {
     channel,
     soldDate,
@@ -600,7 +604,11 @@ export async function saveSaleResultAction(_prev: FormState, fd: FormData): Prom
     transportActual: costItems.transport,
     minutesSpent,
     memo,
-  }, s(fd, "expectedResult"));
+  }, s(fd, "expectedResult"), offerId === null ? undefined : { id: offerId, onlyAccepted: !!onlyOfferId });
+  if (!saved.ok && saved.reason === "OFFER_CHANGED") {
+    revalidatePath(`/items/${itemId}`);
+    return { errors: { offer: "받기로 한 제안이 바뀌어 판매 결과를 저장하지 않았습니다. 판매처와 금액을 확인한 뒤 다시 저장해 주세요." }, values: values(fd) };
+  }
   if (!saved.ok) return saved.reason === "ITEM_MISSING" ? saleResultMissing(fd) : saleResultChanged(fd);
   revalidateSaleResult(itemId);
   return { ok: true, message: "판매 결과를 저장했습니다.", values: { ...values(fd), expectedResult: saved.revision } };

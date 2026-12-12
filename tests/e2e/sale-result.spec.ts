@@ -14,6 +14,35 @@ async function openListedItem(page: Page, name: string) {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
 }
 
+test("자동으로 채운 제안을 다른 탭에서 거절하면 수동 입력을 보존하고 실제 판매 완료를 보류한다", async ({ page, context }) => {
+  await openListedItem(page, "변경된 제안의 거래 기록");
+  await page.locator("#offer-channel").fill("직거래");
+  await page.locator("#offer-amount").fill("14000");
+  await page.getByRole("button", { name: "제안 기록", exact: true }).click();
+  const row = page.locator("#offers li[data-testid]");
+  await row.getByRole("button", { name: "받기로 함으로 표시" }).click();
+  await expect(page.locator("#result-channel")).toHaveValue("직거래");
+  await expect(page.locator("#result-amount")).toHaveValue("14000");
+  await page.locator("#result-amount").fill("13500");
+  await page.locator("#result-memo").fill("실제 정산 내역");
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await other.locator("#offers").getByRole("button", { name: "거절함으로 표시" }).click();
+  await expect(other.locator("#offers").getByText("거절함", { exact: true })).toBeVisible();
+
+  const save = page.getByRole("button", { name: "판매 결과 저장" });
+  await save.click();
+  await expect(page.locator("#result").getByRole("status")).toContainText("받기로 한 제안이 바뀌어");
+  await expect(page.getByTestId("result-summary")).toHaveCount(0);
+  await expect(page.locator("#result-channel")).toHaveValue("");
+  await expect(page.locator("#result-amount")).toHaveValue("13500");
+  await expect(page.locator("#result-memo")).toHaveValue("실제 정산 내역");
+  await page.locator("#result-channel").fill("다른 장터");
+  await save.click();
+  await expect(page.getByTestId("result-summary")).toContainText("13,500원");
+  await other.close();
+});
+
 test("받기로 한 제안 여러 건에서 실제 거래를 골라 작성 중인 결과에 적용한다", async ({ page }) => {
   await openListedItem(page, "결과 선택 시험용 게임기");
   const amount = page.locator("#result-amount");

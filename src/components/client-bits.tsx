@@ -103,6 +103,7 @@ type SaleResultDraft = {
   defaults: Record<string, string>;
   edits: Record<string, string>;
   revision: string;
+  appliedOffer?: AcceptedOffer;
 };
 
 export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult }: {
@@ -118,7 +119,9 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
   if (seen !== state) {
     setSeen(state);
     if (state.ok) setDraft(null);
-    else if (state.values && !draft) {
+    else if (state.errors?.offer) {
+      if (draft?.appliedOffer) setDraft({ ...draft, appliedOffer: undefined });
+    } else if (state.values && !draft && (!state.values.onlyOfferId || state.stale)) {
       setDraft({ defaults: initial, edits: state.values, revision: state.values.expectedResult ?? expectedResult });
     }
   } else if (draft?.revision === expectedResult && draft.defaults !== initial) {
@@ -126,12 +129,15 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
   }
   // 최신 제안은 수정하지 않은 칸에만 반영한다. 판매 결과가 바뀌면 직전 기본값과 작성값을 함께 보존한다.
   const defaults = draft?.defaults ?? initial;
-  const v = { ...defaults, ...draft?.edits };
+  const applied = draft?.appliedOffer;
+  const source = applied ?? (acceptedOffers.length === 1 ? acceptedOffers[0] : undefined);
+  const usesOffer = source && (draft?.edits.channel === undefined || draft?.edits.amount === undefined);
+  const v: Record<string, string> = { ...defaults, ...(applied && { channel: applied.channel, amount: String(applied.amount) }), ...draft?.edits };
   const revision = draft?.revision ?? expectedResult;
   const stale = state.stale || revision !== expectedResult;
   const message = stale
     ? "다른 화면에서 판매 결과가 바뀌었습니다. 최신 결과를 확인해 주세요."
-    : state.ok && state.values?.expectedResult !== expectedResult ? undefined : state.message;
+    : state.ok && state.values?.expectedResult !== expectedResult ? undefined : state.errors?.offer ?? state.message;
   const e = state.errors ?? {};
   const costDefaults = (!state.ok && state.values) || defaults;
   const selectedOffer = acceptedOffers.length === 1
@@ -142,6 +148,7 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
       defaults: current?.defaults ?? initial,
       edits: { ...current?.edits, ...changes },
       revision: current?.revision ?? expectedResult,
+      appliedOffer: current?.appliedOffer,
     }));
   };
   const input = (name: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
@@ -161,6 +168,7 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
     <form action={action} className="space-y-3" noValidate>
       <input type="hidden" name="itemId" value={itemId} />
       <input type="hidden" name="expectedResult" value={revision} />
+      {usesOffer ? <input type="hidden" name={applied ? "appliedOfferId" : "onlyOfferId"} value={source.id} /> : null}
       {acceptedOffers.length > 0 ? (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <Field label="받기로 한 제안" name="result-offer">
@@ -184,7 +192,11 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
             className="btn justify-self-start"
             disabled={!selectedOffer || pending}
             onClick={() => {
-              if (selectedOffer) edit({ channel: selectedOffer.channel, amount: String(selectedOffer.amount) });
+              if (!selectedOffer) return;
+              const edits = { ...draft?.edits };
+              delete edits.channel;
+              delete edits.amount;
+              setDraft({ defaults, revision, edits, appliedOffer: selectedOffer });
             }}
           >
             제안 내용 적용

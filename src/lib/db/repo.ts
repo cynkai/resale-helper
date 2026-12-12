@@ -880,6 +880,7 @@ export function saleResultRevision(result: ReturnType<typeof getSaleResult>, gen
 }
 
 type SaleResultFailure = { ok: false; reason: "ITEM_MISSING" | "RESULT_CHANGED" };
+type SaleResultSave = { ok: true; revision: string } | SaleResultFailure | { ok: false; reason: "OFFER_CHANGED" };
 
 export function upsertSaleResult(
   db: Db,
@@ -887,7 +888,8 @@ export function upsertSaleResult(
   itemId: number,
   input: SaleResultInput,
   expectedRevision?: string,
-): { ok: true; revision: string } | SaleResultFailure {
+  offerBasis?: { id: number; onlyAccepted: boolean },
+): SaleResultSave {
   const v = {
     ...input,
     feeActual: input.feeActual ?? null,
@@ -895,11 +897,18 @@ export function upsertSaleResult(
     packingActual: input.packingActual ?? null,
     transportActual: input.transportActual ?? null,
   };
-  return db.transaction((tx): { ok: true; revision: string } | SaleResultFailure => {
+  return db.transaction((tx): SaleResultSave => {
     const item = getItem(tx, isDemo, itemId);
     if (!item) return { ok: false, reason: "ITEM_MISSING" };
     if (expectedRevision !== undefined && saleResultRevision(getSaleResult(tx, itemId), item.saleResultGeneration) !== expectedRevision) {
       return { ok: false, reason: "RESULT_CHANGED" };
+    }
+    if (offerBasis) {
+      const accepted = tx.select({ id: offers.id }).from(offers).where(and(
+        eq(offers.itemId, itemId), eq(offers.status, "ACCEPTED"),
+        offerBasis.onlyAccepted ? undefined : eq(offers.id, offerBasis.id),
+      )).limit(2).all();
+      if (accepted.length !== 1 || accepted[0]?.id !== offerBasis.id) return { ok: false, reason: "OFFER_CHANGED" };
     }
     const saved = tx.insert(saleResults)
       .values({ ...v, itemId })
