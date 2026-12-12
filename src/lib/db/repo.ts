@@ -1059,8 +1059,26 @@ export function insertPostedPrice(db: Db, itemId: number, v: ValidPostedPriceInp
   return db.insert(postedPrices).values({ ...v, itemId }).returning({ id: postedPrices.id }).get().id;
 }
 
-export function deletePostedPrice(db: Db, itemId: number, id: number): void {
-  db.delete(postedPrices).where(and(eq(postedPrices.id, id), eq(postedPrices.itemId, itemId))).run();
+export function getPostedPrice(db: Db, isDemo: boolean, itemId: number, id: number) {
+  const owner = db.select({ id: items.id }).from(items).where(live(isDemo));
+  return db.select().from(postedPrices)
+    .where(and(eq(postedPrices.id, id), eq(postedPrices.itemId, itemId), inArray(postedPrices.itemId, owner))).get();
+}
+
+export function postedPriceRevision(row: PostedPrice): string {
+  return createHash("sha256").update(JSON.stringify([row.id, row.itemId, row.postedDate, row.amount, row.channel, row.memo, row.updatedAt])).digest("hex");
+}
+
+/** 본 기록을 같은 자리에서 고치거나(value가 null이면) 삭제한다. 같은 날 기록의 입력 순서는 ID를 따른다. */
+export function changePostedPrice(db: Db, isDemo: boolean, itemId: number, id: number, revision: string, value: ValidPostedPriceInput | null) {
+  return db.transaction(tx => {
+    const current = getPostedPrice(tx, isDemo, itemId, id);
+    if (!current) return "NOT_FOUND" as const;
+    if (postedPriceRevision(current) !== revision) return "CHANGED" as const;
+    if (value === null) tx.delete(postedPrices).where(eq(postedPrices.id, id)).run();
+    else tx.update(postedPrices).set({ ...value, updatedAt: now }).where(eq(postedPrices.id, id)).run();
+    return "SAVED" as const;
+  }, { behavior: "immediate" });
 }
 
 /** 현재 모드의 물건별 올린 가격 기록(날짜순). 결과 돌아보기용. */

@@ -15,6 +15,7 @@ import {
   deleteTemplateAction,
   saveOfferAction,
   savePostedPriceAction,
+  updatePostedPriceAction,
   saveTemplateAction,
   saveSaleResultAction,
   saveTimeValueAction,
@@ -22,6 +23,7 @@ import {
   type ImportTokenState,
 } from "@/app/actions";
 import { formatMoney } from "@/lib/domain/money";
+import { priceViewParams, type PriceView } from "@/lib/domain/price-view";
 import { Badge, Field } from "./ui";
 import { EditConflictNotice } from "./EditConflictNotice";
 
@@ -326,7 +328,7 @@ export function CostPresetForm({ presetId, initial, isDemo, editRevision }: { pr
       </div>
       {state.stale && state.message ? <EditConflictNotice message={state.message} href="#list" /> : null}
     </form>
-    {presetId !== undefined ? <LibraryDeleteForm action={deleteCostPresetAction} field="presetId" id={presetId} revision={revision}
+    {presetId !== undefined ? <ReviewedDeleteForm action={deleteCostPresetAction} field="presetId" id={presetId} revision={revision}
       message={`‘${v.name}’ 묶음을 지울까요? 이미 만든 계산은 바뀌지 않습니다.`} label="묶음 지우기" /> : null}
     </>
   );
@@ -453,12 +455,13 @@ export function TemplateForm({ templateId, initial, isDemo, editRevision }: { te
       </div>
       {state.stale && state.message ? <EditConflictNotice message={state.message} href="#list" /> : null}
     </form>
-    {templateId !== undefined ? <LibraryDeleteForm action={deleteTemplateAction} field="templateId" id={templateId} revision={revision}
+    {templateId !== undefined ? <ReviewedDeleteForm action={deleteTemplateAction} field="templateId" id={templateId} revision={revision}
       message={`‘${v.name}’ 템플릿을 지울까요?`} label="템플릿 지우기" /> : null}
     </>
   );
 }
 
+type PostedPriceEdit = { id: number; revision: string; initial: Record<string, string>; listQuery: string; view: PriceView; detailHref: string };
 type DatedAmountFormProps = {
   itemId: number;
   today: string;
@@ -474,14 +477,17 @@ function DatedAmountForm({
   prefix,
   dateField,
   labels,
+  edit,
 }: DatedAmountFormProps & {
   serverAction: (prev: FormState, fd: FormData) => Promise<FormState>;
   prefix: string;
   dateField: string;
   labels: { date: string; amount: string; channel: string; channelHint: string; memoHint: string; submit: string };
+  edit?: PostedPriceEdit;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(serverAction, {});
-  const v = state.values ?? { [dateField]: today };
+  const [openedEdit] = useState(edit);
+  const v = state.values ?? openedEdit?.initial ?? { [dateField]: today };
   const e = state.errors ?? {};
   const [seq, setSeq] = useState(0);
   const [seen, setSeen] = useState<FormState>(state);
@@ -504,6 +510,12 @@ function DatedAmountForm({
   return (
     <form action={action} className="space-y-3" noValidate key={`${seq}-${JSON.stringify(state.values ?? {})}`}>
       <input type="hidden" name="itemId" value={itemId} />
+      {openedEdit ? <>
+        <input type="hidden" name="postedPriceId" value={openedEdit.id} />
+        <input type="hidden" name="editRevision" value={openedEdit.revision} />
+        <input type="hidden" name="list" value={openedEdit.listQuery} />
+        {Array.from(priceViewParams(openedEdit.view), ([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
+      </> : null}
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={labels.date} name={`${prefix}-${dateField}`} error={e[dateField]} required>
           {input(dateField, { type: "date" })}
@@ -526,13 +538,14 @@ function DatedAmountForm({
         {input("memo", { maxLength: 500 })}
       </Field>
       <div className="flex items-center gap-3">
-        <button type="submit" className="btn" disabled={pending}>
+        <button type="submit" className="btn" disabled={pending || state.stale}>
           {pending ? "저장 중…" : labels.submit}
         </button>
         <span role="status" className={state.ok ? "text-sm text-teal-900" : "text-sm text-red-800"}>
-          {state.message}
+          {state.stale ? null : state.message}
         </span>
       </div>
+      {openedEdit && state.stale && state.message ? <EditConflictNotice message={state.message} href={openedEdit.detailHref} /> : null}
     </form>
   );
 }
@@ -558,11 +571,11 @@ export function OfferForm(props: DatedAmountFormProps) {
 }
 
 /** 내 판매글에 올린 가격 기록. */
-export function PostedPriceForm(props: DatedAmountFormProps) {
+export function PostedPriceForm(props: DatedAmountFormProps & { edit?: PostedPriceEdit }) {
   return (
     <DatedAmountForm
       {...props}
-      serverAction={savePostedPriceAction}
+      serverAction={props.edit ? updatePostedPriceAction : savePostedPriceAction}
       prefix="posted"
       dateField="postedDate"
       labels={{
@@ -571,7 +584,7 @@ export function PostedPriceForm(props: DatedAmountFormProps) {
         channel: "어디에 올렸나 (선택)",
         channelHint: "판매처 이름",
         memoHint: "예: 가격 내림, 끌어올림",
-        submit: "올린 가격 기록",
+        submit: props.edit ? "수정 저장" : "올린 가격 기록",
       }}
     />
   );
@@ -761,17 +774,18 @@ export function SelectAllToggle({ formId, name }: { formId: string; name: string
 }
 
 /** 삭제할 내용이 바뀌면 최신 자료를 먼저 확인한다. */
-function LibraryDeleteForm({ action: submit, field, id, revision, message, label }: {
+export function ReviewedDeleteForm({ action: submit, field, id, itemId, revision, message, label, href = "#list" }: {
   action: (previous: FormState, data: FormData) => Promise<FormState>;
-  field: "presetId" | "templateId"; id: number; revision: string; message: string; label: string;
+  field: "presetId" | "templateId" | "postedPriceId"; id: number; itemId?: number; revision: string; message: string; label: string; href?: string;
 }) {
   const [state, action, pending] = useActionState(submit, {});
   return (
     <form action={action}>
       <input type="hidden" name={field} value={id} />
+      {itemId !== undefined ? <input type="hidden" name="itemId" value={itemId} /> : null}
       <input type="hidden" name="editRevision" value={revision} />
       <ConfirmSubmit message={message} disabled={pending || state.stale} className="btn-danger px-2 py-1 text-xs">{label}</ConfirmSubmit>
-      {state.stale && state.message ? <EditConflictNotice message={state.message} href="#list" /> : null}
+      {state.stale && state.message ? <EditConflictNotice message={state.message} href={href} /> : null}
     </form>
   );
 }

@@ -24,7 +24,7 @@ import { readPriceView, withPriceView } from "@/lib/domain/price-view";
 import { isValidYmd, PRICE_FIELDS, validatePriceInput, type PriceInputRaw } from "@/lib/domain/price-input";
 import { validateCostPreset } from "@/lib/domain/cost-preset";
 import { validateTemplateInput } from "@/lib/domain/listing-template";
-import { validatePostedPriceInput } from "@/lib/domain/posted-price";
+import { validatePostedPriceInput, type ValidPostedPriceInput } from "@/lib/domain/posted-price";
 import { OFFER_STATUSES, validateOfferInput } from "@/lib/domain/offer";
 import { COST_KEYS, resolveActualCostTotal } from "@/lib/domain/review";
 import { CHANNEL_MAX } from "@/lib/domain/scenario";
@@ -696,11 +696,15 @@ async function saveDatedEntry(fd: FormData, insert: (tx: Db, itemId: number) => 
   return null;
 }
 
-export async function savePostedPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const r = validatePostedPriceInput(
+function postedPriceInput(fd: FormData) {
+  return validatePostedPriceInput(
     { postedDate: s(fd, "postedDate"), amount: s(fd, "amount"), channel: s(fd, "channel"), memo: s(fd, "memo") },
     todayYmd(),
   );
+}
+
+export async function savePostedPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = postedPriceInput(fd);
   if (!r.ok) return { errors: r.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
   const failure = await saveDatedEntry(fd, (tx, itemId) => { repo.insertPostedPrice(tx, itemId, r.value); });
   if (failure) return failure;
@@ -708,13 +712,31 @@ export async function savePostedPriceAction(_prev: FormState, fd: FormData): Pro
   return { ok: true, message: "기록했습니다." };
 }
 
-export async function deletePostedPriceAction(fd: FormData): Promise<void> {
-  const { item, db } = await requireItem(s(fd, "itemId"));
+async function changePostedPrice(fd: FormData, value: ValidPostedPriceInput | null): Promise<FormState | null> {
+  const itemId = intId(s(fd, "itemId"));
   const id = intId(s(fd, "postedPriceId"));
-  if (id === null) return;
-  repo.deletePostedPrice(db, item.id, id);
-  revalidatePath(`/items/${item.id}`);
+  const result = itemId !== null && id !== null
+    ? repo.changePostedPrice(getDb(), await isDemoMode(), itemId, id, s(fd, "editRevision"), value)
+    : "NOT_FOUND";
+  if (result === "NOT_FOUND") return { stale: true, values: values(fd), message: "이 물건의 게시 가격 기록을 찾을 수 없습니다. 사용 모드와 삭제 여부를 확인해 주세요." };
+  if (result === "CHANGED") return { stale: true, values: values(fd), message: "다른 화면에서 이 게시 가격 기록을 수정했습니다. 최신 내용을 확인해 주세요." };
+  revalidatePath(`/items/${itemId}`);
   revalidatePath("/results");
+  return null;
+}
+
+export async function updatePostedPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const r = postedPriceInput(fd);
+  if (!r.ok) return { errors: r.errors, values: values(fd), message: "입력 내용을 확인해 주세요." };
+  const failure = await changePostedPrice(fd, r.value);
+  if (failure) return failure;
+  const { listQuery } = inventoryListContext(s(fd, "list"));
+  const view = readPriceView({ days: s(fd, "days"), sort: s(fd, "sort"), hide: s(fd, "hide") });
+  redirect(`${withPriceView(itemDetailHref(Number(s(fd, "itemId")), listQuery), view)}#posted-${Number(s(fd, "postedPriceId"))}`);
+}
+
+export async function deletePostedPriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  return (await changePostedPrice(fd, null)) ?? { ok: true };
 }
 
 // ---- 받은 제안 ----

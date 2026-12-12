@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { deletePostedPriceAction, setItemStatusAction } from "@/app/actions";
-import { ConfirmSubmit, PostedPriceForm } from "@/components/client-bits";
+import { PostedPriceForm, ReviewedDeleteForm } from "@/components/client-bits";
 import { ListingCopyArea, ListingCopyButton } from "@/components/ListingCopy";
 import { ListingPriceNote } from "@/components/ListingPriceNote";
 import { RenderedTemplateBody } from "@/components/RenderedTemplateBody";
@@ -8,6 +8,8 @@ import { Section } from "@/components/ui";
 import { renderTemplate } from "@/lib/domain/listing-template";
 import { charCount, listingCopyText } from "@/lib/domain/listing";
 import { withInventoryList } from "@/lib/domain/next-step";
+import { withPriceView } from "@/lib/domain/price-view";
+import { postedPriceRevision } from "@/lib/db/repo";
 import { formatMoney } from "@/lib/domain/money";
 import { signed } from "./shared";
 import type { ItemView } from "../view";
@@ -127,13 +129,11 @@ export function ListingSection({ v }: { v: ItemView }) {
                       {d !== null ? <span className="text-stone-700">({d === 0 ? "직전과 같음" : `직전보다 ${signed(d)}`})</span> : null}
                       {pp.channel ? <span className="text-stone-600">· {pp.channel}</span> : null}
                       {pp.memo ? <span className="text-stone-600">· {pp.memo}</span> : null}
-                      <form action={deletePostedPriceAction} className="ml-auto">
-                        <input type="hidden" name="itemId" value={item.id} />
-                        <input type="hidden" name="postedPriceId" value={pp.id} />
-                        <ConfirmSubmit message="이 기록을 지울까요?" className="btn-danger px-2 py-0.5 text-xs">
-                          지우기
-                        </ConfirmSubmit>
-                      </form>
+                      <Link href={withPriceView(withInventoryList(`/items/${item.id}/posted/${pp.id}/edit`, v.listQuery), v)} className="btn ml-auto px-2 py-0.5 text-xs">
+                        수정
+                      </Link>
+                      <ReviewedDeleteForm action={deletePostedPriceAction} field="postedPriceId" id={pp.id} itemId={item.id}
+                        revision={postedPriceRevision(pp)} message="이 기록을 지울까요?" label="지우기" href={`#posted-${pp.id}`} />
                     </li>
                   );
                 })}
