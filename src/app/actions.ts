@@ -110,14 +110,20 @@ export async function saveItemAction(_prev: FormState, fd: FormData): Promise<Fo
   redirect(itemDetailHref(id, listQuery));
 }
 
-export async function deleteItemAction(fd: FormData): Promise<void> {
-  const { item, isDemo, db } = await requireItem(s(fd, "itemId"));
-  // 바로 지우지 않고 휴지통으로 옮긴다(딸린 자료는 그대로 두므로 되살릴 수 있다).
-  repo.trashItem(db, isDemo, item.id);
-  revalidatePath("/");
+export async function deleteItemAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const id = intId(s(fd, "itemId"));
+  const db = getDb();
+  const isDemo = await isDemoMode();
+  const moved = id !== null && repo.bulkItems(db, isDemo, new Map([[id, s(fd, "editRevision")]]), "TRASH").done === 1;
+  if (!moved && id !== null && repo.getItem(db, isDemo, id)) {
+    return { stale: true, message: "물건 정보나 판매 기록이 바뀌어 휴지통으로 옮기지 않았습니다. 최신 내용을 확인해 주세요." };
+  }
   const { listQuery } = inventoryListContext(s(fd, "list"));
   const back = new URLSearchParams(listQuery);
-  back.set("trashed", "1");
+  back.set("trashed", moved ? "1" : "missing");
+  revalidatePath("/");
+  revalidatePath("/trash");
+  revalidatePath("/triage");
   redirect(`/?${back}`);
 }
 
@@ -183,11 +189,20 @@ export async function bulkItemsAction(fd: FormData): Promise<void> {
   const back = new URLSearchParams(s(fd, "back").replace(/^\?/, ""));
   for (const k of ["bulk", "done", "skipped"]) back.delete(k);
   if (!BULK_ITEM_OPS.includes(op)) redirect(`/?${back.toString()}`);
-  const ids = [...new Set(fd.getAll("itemIds").map((v) => (typeof v === "string" ? intId(v) : null)))].filter((v): v is number => v !== null);
-  if (ids.length > MAX_BULK_ITEMS) {
+  // 선택한 행만 번호:확인값으로 받는다. 예전 화면의 번호만 있는 행도 한도와 건너뛴 수에 포함한다.
+  const selected = new Map<number, string>();
+  for (const value of fd.getAll("itemIds")) {
+    if (typeof value !== "string") continue;
+    const split = value.indexOf(":");
+    const id = intId(split === -1 ? value : value.slice(0, split));
+    if (id === null) continue;
+    const revision = split === -1 ? "" : value.slice(split + 1);
+    selected.set(id, selected.has(id) && selected.get(id) !== revision ? "" : revision);
+  }
+  if (selected.size > MAX_BULK_ITEMS) {
     back.set("bulk", "LIMIT");
-  } else if (ids.length > 0) {
-    const r = repo.bulkItems(getDb(), await isDemoMode(), ids, op);
+  } else if (selected.size > 0) {
+    const r = repo.bulkItems(getDb(), await isDemoMode(), selected, op);
     back.set("bulk", op);
     back.set("done", String(r.done));
     back.set("skipped", String(r.skipped));

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   changeImportTokenAction,
@@ -767,6 +768,39 @@ export function ExtensionIdForm({ initial }: { initial: string | null }) {
   );
 }
 
+function BulkItemControls({ children }: { children: React.ReactNode }) {
+  const { pending } = useFormStatus();
+  return (
+    <fieldset disabled={pending} aria-busy={pending} aria-label="물건 일괄 작업" className="min-w-0 space-y-4">
+      {children}
+    </fieldset>
+  );
+}
+
+/** 빈 제출의 응답이 뒤늦게 도착해 새로 고른 물건까지 선택 해제하지 않도록 한다. */
+export function BulkItemsForm({ action, children }: { action: (fd: FormData) => Promise<void>; children: React.ReactNode }) {
+  return (
+    <form
+      id="bulk-items"
+      action={action}
+      data-testid="bulk-items"
+      onSubmit={(event) => {
+        if (!new FormData(event.currentTarget).has("itemIds")) {
+          event.preventDefault();
+          document.querySelector<HTMLInputElement>('input[form="bulk-items"][name="itemIds"]')?.focus();
+          return;
+        }
+        if (event.nativeEvent.submitter?.getAttribute("value") === "TRASH") {
+          const confirmed = window.confirm("고른 물건을 휴지통으로 옮깁니다. 딸린 자료는 그대로 두며 휴지통에서 되살릴 수 있습니다. 계속할까요?");
+          if (!confirmed) event.preventDefault();
+        }
+      }}
+    >
+      <BulkItemControls>{children}</BulkItemControls>
+    </form>
+  );
+}
+
 /**
  * 한꺼번에 다루기 폼의 "모두 선택 / 선택 해제". 화면에 보이는 선택 칸(form 속성이 formId인 것)만 바꾼다.
  * 자바스크립트가 없으면 보이지 않아도 된다(칸을 하나씩 고를 수 있다).
@@ -786,17 +820,18 @@ export function SelectAllToggle({ formId, name }: { formId: string; name: string
 }
 
 /** 삭제할 내용이 바뀌면 최신 자료를 먼저 확인한다. */
-export function ReviewedDeleteForm({ action: submit, field, id, itemId, revision, message, label, href = "#list" }: {
+export function ReviewedDeleteForm({ action: submit, field, id, itemId, revision, message, label, href = "#list", listQuery }: {
   action: (previous: FormState, data: FormData) => Promise<FormState>;
-  field: "presetId" | "templateId" | "postedPriceId"; id: number; itemId?: number; revision: string; message: string; label: string; href?: string;
+  field: "presetId" | "templateId" | "postedPriceId" | "itemId"; id: number; itemId?: number; revision: string; message: string; label: string; href?: string; listQuery?: string;
 }) {
   const [state, action, pending] = useActionState(submit, {});
   return (
-    <form action={action}>
+    <form action={action} className="min-w-0 whitespace-normal">
       <input type="hidden" name={field} value={id} />
       {itemId !== undefined ? <input type="hidden" name="itemId" value={itemId} /> : null}
+      {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}
       <input type="hidden" name="editRevision" value={revision} />
-      <ConfirmSubmit message={message} disabled={pending || state.stale} className="btn-danger px-2 py-1 text-xs">{label}</ConfirmSubmit>
+      <ConfirmSubmit message={message} disabled={pending || state.stale} className={field === "itemId" ? "btn-danger" : "btn-danger px-2 py-1 text-xs"}>{label}</ConfirmSubmit>
       {state.stale && state.message ? <EditConflictNotice message={state.message} href={href} /> : null}
     </form>
   );

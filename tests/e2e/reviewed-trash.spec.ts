@@ -51,6 +51,97 @@ async function emptyTrash(page: Page) {
   await page.getByRole("button", { name: /^휴지통 비우기/ }).click();
 }
 
+test("상세를 연 뒤 저장한 판매 결과는 최신 금액을 확인한 후에만 물건과 함께 휴지통으로 옮긴다", async ({ page, context }) => {
+  const name = "거래를 마친 기기";
+  const path = await registerItem(page, name);
+  const other = await context.newPage();
+  await other.goto(path);
+  await other.locator("#result-channel").fill("직거래");
+  await other.locator("#result-amount").fill("17000");
+  await other.getByRole("button", { name: "판매 결과 저장" }).click();
+  await expect(other.getByTestId("result-summary")).toContainText("17,000원");
+
+  const remove = page.getByRole("button", { name: "물건 삭제" });
+  page.on("dialog", dialog => void dialog.accept());
+  await remove.click();
+  const warning = page.getByTestId("edit-conflict");
+  await expect(warning.getByRole("alert")).toContainText("휴지통으로 옮기지 않았습니다");
+  await expect(remove).toBeDisabled();
+  await warning.getByRole("button", { name: "이 화면에 최신 내용 불러오기" }).click();
+  await expect(page.getByTestId("result-summary")).toContainText("17,000원");
+  await remove.click();
+  await expect(page.getByTestId("trashed-notice")).toBeVisible();
+  await page.goto("/trash");
+  await page.getByRole("listitem").filter({ hasText: name }).getByRole("button", { name: "되살리기" }).click();
+  await expect(page.getByTestId("trash-empty")).toBeVisible();
+  await page.goto(path);
+  await expect(page.getByTestId("result-summary")).toContainText("17,000원");
+});
+
+test("일괄 삭제는 이름을 바꾼 물건을 건너뛰고 검색 조건과 정상 처리 건수를 유지한다", async ({ page, context }) => {
+  const q = "일괄 확인";
+  const path = await registerItem(page, `${q} 원본`);
+  await registerItem(page, `${q} 그대로`);
+  await page.goto(`/?${new URLSearchParams({ q, sort: "name" })}`);
+  const bulk = page.getByTestId("bulk-items");
+  await bulk.getByRole("button", { name: "모두 선택" }).click();
+  const other = await context.newPage();
+  await other.goto(`${path}/edit`);
+  await other.locator("#name").fill(`${q} 수정`);
+  await other.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(other.getByRole("heading", { name: `${q} 수정` })).toBeVisible();
+
+  page.once("dialog", dialog => void dialog.accept());
+  await bulk.getByRole("button", { name: "휴지통으로" }).click();
+  const notice = page.getByTestId("bulk-items-notice");
+  await expect(notice).toContainText("물건 1개를 휴지통으로 옮겼습니다");
+  await expect(notice).toContainText("1개는 건너뛰었습니다");
+  await expect(page.getByLabel("검색", { exact: true })).toHaveValue(q);
+  await expect(page.locator("#sort")).toHaveValue("name");
+  await expect(page.getByRole("checkbox", { name: `${q} 수정 선택` })).not.toBeChecked();
+  await expect(page.getByRole("link", { name: /일괄 확인 그대로/ })).toHaveCount(0);
+  await notice.getByRole("link", { name: "휴지통에서 되살리기" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: q })).toHaveCount(1);
+  await expect(page.getByRole("listitem").filter({ hasText: q })).toContainText("그대로");
+});
+
+test("일괄 작업 응답을 기다리는 동안 선택을 잠그고 완료 후 다시 선택할 수 있다", async ({ page }) => {
+  await registerItem(page, "대기 중인 기기 가");
+  await registerItem(page, "대기 중인 기기 나");
+  await page.goto("/?q=대기 중인 기기");
+  const toolbar = page.getByTestId("bulk-items");
+  const a = page.getByRole("checkbox", { name: "대기 중인 기기 가 선택" });
+  const b = page.getByRole("checkbox", { name: "대기 중인 기기 나 선택" });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/*", async route => {
+    if (route.request().method() === "POST") {
+      started.resolve();
+      await release.promise;
+    }
+    await route.continue();
+  });
+  try {
+    await a.check();
+    await toolbar.getByRole("button", { name: "판매 중으로 표시" }).click();
+    await started.promise;
+    await expect(a).toBeDisabled();
+    await expect(b).toBeDisabled();
+    for (const button of await toolbar.getByRole("button").all()) await expect(button).toBeDisabled();
+  } finally {
+    release.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await expect(page.getByTestId("bulk-items-notice")).toContainText("물건 1개를 판매 중으로 표시했습니다");
+  await expect(page.getByRole("link", { name: /대기 중인 기기 가/ })).toContainText("판매 중");
+  await expect(page.getByRole("link", { name: /대기 중인 기기 나/ })).toContainText("보유 중");
+  await expect(a).not.toBeChecked();
+  await expect(b).toBeEnabled();
+  await b.check();
+  await toolbar.getByRole("button", { name: "판매 중으로 표시" }).click();
+  await expect(page.getByRole("link", { name: /대기 중인 기기 나/ })).toContainText("판매 중");
+});
+
 test("다른 탭에서 되살리고 다시 삭제한 물건은 최신 목록을 확인해야 복구된다", async ({ page, context }) => {
   const original = "처음 확인한 기기";
   const revised = "수정 뒤 다시 삭제한 기기";

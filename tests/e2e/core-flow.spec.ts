@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { parseCsv } from "../../src/lib/domain/csv";
 
 // 핵심 흐름: 물건 등록 → 가격 자료 추가 → 비교·비용 입력 → 판매 방법 저장 → 판매글 복사 → 판매 결과 기록
@@ -1636,8 +1636,16 @@ test("물건 한꺼번에: 고른 물건을 판매 중으로 표시하고 휴지
     ids.push(page.url().split("/").pop()!);
   }
   await page.goto("/?q=한꺼번에 물건");
-  // 아무것도 고르지 않으면 아무 일도 없다
-  await page.getByTestId("bulk-items").getByRole("button", { name: "판매 중으로 표시" }).click();
+  // 빈 요청의 응답으로 다음 선택이 풀리지 않도록 요청 자체를 보내지 않는다.
+  const emptyPosts: string[] = [];
+  const recordPost = (request: Request) => {
+    if (request.method() === "POST") emptyPosts.push(request.url());
+  };
+  page.on("request", recordPost);
+  for (const name of ["판매 중으로 표시", "보유 중으로 되돌리기", "휴지통으로"]) {
+    await page.getByTestId("bulk-items").getByRole("button", { name }).click();
+    await expect(page.getByRole("checkbox", { name: /한꺼번에 물건 . 선택/ }).first()).toBeFocused();
+  }
   await expect(page.getByTestId("bulk-items-notice")).toHaveCount(0);
 
   // 모두 선택 → 선택 해제 → 다시 모두 선택(검색 결과인 두 물건만 화면에 있다)
@@ -1646,6 +1654,8 @@ test("물건 한꺼번에: 고른 물건을 판매 중으로 표시하고 휴지
   await page.getByTestId("bulk-items").getByRole("button", { name: "모두 선택" }).click();
   await expect(page.getByTestId("bulk-items").getByRole("button", { name: "휴지통으로" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "한꺼번에 물건 가 선택" })).toBeChecked();
+  page.off("request", recordPost);
+  expect(emptyPosts).toEqual([]);
   await page.getByTestId("bulk-items").getByRole("button", { name: "선택 해제" }).click();
   await expect(page.getByRole("checkbox", { name: "한꺼번에 물건 나 선택" })).not.toBeChecked();
   await page.getByTestId("bulk-items").getByRole("button", { name: "모두 선택" }).click();
@@ -1778,9 +1788,10 @@ test("CSRF: 다른 사이트에서 보낸 화면 폼 제출(서버 액션)은 �
   await page.goto("/?q=CSRF 테스트");
   // 목록의 일괄 작업 폼이 쓰는 서버 액션 필드(자바스크립트 없이 제출할 때의 모양)를 그대로 쓴다
   const actionField = (await page.locator('#bulk-items input[type="hidden"][name^="$ACTION_ID_"]').getAttribute("name"))!;
+  const itemIds = await page.getByRole("checkbox", { name: "CSRF 테스트 게임기 선택" }).inputValue();
   const origin = new URL(page.url()).origin;
   const trash = (headers: Record<string, string>) =>
-    request.post("/", { multipart: { [actionField]: "", back: "", itemIds: id, op: "TRASH" }, headers, maxRedirects: 0 });
+    request.post("/", { multipart: { [actionField]: "", back: "", itemIds, op: "TRASH" }, headers, maxRedirects: 0 });
   const listed = async () => {
     await page.goto("/?q=CSRF 테스트");
     return page.getByRole("link", { name: /CSRF 테스트 게임기/ }).count();

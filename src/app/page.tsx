@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { scenarioLabel } from "@/lib/domain/scenario";
 import Link from "next/link";
 import { bulkItemsAction, enterDemoAction } from "@/app/actions";
-import { ConfirmSubmit, SelectAllToggle } from "@/components/client-bits";
+import { BulkItemsForm, SelectAllToggle } from "@/components/client-bits";
 import { PhotoImage } from "@/components/PhotoImage";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
@@ -63,8 +63,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         <p className="notice" role="status" data-testid="bulk-items-notice">
           {bulkDone.done > 0 ? `물건 ${bulkDone.done}개를 ${BULK_DONE_LABEL[bulkDone.op]}.` : "변경한 물건은 없습니다."}
           {bulkDone.skipped > 0 && (bulkDone.op === "TRASH"
-            ? ` 현재 목록에 없는 물건 ${bulkDone.skipped}개는 건너뛰었습니다.`
-            : ` 이미 해당 상태이거나 판매 결과가 있거나 현재 목록에 없는 물건 ${bulkDone.skipped}개는 건너뛰었습니다.`)}
+            ? ` 내용이 달라졌거나 현재 목록에 없는 물건 ${bulkDone.skipped}개는 건너뛰었습니다.`
+            : ` 내용이 달라졌거나 현재 목록에 없는 물건, 이미 해당 상태이거나 판매 결과가 있는 물건 ${bulkDone.skipped}개는 건너뛰었습니다.`)}
           {bulkDone.op === "TRASH" && bulkDone.done > 0 ? (
             <>
               {" "}
@@ -78,6 +78,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       {sp.bulk === "LIMIT" ? (
         <p className="warn" role="alert">
           일괄 작업은 한 번에 {MAX_BULK_ITEMS.toLocaleString("ko-KR")}개까지 가능합니다. 변경한 물건은 없습니다. 선택 범위를 줄여 다시 시도해 주세요.
+        </p>
+      ) : null}
+      {sp.trashed === "missing" ? (
+        <p className="warn" role="alert">
+          물건을 찾을 수 없어 휴지통으로 옮기지 않았습니다. 현재 사용 모드와 휴지통을 확인해 주세요.
         </p>
       ) : null}
       {sp.trashed === "1" ? (
@@ -199,78 +204,71 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           )}
         </div>
       ) : (
-        <>
-        <form id="bulk-items" action={bulkItemsAction} className="flex flex-wrap items-center gap-2 text-sm" data-testid="bulk-items">
-          <input type="hidden" name="back" value={listQuery} />
-          <span className="text-stone-700">일괄 작업{rows.length > MAX_BULK_ITEMS ? ` (최대 ${MAX_BULK_ITEMS.toLocaleString("ko-KR")}개)` : ""}</span>
-          <SelectAllToggle formId="bulk-items" name="itemIds" />
-          <button type="submit" name="op" value="LISTED" className="btn px-2 py-1 text-xs">
-            판매 중으로 표시
-          </button>
-          <button type="submit" name="op" value="OWNED" className="btn px-2 py-1 text-xs">
-            보유 중으로 되돌리기
-          </button>
-          <ConfirmSubmit
-            name="op"
-            value="TRASH"
-            message="고른 물건을 휴지통으로 옮깁니다. 딸린 자료는 그대로 두며 휴지통에서 되살릴 수 있습니다. 계속할까요?"
-            className="btn-danger px-2 py-1 text-xs"
-          >
-            휴지통으로
-          </ConfirmSubmit>
-        </form>
-        <ul className="space-y-2">
-          {rows.map(({ item, priceCount, step, openOfferCount, coverPhotoId }) => {
-            return (
-            <li key={item.id} className="card min-w-0 p-0">
-              <Link href={itemDetailHref(item.id, detailListQuery)} className="block rounded-t-lg p-4 hover:bg-stone-50">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-start gap-3">
-                    {coverPhotoId !== null ? (
-                      <PhotoImage
-                        src={photoHref(item.id, coverPhotoId, "thumb")}
-                        width={56}
-                        height={56}
-                        alt=""
-                        className="size-14 shrink-0 rounded border border-stone-200 bg-stone-100 object-cover"
-                      />
-                    ) : null}
-                    <div className="min-w-0">
-                      <p className="wrap-anywhere font-semibold">{item.name}</p>
-                      <p className="mt-0.5 wrap-anywhere text-sm text-stone-600">
-                        {[item.identifier, item.edition, CONDITION_LABEL[item.condition]].filter(Boolean).join(" · ")}
-                      </p>
+        <BulkItemsForm action={bulkItemsAction}>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <input type="hidden" name="back" value={listQuery} />
+            <span className="text-stone-700">일괄 작업{rows.length > MAX_BULK_ITEMS ? ` (최대 ${MAX_BULK_ITEMS.toLocaleString("ko-KR")}개)` : ""}</span>
+            <SelectAllToggle formId="bulk-items" name="itemIds" />
+            <button type="submit" name="op" value="LISTED" className="btn px-2 py-1 text-xs">
+              판매 중으로 표시
+            </button>
+            <button type="submit" name="op" value="OWNED" className="btn px-2 py-1 text-xs">
+              보유 중으로 되돌리기
+            </button>
+            <button type="submit" name="op" value="TRASH" className="btn-danger px-2 py-1 text-xs">
+              휴지통으로
+            </button>
+          </div>
+          <ul className="space-y-2">
+            {rows.map(({ item, priceCount, step, openOfferCount, coverPhotoId, revision }) => (
+              <li key={item.id} className="card min-w-0 p-0">
+                <Link href={itemDetailHref(item.id, detailListQuery)} className="block rounded-t-lg p-4 hover:bg-stone-50">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-start gap-3">
+                      {coverPhotoId !== null ? (
+                        <PhotoImage
+                          src={photoHref(item.id, coverPhotoId, "thumb")}
+                          width={56}
+                          height={56}
+                          alt=""
+                          className="size-14 shrink-0 rounded border border-stone-200 bg-stone-100 object-cover"
+                        />
+                      ) : null}
+                      <div className="min-w-0">
+                        <p className="wrap-anywhere font-semibold">{item.name}</p>
+                        <p className="mt-0.5 wrap-anywhere text-sm text-stone-600">
+                          {[item.identifier, item.edition, CONDITION_LABEL[item.condition]].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {item.isDemo ? <Badge tone="amber">가상 데이터</Badge> : null}
+                      {openOfferCount > 0 && item.status !== "SOLD" ? <Badge tone="amber">답하지 않은 제안 {openOfferCount}건</Badge> : null}
+                      <Badge>{CATEGORY_LABEL[item.category]}</Badge>
+                      <Badge tone={item.status === "SOLD" ? "teal" : item.status === "LISTED" ? "blue" : "neutral"}>
+                        {ITEM_STATUS_LABEL[item.status]}
+                      </Badge>
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {item.isDemo ? <Badge tone="amber">가상 데이터</Badge> : null}
-                    {openOfferCount > 0 && item.status !== "SOLD" ? <Badge tone="amber">답하지 않은 제안 {openOfferCount}건</Badge> : null}
-                    <Badge>{CATEGORY_LABEL[item.category]}</Badge>
-                    <Badge tone={item.status === "SOLD" ? "teal" : item.status === "LISTED" ? "blue" : "neutral"}>
-                      {ITEM_STATUS_LABEL[item.status]}
-                    </Badge>
-                  </div>
-                </div>
-                <p className="mt-2 text-sm text-stone-700">
-                  {priceCount > 0 ? `가격 자료 ${priceCount}건` : "가격 자료 없음"}
-                  {item.chosenMethod ? ` · 선택: ${scenarioLabel(SALE_METHOD_LABEL[item.chosenMethod], item.chosenChannel ?? "")}` : ""}
-                </p>
-              </Link>
-              <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-stone-200 px-4">
-                <Link href={nextStepHref(item.id, step, detailListQuery)} className="inline-flex min-h-11 items-center gap-1 text-sm text-teal-900 underline-offset-4 hover:underline" data-testid={`next-step-${item.id}`}>
-                  <span className="text-stone-600">{step === "DONE" ? "완료: " : "다음: "}</span>
-                  <span className="font-medium">{NEXT_STEP_LABEL[step]}</span>
+                  <p className="mt-2 text-sm text-stone-700">
+                    {priceCount > 0 ? `가격 자료 ${priceCount}건` : "가격 자료 없음"}
+                    {item.chosenMethod ? ` · 선택: ${scenarioLabel(SALE_METHOD_LABEL[item.chosenMethod], item.chosenChannel ?? "")}` : ""}
+                  </p>
                 </Link>
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-stone-700">
-                  <input type="checkbox" name="itemIds" value={item.id} form="bulk-items" aria-label={`${item.name} 선택`} />
-                  선택
-                </label>
-              </div>
-            </li>
-            );
-          })}
-        </ul>
-        </>
+                <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-stone-200 px-4">
+                  <Link href={nextStepHref(item.id, step, detailListQuery)} className="inline-flex min-h-11 items-center gap-1 text-sm text-teal-900 underline-offset-4 hover:underline" data-testid={`next-step-${item.id}`}>
+                    <span className="text-stone-600">{step === "DONE" ? "완료: " : "다음: "}</span>
+                    <span className="font-medium">{NEXT_STEP_LABEL[step]}</span>
+                  </Link>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-stone-700">
+                    <input key={revision} type="checkbox" name="itemIds" value={`${item.id}:${revision}`} form="bulk-items" aria-label={`${item.name} 선택`} />
+                    선택
+                  </label>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </BulkItemsForm>
       )}
     </div>
   );

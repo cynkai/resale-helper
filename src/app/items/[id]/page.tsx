@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteItemAction, duplicateItemAction, setItemStatusAction } from "@/app/actions";
-import { ConfirmSubmit } from "@/components/client-bits";
+import { ReviewedDeleteForm } from "@/components/client-bits";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
 import { inventoryNavigation } from "@/lib/db/inventory";
-import { getItem } from "@/lib/db/repo";
+import { getItem, itemActionRevision } from "@/lib/db/repo";
 import { itemDetailHref, withInventoryList } from "@/lib/domain/next-step";
 import { CATEGORY_LABEL, ITEM_STATUS_LABEL } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
@@ -104,11 +104,11 @@ export default async function ItemPage({
               같은 물건 하나 더 등록
             </button>
           </form>
-          <form action={deleteItemAction}>
-            {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}
-            <input type="hidden" name="itemId" value={item.id} />
-            <ConfirmSubmit message="이 물건을 휴지통으로 옮깁니다. 휴지통에서 되살리거나 완전히 지울 수 있습니다. 옮길까요?">물건 삭제</ConfirmSubmit>
-          </form>
+          <ReviewedDeleteForm
+            action={deleteItemAction} field="itemId" id={item.id} revision={itemActionRevision(item, v.result)}
+            listQuery={listQuery} href={itemDetailHref(item.id, listQuery)} label="물건 삭제"
+            message="이 물건을 휴지통으로 옮깁니다. 휴지통에서 되살리거나 완전히 지울 수 있습니다. 옮길까요?"
+          />
         </div>
       </div>
 

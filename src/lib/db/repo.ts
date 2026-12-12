@@ -115,12 +115,13 @@ export function listItems(db: Db, isDemo: boolean, f: ItemFilter = {}) {
       // 하위 질의 안에서 열 이름이 모호해지지 않도록 테이블 이름을 직접 적는다.
       priceCount: sql<number>`(select count(*) from price_records p where p.item_id = "items"."id" and p.deleted_at is null)`,
       scenarioCount: sql<number>`(select count(*) from cost_scenarios c where c.item_id = "items"."id")`,
-      resultCount: sql<number>`(select count(*) from sale_results r where r.item_id = "items"."id")`,
+      result: saleResults,
       openOfferCount: sql<number>`(select count(*) from offers o where o.item_id = "items"."id" and o.status = 'OPEN')`,
       // 대표 사진(맨 앞 사진)의 번호. 사진이 없으면 null.
       coverPhotoId: sql<number | null>`(select ph.id from item_photos ph where ph.item_id = "items"."id" order by ph.position, ph.id limit 1)`,
     })
     .from(items)
+    .leftJoin(saleResults, eq(saleResults.itemId, items.id))
     .where(and(...conds))
     .orderBy(
       ...(f.sort === "name"
@@ -129,7 +130,12 @@ export function listItems(db: Db, isDemo: boolean, f: ItemFilter = {}) {
           ? [desc(items.id)]
           : [desc(items.updatedAt), desc(items.id)]),
     )
-    .all();
+    .all()
+    .map(({ result, ...row }) => ({
+      ...row,
+      resultCount: result ? 1 : 0,
+      revision: itemActionRevision(row.item, result),
+    }));
 }
 
 /** 가져오기 대상 선택에 필요한 실제 물건 정보만 최근 수정 순으로 반환한다. */
@@ -210,20 +216,29 @@ export function setItemStatus(db: Db, isDemo: boolean, id: number, status: "OWNE
   );
 }
 
-/**
- * 여러 물건을 한꺼번에 판매 중·보유 중으로 바꾸거나 휴지통으로 옮긴다(현재 모드의 살아 있는 물건만).
- * 상태 변경은 판매 결과가 있는 물건(판매 완료)을 건너뛴다. 바뀐 수와 건너뛴 수를 돌려준다.
- */
-export function bulkItems(db: Db, isDemo: boolean, ids: number[], op: "LISTED" | "OWNED" | "TRASH"): { done: number; skipped: number } {
-  return db.transaction(() => {
+/** 수정 폼보다 넓게 판매 방식·판매 결과·휴지통 회차까지 대조한다. 같은 내용의 재저장은 허용한다. */
+export function itemActionRevision(item: Item, result: SaleResult | null | undefined): string {
+  return createHash("sha256").update(JSON.stringify([
+    { ...item, updatedAt: undefined },
+    result ? { ...result, updatedAt: undefined } : null,
+  ])).digest("hex");
+}
+
+/** 상세 삭제와 일괄 작업 모두 확인한 물건만 바꾼다. 확인과 변경 사이에 다른 쓰기가 끼어들지 않게 한다. */
+export function bulkItems(db: Db, isDemo: boolean, selected: ReadonlyMap<number, string>, op: "LISTED" | "OWNED" | "TRASH"): { done: number; skipped: number } {
+  return db.transaction((tx) => {
+    const current = tx.select({ item: items, result: saleResults }).from(items)
+      .leftJoin(saleResults, eq(saleResults.itemId, items.id))
+      .where(and(live(isDemo), inArray(items.id, [...selected.keys()]))).all();
     let done = 0;
-    for (const id of ids) {
+    for (const { item, result } of current) {
+      if (selected.get(item.id) !== itemActionRevision(item, result)) continue;
       if (op === "TRASH") {
-        if (trashItem(db, isDemo, id)) done++;
-      } else if (setItemStatus(db, isDemo, id, op)) done += 1;
+        if (trashItem(tx, isDemo, item.id)) done++;
+      } else if (setItemStatus(tx, isDemo, item.id, op)) done++;
     }
-    return { done, skipped: ids.length - done };
-  });
+    return { done, skipped: selected.size - done };
+  }, { behavior: "immediate" });
 }
 
 /** 등록 순서로 바로 앞·뒤 물건(같은 모드, 휴지통 제외). 여러 물건을 차례로 손볼 때 쓴다. */
