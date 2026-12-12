@@ -27,15 +27,17 @@ function assignLanes(points: Omit<StripPoint, "lane">[]): StripPoint[] {
 
 /** 눈금용 짧은 금액 표기: 25000 → "2.5만", 3000 → "3천", 500 → "500". 좁은 화면에서 눈금 글자가 겹치지 않게 한다. */
 export function shortWon(n: number): string {
-  const trim = (v: number) => String(Math.round(v * 10) / 10);
-  if (n >= 10000) return `${trim(n / 10000)}만`;
-  if (n >= 1000) return `${trim(n / 1000)}천`;
-  return String(n);
+  const plain = n.toLocaleString("ko-KR");
+  if (n >= 1_000_000_000_000) return n % 100_000_000_000 === 0 ? `${n / 1_000_000_000_000}조` : plain;
+  if (n >= 100_000_000) return n % 10_000_000 === 0 ? `${n / 100_000_000}억` : plain;
+  if (n >= 10000) return n % 1000 === 0 ? `${n / 10000}만` : plain;
+  if (n >= 1000) return n % 100 === 0 ? `${n / 1000}천` : plain;
+  return plain;
 }
 
 /** 1·2·5 × 10^k 가운데 범위를 4~5칸으로 나누는 간격. */
 export function niceStep(range: number, maxTicks = 5): number {
-  const raw = range / maxTicks;
+  const raw = Math.max(1, range / maxTicks);
   const mag = 10 ** Math.floor(Math.log10(raw));
   const norm = raw / mag;
   return (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;

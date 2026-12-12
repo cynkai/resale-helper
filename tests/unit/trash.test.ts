@@ -15,9 +15,11 @@ import {
   emptyTrash,
   exportRows,
   getItem,
+  getSaleResult,
   insertOffer,
   insertPostedPrice,
   insertPrice,
+  itemActionRevision,
   listAllItems,
   listChannelNames,
   listCheckupSources,
@@ -115,6 +117,11 @@ function fullItem(name: string, sold: boolean): number {
   return id;
 }
 
+function selectItems(...ids: number[]) {
+  const revisions = new Map(listItems(db, false).map(row => [row.item.id, row.revision]));
+  return new Map(ids.map(id => [id, revisions.get(id) ?? ""]));
+}
+
 describe("휴지통", () => {
   it("휴지통의 물건은 어떤 목록·계산·내보내기에도 나오지 않는다", () => {
     const owned = fullItem("보유 게임기", false);
@@ -201,6 +208,42 @@ describe("휴지통", () => {
     const other = fullItem("따로 삭제한 기기", false);
     trashItem(db, false, other);
     expect(purgeItem(db, false, id, current!.revision)).toBe(true);
+    expect(listTrashedItems(db, false).map(({ item }) => item.id)).toEqual([other]);
+  });
+
+  it("같은 초에 그대로 다시 넣은 물건과 가격은 최신 삭제 회차에서만 되살릴 수 있다", () => {
+    const id = fullItem("되살릴 기기", false);
+    const [price] = listPrices(db, id);
+    const priceId = price!.id;
+    const other = createItem(db, false, input("별도 물건"));
+    const stamp = "2026-12-01 00:00:00";
+    const fixItemTime = () => db.run(sql`update items set deleted_at = ${stamp}, updated_at = ${stamp} where id = ${id}`);
+    const fixPriceTime = () => db.run(sql`update price_records set deleted_at = ${stamp}, updated_at = ${stamp} where id = ${priceId}`);
+
+    trashItem(db, false, id);
+    fixItemTime();
+    const firstItem = listTrashedItems(db, false, id)[0]!.revision;
+    expect(restoreItem(db, false, id, firstItem)).toBe(true);
+    bulkItems(db, false, selectItems(id), "TRASH");
+    fixItemTime();
+    const currentItem = listTrashedItems(db, false, id)[0]!.revision;
+    expect(restoreItem(db, false, id, firstItem)).toBe(false);
+    expect(restoreItem(db, false, id, "")).toBe(false);
+    expect(restoreItem(db, true, id, currentItem)).toBe(false);
+    trashItem(db, false, other);
+    expect(restoreItem(db, false, id, currentItem)).toBe(true);
+
+    deletePrices(db, id, [priceId]);
+    fixPriceTime();
+    const firstPrice = listTrashedPrices(db, false, priceId)[0]!.revision;
+    expect(restorePrice(db, false, priceId, firstPrice)).toBe(id);
+    deletePrices(db, id, [priceId]);
+    fixPriceTime();
+    const currentPrice = listTrashedPrices(db, false, priceId)[0]!.revision;
+    expect(restorePrice(db, false, priceId, firstPrice)).toBeNull();
+    expect(restorePrice(db, false, priceId, "")).toBeNull();
+    expect(restorePrice(db, true, priceId, currentPrice)).toBeNull();
+    expect(restorePrice(db, false, priceId, currentPrice)).toBe(id);
     expect(listTrashedItems(db, false).map(({ item }) => item.id)).toEqual([other]);
   });
 
@@ -598,21 +641,60 @@ describe("출처 이름 제안", () => {
 });
 
 describe("물건 한꺼번에 다루기", () => {
+  it("같은 초에 정정한 구입가·판매금액과 되살린 물건은 남기고 그대로인 선택만 옮긴다", () => {
+    const bought = createItem(db, false, input("구입가 정정"));
+    const sold = fullItem("판매금액 정정", true);
+    const restored = createItem(db, false, input("복원한 기기"));
+    const unchanged = createItem(db, false, input("그대로인 기기"));
+    const selected = selectItems(bought, sold, restored, unchanged);
+    const detail = itemActionRevision(getItem(db, false, sold)!, getSaleResult(db, sold));
+    expect(selected.get(sold)).toBe(detail);
+
+    // 초 단위 수정 시각과 물건 상태는 그대로 둔다.
+    db.run(sql`update items set purchase_amount = 0 where id = ${bought}`);
+    db.run(sql`update sale_results set amount = 11300 where item_id = ${sold}`);
+    trashItem(db, false, restored);
+    expect(restoreItem(db, false, restored)).toBe(true);
+    expect(bulkItems(db, false, selected, "TRASH")).toEqual({ done: 1, skipped: 3 });
+    expect(listTrashedItems(db, false).map(row => row.item.id)).toEqual([unchanged]);
+    expect(getItem(db, false, bought)?.purchaseAmount).toBe(0);
+    expect(getSaleResult(db, sold)?.amount).toBe(11300);
+    expect(bulkItems(db, false, selectItems(bought, sold, restored), "TRASH")).toEqual({ done: 3, skipped: 0 });
+  });
+
+  it("선택한 뒤 바꾼 물건과 확인값이 없거나 뒤바뀐 물건은 상태도 변경하지 않는다", () => {
+    const a = createItem(db, false, input("동명"));
+    const b = createItem(db, false, input("동명"));
+    const c = createItem(db, false, input("동명"));
+    const d = createItem(db, false, input("동명"));
+    const selected = selectItems(a, b, c, d);
+    updateItem(db, false, a, input("다른 기기"));
+    selected.set(b, "");
+    selected.set(c, selected.get(d)!);
+    expect(bulkItems(db, false, selected, "LISTED")).toEqual({ done: 1, skipped: 3 });
+    expect([a, b, c, d].map(id => getItem(db, false, id)?.status)).toEqual(["OWNED", "OWNED", "OWNED", "LISTED"]);
+    expect(bulkItems(db, false, selected, "OWNED")).toEqual({ done: 0, skipped: 4 });
+    expect(getItem(db, false, d)?.status).toBe("LISTED");
+  });
+
   it("판매 중·보유 중 표시는 판매 완료를 건너뛰고, 휴지통 이동은 현재 모드의 살아 있는 물건만", () => {
     const a = createItem(db, false, input("가"));
     const b = createItem(db, false, { ...input("나"), identifier: "B-1" });
     const sold = fullItem("판 물건", true);
     const demo = createItem(db, true, { ...input("데모"), identifier: "D-1" });
-    expect(bulkItems(db, false, [a, b, sold, demo, 99999], "LISTED")).toEqual({ done: 2, skipped: 3 });
+    expect(bulkItems(db, false, selectItems(a, b, sold, demo, 99999), "LISTED")).toEqual({ done: 2, skipped: 3 });
     expect([a, b].map((id) => getItem(db, false, id)!.status)).toEqual(["LISTED", "LISTED"]);
+    db.run(sql`update items set updated_at = '2020-01-01 00:00:00' where id = ${b}`);
+    expect(bulkItems(db, false, selectItems(b), "LISTED")).toEqual({ done: 0, skipped: 1 });
+    expect(getItem(db, false, b)?.updatedAt).toBe("2020-01-01 00:00:00");
     expect(getItem(db, false, sold)!.status).toBe("SOLD");
     expect(getItem(db, true, demo)!.status).toBe("OWNED");
-    expect(bulkItems(db, false, [a], "OWNED")).toEqual({ done: 1, skipped: 0 });
+    expect(bulkItems(db, false, selectItems(a), "OWNED")).toEqual({ done: 1, skipped: 0 });
     expect(getItem(db, false, a)!.status).toBe("OWNED");
-    expect(bulkItems(db, false, [a, sold, demo], "TRASH")).toEqual({ done: 2, skipped: 1 });
+    expect(bulkItems(db, false, selectItems(a, sold, demo), "TRASH")).toEqual({ done: 2, skipped: 1 });
     expect(listTrashedItems(db, false).map((r) => r.item.id).sort()).toEqual([a, sold].sort());
     expect(getItem(db, true, demo)).toBeDefined();
-    expect(bulkItems(db, false, [a], "TRASH")).toEqual({ done: 0, skipped: 1 }); // 이미 휴지통
+    expect(bulkItems(db, false, selectItems(a), "TRASH")).toEqual({ done: 0, skipped: 1 }); // 이미 휴지통
   });
 });
 

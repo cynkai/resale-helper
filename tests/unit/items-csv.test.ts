@@ -92,6 +92,24 @@ describe("물건 CSV 읽기", () => {
       expect(planItemsCsvImport(`category,name,condition,${col}\nBOOK,책,GOOD,1000`, []).headerError).toContain(col);
     }
   });
+
+  it("파일 안에서 한글 조합 방식만 다른 행을 건너뛰되 다른 이름·식별자·카테고리는 유지한다", () => {
+    // Given: 동일 표기의 행과 실제로 다른 물건이 함께 들어 있는 파일.
+    const original = "CONSOLE,게임기,한정판-A,GOOD,,";
+    const csv = [HEAD, original.normalize("NFD"), original,
+      "CONSOLE,게임 기,한정판-A,GOOD,,",
+      "CONSOLE,게임기,한정판-a,GOOD,,",
+      "ELECTRONICS,게임기,한정판-A,GOOD,,",
+    ].join("\n");
+
+    // When: 빈 목록으로 가져오기 계획을 만든다.
+    const plan = planItemsCsvImport(csv, []);
+
+    // Then: 원래 텍스트를 유지하고 조합 방식만 다른 행 하나를 제외한다.
+    expect(plan.valid.map(({ line }) => line)).toEqual([2, 4, 5, 6]);
+    expect(plan.errors.map(({ line }) => line)).toEqual([3]);
+    expect(plan.valid[0]?.value.name).toBe("게임기".normalize("NFD"));
+  });
 });
 
 describe("산 가격", () => {

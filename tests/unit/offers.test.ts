@@ -10,7 +10,8 @@ import {
   purgeItem,
   trashItem,
   deleteOffer,
-  deletePostedPrice,
+  changePostedPrice,
+  postedPriceRevision,
   duplicateItem,
   insertOffer,
   insertPostedPrice,
@@ -280,6 +281,24 @@ describe("내 판매글에 올린 가격", () => {
     expect(countSoldVsFirstPosted(["BELOW", "BELOW", "EQUAL"])).toEqual({ BELOW: 2, EQUAL: 1, ABOVE: 0 });
   });
 
+  it("게시 기록 정정은 같은 날 순서를 보존하고 오래된 수정·삭제와 다른 모드의 요청을 거부한다", () => {
+    const itemId = createItem(db, false, item("판매 가격 정정"));
+    const original = { postedDate: TODAY, amount: 20000, channel: "장터", memo: null };
+    const first = insertPostedPrice(db, itemId, original);
+    const second = insertPostedPrice(db, itemId, { ...original, amount: 15000 });
+    const before = postedPriceRevision(listPostedPrices(db, itemId)[0]!);
+    const corrected = { ...original, amount: 21000, memo: "금액 정정" };
+    expect(changePostedPrice(db, true, itemId, first, before, corrected)).toBe("NOT_FOUND");
+    expect(changePostedPrice(db, false, itemId, first, before, corrected)).toBe("SAVED");
+    expect(changePostedPrice(db, false, itemId, first, before, original)).toBe("CHANGED");
+    expect(changePostedPrice(db, false, itemId, first, before, null)).toBe("CHANGED");
+    const rows = listPostedPrices(db, itemId);
+    expect(rows.map(p => [p.id, p.amount])).toEqual([[first, 21000], [second, 15000]]);
+    const reviewed = postedPriceRevision(rows[0]!);
+    expect(changePostedPrice(db, false, itemId, first, reviewed, null)).toBe("SAVED");
+    expect(changePostedPrice(db, false, itemId, first, reviewed, original)).toBe("NOT_FOUND");
+  });
+
   it("저장: 가격 자료와 따로 두고, 모드를 섞지 않으며, 내보내기에 실린다", () => {
     const id = createItem(db, false, item("게임기"));
     const other = createItem(db, false, item("다른 게임기"));
@@ -287,7 +306,8 @@ describe("내 판매글에 올린 가격", () => {
     const first = insertPostedPrice(db, id, { postedDate: "2026-11-01", amount: 24000, channel: "가", memo: null });
     expect(listPostedPrices(db, id).map((p) => p.amount)).toEqual([24000, 22000]);
     expect(listPrices(db, id)).toHaveLength(0);
-    deletePostedPrice(db, other, first); // 다른 물건의 기록은 못 지운다
+    const revision = postedPriceRevision(listPostedPrices(db, id)[0]!);
+    expect(changePostedPrice(db, false, other, first, revision, null)).toBe("NOT_FOUND");
     expect(listPostedPrices(db, id)).toHaveLength(2);
     expect(listPostedPricesByItem(db, false).get(id)).toHaveLength(2);
     expect(listPostedPricesByItem(db, true).size).toBe(0);

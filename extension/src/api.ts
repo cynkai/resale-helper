@@ -16,6 +16,13 @@ export function editUrl(itemId: number, priceId: number): string | null {
 
 export class AppError extends Error {}
 
+export class MissingImportTarget extends AppError {
+  readonly name = "MissingImportTarget";
+  constructor() {
+    super("연결할 물건을 찾을 수 없어 저장하지 않았습니다. 입력한 가격 자료는 남아 있습니다. 다른 물건을 찾거나 앱에서 물건을 복원한 뒤 다시 골라 주세요.");
+  }
+}
+
 export class SaveOutcomeUnknown extends AppError {
   readonly name = "SaveOutcomeUnknown";
   constructor() {
@@ -32,13 +39,14 @@ function isId(value: unknown): value is number {
 }
 
 function parseImportResult(body: unknown): RowResult {
-  if (!isObject(body) || !Array.isArray(body.results) || body.results.length !== 1) throw new SaveOutcomeUnknown();
+  if (!isObject(body) || body.error != null || !Array.isArray(body.results) || body.results.length !== 1) throw new SaveOutcomeUnknown();
   const row: unknown = body.results[0];
   if (!isObject(row) || row.index !== 0) throw new SaveOutcomeUnknown();
   if (row.ok === true && isId(row.id) && body.imported === 1 && body.rejected === 0) {
+    if (row.error != null || row.duplicateOf != null || row.changed != null) throw new SaveOutcomeUnknown();
     return { index: 0, ok: true, id: row.id };
   }
-  if (row.ok === false && typeof row.error === "string" && row.error.trim() && body.imported === 0 && body.rejected === 1
+  if (row.ok === false && row.id == null && typeof row.error === "string" && row.error.trim() && body.imported === 0 && body.rejected === 1
     && (row.duplicateOf === undefined || isId(row.duplicateOf))
     && (row.changed === undefined || (typeof row.changed === "boolean" && isId(row.duplicateOf)))) {
     return { index: 0, ok: false, error: row.error,
@@ -71,6 +79,12 @@ async function call(path: string, token: string, init: RequestInit = {}): Promis
   }
   if (!res.ok) {
     if (init.method === "POST" && (res.status < 400 || res.status >= 500)) throw new SaveOutcomeUnknown();
+    if (init.method === "POST" && res.status === 404 && isObject(body)
+      && (body.code === "ITEM_NOT_FOUND" || (body.code === undefined && body.error === "물건을 찾을 수 없습니다."))) {
+      const { imported = 0, rejected = 0, results = [] } = body;
+      if (imported !== 0 || rejected !== 0 || !Array.isArray(results) || results.length > 0) throw new SaveOutcomeUnknown();
+      throw new MissingImportTarget();
+    }
     const msg = typeof body === "object" && body !== null && "error" in body ? String((body as { error: unknown }).error) : `요청이 거부되었습니다(${res.status}).`;
     throw new AppError(msg);
   }
@@ -78,13 +92,21 @@ async function call(path: string, token: string, init: RequestInit = {}): Promis
 }
 
 export async function searchItems(token: string, q: string): Promise<AppItem[]> {
-  const body = await call(`/api/import/items?q=${encodeURIComponent(q)}`, token);
+  const digits = /^#(\d+)$/.exec(q.trim())?.[1];
+  const id = digits === undefined ? null : Number(digits);
+  if (digits !== undefined && (digits.length > 12 || id === 0)) throw new AppError("물건 번호는 # 뒤에 1~12자리 양의 정수로 입력해 주세요.");
+  const query = id === null ? `q=${encodeURIComponent(q)}` : `id=${id}`;
+  const body = await call(`/api/import/items?${query}`, token);
   const invalid = "앱의 물건 목록 응답을 확인할 수 없습니다. 다시 찾아 주세요.";
   if (!isObject(body) || !Array.isArray(body.items)) throw new AppError(invalid);
+  const rows = body.items;
   const seen = new Set<number>();
-  return body.items.map((item: unknown) => {
+  return rows.map((item: unknown) => {
     if (!isObject(item) || !isId(item.id) || seen.has(item.id) || typeof item.name !== "string" || !item.name.trim()
       || (item.identifier != null && typeof item.identifier !== "string")) throw new AppError(invalid);
+    if (id !== null && (item.id !== id || rows.length !== 1)) {
+      throw new AppError("앱의 번호 조회 응답을 확인할 수 없습니다. 앱을 최신 버전으로 업데이트한 뒤 다시 찾아 주세요.");
+    }
     seen.add(item.id);
     return {
       id: item.id, name: item.name, identifier: item.identifier ?? null,

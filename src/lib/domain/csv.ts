@@ -1,6 +1,6 @@
 // 가격 자료 CSV 가져오기/내보내기. 외부 라이브러리 없이 RFC 4180 방식으로 처리한다.
 
-import { isSameListing } from "./compare";
+import { isSameListing, LISTING_CONFLICT_MESSAGE } from "./compare";
 import { fxRateToPlain } from "./fx";
 import { minorToPlain } from "./money";
 import {
@@ -234,7 +234,7 @@ export function planCsvImport(
     };
     const matches = seen.filter((s) => isSameListing(s, result.value));
     if (matches.length > 1) {
-      return { messages: ["출처 ID와 원문 URL이 서로 다른 자료를 가리켜 건너뜁니다(충돌, 휴지통 포함). 입력한 ID와 URL을 확인해 주세요."] };
+      return { messages: [LISTING_CONFLICT_MESSAGE] };
     }
     if (matches.length === 1) {
       return { messages: ["이미 등록된 매물(휴지통 포함)과 출처 ID 또는 URL이 같아 건너뜁니다(중복)."] };

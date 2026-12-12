@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 const html = readFileSync(path.resolve(import.meta.dirname, "../static/popup.html"), "utf8");
 const storage: Record<string, unknown> = {};
 const request = vi.fn<typeof fetch>();
+const confirmReread = vi.fn<Window["confirm"]>();
 const button = (id: string) => document.querySelector<HTMLButtonElement>(`#${id}`);
 const radio = () => document.querySelector<HTMLInputElement>('input[name="item"]');
 let extractScript = "";
@@ -27,6 +28,7 @@ beforeAll(() => {
 beforeEach(async () => {
   vi.resetModules();
   request.mockReset();
+  confirmReread.mockReset().mockReturnValue(true);
   for (const key of Object.keys(storage)) delete storage[key];
   Object.assign(storage, { importToken: "old", lastItem: { id: 7, label: "이전 기기" } });
   const template = document.createElement("template");
@@ -34,6 +36,7 @@ beforeEach(async () => {
   template.content.querySelectorAll("script, link").forEach((node) => node.remove());
   document.body.replaceChildren(template.content);
   vi.stubGlobal("fetch", request);
+  vi.stubGlobal("confirm", confirmReread);
   vi.stubGlobal("chrome", {
     runtime: { id: "fixture", getManifest: () => ({ version: "0.1.0" }) },
     tabs: { query: async () => [{ id: 1 }] },
@@ -209,6 +212,7 @@ it.each([
   ["sourceName", "새 장터", "source_name", "새 장터"],
   ["checkedDate", "2026-01-01", "checked_date", "2026-01-01"],
   ["componentsMatch", "NO", "components_match", "NO"],
+  ["bundleType", "BUNDLE", "bundle_type", "BUNDLE"],
   ["productIdentifier", " HEG-002 ", "product_identifier", "HEG-002"],
 ])("확인 뒤 %s을 수정하면 다시 대조한 값만 저장한다", async (id, updated, key, sent) => {
   // Given
@@ -248,16 +252,20 @@ it.each(["0", "12,3", "1,000,000,000,001"])("저장할 수 없는 원화 금액 
   expect(document.getElementById("message")?.textContent).toContain("금액");
 });
 
-it("unconfirmed save outcome requires a fresh confirmation and links the original item", async () => {
+it.each(["lost response", "contradictory report"])("unconfirmed save outcome (%s) requires a fresh confirmation and links the original item", async cause => {
   // Given
   const confirmation = prepareSave();
-  request.mockRejectedValueOnce(new TypeError("response lost"));
+  if (cause === "lost response") request.mockRejectedValueOnce(new TypeError("response lost"));
+  else request.mockResolvedValueOnce(Response.json({
+    imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 12, error: "row rejection" }],
+  }));
   // When
   button("save")?.click();
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   await vi.waitFor(() => expect(button("save")?.disabled).toBe(false));
   // Then
   expect(confirmation.checked).toBe(false);
+  expect(document.getElementById("message")?.textContent).toContain("저장 여부를 확인하지 못했습니다");
   expect(document.querySelector<HTMLAnchorElement>("#message a")?.href).toBe("http://127.0.0.1:3000/items/7");
   button("save")?.click();
   await setImmediate();
@@ -304,4 +312,317 @@ it("keeps duplicate-result navigation to the saved record", async () => {
   button("save")?.click();
   // Then
   await vi.waitFor(() => expect(document.querySelector<HTMLAnchorElement>("#message a")?.href).toBe("http://127.0.0.1:3000/items/7/prices/12/edit"));
+});
+
+const sourceField = (id: string) => {
+  const field = document.getElementById(id);
+  if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) return field;
+  throw new Error(`미리보기 필드 누락: ${id}`);
+};
+
+function changeField(id: string, value: string) {
+  const field = sourceField(id);
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+async function readSourceFixture() {
+  vi.spyOn(chrome.scripting, "executeScript").mockImplementation(async () => [{ frameId: 0, result: {
+    supported: true, clip: { sourceName: "중고나라", externalId: "101", url: "https://web.joongna.com/product/101",
+      title: "첫 매물", price: 30000, status: "ON_SALE", problems: [] },
+  } }]);
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("externalId").value).toBe("101"));
+  radio()?.click();
+}
+
+it("묶음 표시는 같은 매물에서 연결할 물건을 다시 찾아도 유지되고 다른 매물로 바꾸면 초기화된다", async () => {
+  await readSourceFixture();
+  expect(sourceField("bundleType").value).toBe("SINGLE");
+  changeField("bundleType", "BUNDLE");
+  changeField("sourceUrl", "https://web.joongna.com/product/101?utm_source=test");
+  changeField("itemQuery", "#8");
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 8, name: "두 번째 기기" }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("8"));
+  radio()?.click();
+  expect(sourceField("bundleType").value).toBe("BUNDLE");
+  changeField("sourceUrl", "https://web.joongna.com/product/102");
+  expect(sourceField("bundleType").value).toBe("SINGLE");
+});
+
+it("묶음만 표시한 초안도 재읽기 전에 확인하고 새로 읽은 매물은 단품에서 시작한다", async () => {
+  await readSourceFixture();
+  changeField("bundleType", "BUNDLE");
+  confirmReread.mockReturnValue(false);
+  button("readPage")?.click();
+  expect(confirmReread).toHaveBeenCalledOnce();
+  expect(sourceField("bundleType").value).toBe("BUNDLE");
+  confirmReread.mockReturnValue(true);
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("bundleType").value).toBe("SINGLE"));
+});
+
+it("주소를 읽을 수 없는 매물은 사용자가 처음 붙여 넣은 URL에도 직접 고른 묶음 표시를 유지한다", async () => {
+  vi.spyOn(chrome.scripting, "executeScript").mockImplementation(async () => [{ frameId: 0, result: { supported: false, url: "" } }]);
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("sourceUrl").value).toBe(""));
+  changeField("bundleType", "BUNDLE");
+  changeField("sourceUrl", "https://example.com/listing/1");
+  expect(sourceField("bundleType").value).toBe("BUNDLE");
+});
+
+it("원문 주소가 다른 매물이 되면 이전 페이지에서 읽은 값으로 전송할 수 없다", async () => {
+  await readSourceFixture();
+  changeField("sourceUrl", "https://m.bunjang.co.kr/products/202");
+  expect(sourceField("externalId").value).toBe("202");
+  expect(sourceField("sourceName").value).toBe("번개장터");
+  for (const field of ["amount", "priceType", "memo"]) expect(sourceField(field).value).toBe("");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  button("save")?.click();
+  await setImmediate();
+  expect(request).not.toHaveBeenCalled();
+
+  changeField("amount", "18000");
+  changeField("priceType", "SOLD_LISTING");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 42 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  const payload = JSON.parse(String(request.mock.calls[0]?.[1]?.body));
+  expect(payload.records[0]).toMatchObject({ external_id: "202", source_name: "번개장터", amount: "18000", price_type: "SOLD_LISTING" });
+  expect(payload.records[0]).not.toHaveProperty("memo");
+});
+
+it("선택 사항인 URL만 비우면 확인한 매물의 값은 유지하고, 다른 URL을 넣으면 새 매물을 확인한다", async () => {
+  await readSourceFixture();
+  changeField("sourceUrl", "");
+  expect(["sourceName", "externalId", "amount", "priceType", "memo"].map(id => sourceField(id).value))
+    .toEqual(["중고나라", "101", "30000", "ASKING", "첫 매물"]);
+  changeField("sourceUrl", "https://m.bunjang.co.kr/products/202");
+  expect(["sourceName", "externalId", "amount"].map(id => sourceField(id).value)).toEqual(["번개장터", "202", ""]);
+});
+
+it("같은 매물의 추적 주소는 읽은 값을 유지하고 다른 주소에서는 직접 수정한 값과 빈칸을 보존한다", async () => {
+  await readSourceFixture();
+  changeField("sourceUrl", "https://web.joongna.com/product/101/?utm_source=fixture#detail");
+  expect(["amount", "priceType", "memo", "externalId"].map(id => sourceField(id).value)).toEqual(["30000", "ASKING", "첫 매물", "101"]);
+  changeField("sourceName", "직접 확인한 출처");
+  changeField("amount", "17000");
+  changeField("externalId", "");
+  changeField("sourceUrl", "https://m.bunjang.co.kr/products/203");
+  expect(["sourceName", "amount", "externalId", "priceType", "memo"].map(id => sourceField(id).value))
+    .toEqual(["직접 확인한 출처", "17000", "", "", ""]);
+
+  await readSourceFixture();
+  changeField("sourceUrl", "https://fixture.example/item?id=7");
+  expect(["sourceName", "externalId", "amount"].map(id => sourceField(id).value)).toEqual(["fixture.example", "", ""]);
+});
+
+
+it("물건 검색이 50건이면 번호 검색 방법을 보여 주고 같은 이름의 오래된 물건을 찾을 수 있다", async () => {
+  request.mockResolvedValueOnce(Response.json({ items: Array.from({ length: 50 }, (_, i) => ({ id: i + 2, name: "같은 게임기", identifier: null })) }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("50건"));
+  expect(document.getElementById("message")?.textContent).toContain("#물건번호");
+  changeField("itemQuery", "#1");
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 1, name: "같은 게임기", identifier: null }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("1"));
+  expect(document.querySelectorAll("#items input")).toHaveLength(1);
+  expect(radio()?.checked).toBe(false);
+  radio()?.click();
+  prepareSave();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 20 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 1, label: "같은 게임기" }));
+  expect(JSON.parse(String(request.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ itemId: 1 });
+});
+
+it("없는 번호와 번호 조회를 지원하지 않는 앱의 응답은 다른 물건을 선택하게 하지 않는다", async () => {
+  changeField("itemQuery", "#1");
+  request.mockResolvedValueOnce(Response.json({ items: [] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("이 번호"));
+  expect(radio()).toBeNull();
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 2, name: "다른 물건", identifier: null }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("번호 조회"));
+  expect(radio()).toBeNull();
+});
+
+it("수정한 초안의 재읽기를 취소하면 입력·선택·확인을 유지하고 페이지를 읽지 않는다", async () => {
+  await readSourceFixture();
+  changeField("productIdentifier", "HEG-001");
+  changeField("condition", "GOOD");
+  changeField("componentsMatch", "YES");
+  changeField("memo", "충전기 확인함");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  const preview = document.getElementById("preview")!;
+  const previous = preview.innerHTML;
+  const message = document.getElementById("message")!.textContent;
+  const read = vi.spyOn(chrome.scripting, "executeScript");
+  const tabs = vi.spyOn(chrome.tabs, "query");
+  read.mockClear();
+  confirmReread.mockReturnValue(false);
+  button("readPage")?.click();
+  await setImmediate();
+  expect(confirmReread).toHaveBeenCalledTimes(1);
+  expect(read).not.toHaveBeenCalled();
+  expect(tabs).not.toHaveBeenCalled();
+  expect(preview.hidden).toBe(false);
+  expect(preview.innerHTML).toBe(previous);
+  expect(["productIdentifier", "condition", "componentsMatch", "memo"].map(id => sourceField(id).value))
+    .toEqual(["HEG-001", "GOOD", "YES", "충전기 확인함"]);
+  expect(radio()?.checked).toBe(true);
+  expect(document.querySelector<HTMLInputElement>("#confirm")?.checked).toBe(true);
+  expect(document.getElementById("message")!.textContent).toBe(message);
+});
+
+it("재읽기 취소는 진행 중이던 저장 대상 검색 결과도 유지한다", async () => {
+  changeField("memo", "검색 중 작성한 메모");
+  let finish: (response: Response) => void = () => { throw new Error("검색 요청 없음"); };
+  request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  confirmReread.mockReturnValue(false);
+  button("readPage")?.click();
+  finish(Response.json({ items: [{ id: 18, name: "새로 찾은 기기", identifier: null }] }));
+  await vi.waitFor(() => expect(radio()?.value).toBe("18"));
+  expect(sourceField("memo").value).toBe("검색 중 작성한 메모");
+});
+
+it("초안을 버리는 데 동의하면 지원하지 않는 페이지도 새 미리보기로 읽는다", async () => {
+  await readSourceFixture();
+  changeField("productIdentifier", "HEG-001");
+  const read = vi.spyOn(chrome.scripting, "executeScript").mockImplementationOnce(async () => [
+    { frameId: 0, result: { supported: false, url: "https://example.com/new" } },
+  ]);
+  read.mockClear();
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("sourceUrl").value).toBe("https://example.com/new"));
+  expect(confirmReread).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(sourceField("productIdentifier").value).toBe("");
+  expect(radio()?.checked).toBe(false);
+});
+
+it("검색어·확인 표시만 바꾸거나 입력을 원래대로 돌리면 재읽기 확인을 요구하지 않는다", async () => {
+  await readSourceFixture();
+  changeField("memo", "수정");
+  changeField("memo", "첫 매물");
+  changeField("itemQuery", "#7");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("itemQuery").value).toBe(""));
+  expect(confirmReread).not.toHaveBeenCalled();
+});
+
+it("수정한 초안을 저장하면 재읽기 확인을 생략하고 저장 뒤 새로 고친 값은 보호한다", async () => {
+  await readSourceFixture();
+  changeField("productIdentifier", "HEG-001");
+  changeField("componentsMatch", "YES");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 12 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(button("save")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("저장했습니다."));
+  changeField("itemQuery", "#8");
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(sourceField("productIdentifier").value).toBe(""));
+  expect(confirmReread).not.toHaveBeenCalled();
+  changeField("productIdentifier", "HEG-002");
+  confirmReread.mockReturnValue(false);
+  button("readPage")?.click();
+  await setImmediate();
+  expect(confirmReread).toHaveBeenCalledTimes(1);
+  expect(sourceField("productIdentifier").value).toBe("HEG-002");
+});
+
+it.each(["rejected", "unknown"])("저장이 %s 상태면 수정한 초안을 계속 보호한다", async outcome => {
+  await readSourceFixture();
+  changeField("memo", "저장할 메모");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  if (outcome === "unknown") request.mockRejectedValueOnce(new TypeError("connection lost"));
+  else request.mockResolvedValueOnce(Response.json({ imported: 0, rejected: 1, results: [{ index: 0, ok: false, error: "등록 거절" }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(button("save")?.disabled).toBe(false));
+  confirmReread.mockReturnValue(false);
+  button("readPage")?.click();
+  await setImmediate();
+  expect(confirmReread).toHaveBeenCalledTimes(1);
+  expect(sourceField("memo").value).toBe("저장할 메모");
+});
+
+it("저장 대상이 없어졌다면 가격 초안을 보존하고 새 물건과 구성을 다시 확인한다", async () => {
+  await readSourceFixture();
+  changeField("bundleType", "BUNDLE");
+  changeField("productIdentifier", "HEG-001");
+  changeField("componentsMatch", "YES");
+  document.querySelector<HTMLInputElement>("#confirm")!.checked = true;
+  request.mockResolvedValueOnce(Response.json({ error: "물건을 찾을 수 없습니다.", code: "ITEM_NOT_FOUND" }, { status: 404 }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("다른 물건"));
+  expect(radio()).toBeNull();
+  expect(sourceField("componentsMatch").value).toBe("");
+  expect(document.querySelector<HTMLInputElement>("#confirm")?.checked).toBe(false);
+  expect(["amount", "sourceUrl", "externalId", "bundleType", "productIdentifier"].map(id => sourceField(id).value))
+    .toEqual(["30000", "https://web.joongna.com/product/101", "101", "BUNDLE", "HEG-001"]);
+  button("save")?.click();
+  await setImmediate();
+  expect(request).toHaveBeenCalledTimes(1);
+
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 8, name: "새 물건" }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("8"));
+  radio()?.click();
+  button("save")?.click();
+  await setImmediate();
+  expect(request).toHaveBeenCalledTimes(2);
+  changeField("componentsMatch", "NO");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 21 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 8, label: "새 물건" }));
+  expect(JSON.parse(String(request.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ itemId: 8, records: [{ amount: "30000", source_url: "https://web.joongna.com/product/101", bundle_type: "BUNDLE", product_identifier: "HEG-001", components_match: "NO" }] });
+});
+
+it("없는 물건은 이 팝업의 재읽기에서 제외하고 다른 팝업이 기억한 물건은 보존한다", async () => {
+  prepareSave();
+  request.mockResolvedValueOnce(Response.json({ error: "물건을 찾을 수 없습니다." }, { status: 404 }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("다른 물건"));
+  expect(storage.lastItem).toEqual({ id: 7, label: "이전 기기" });
+  const reads = vi.spyOn(chrome.scripting, "executeScript");
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+  await setImmediate();
+  expect(radio()).toBeNull();
+  storage.lastItem = { id: 9, label: "다른 팝업의 물건" };
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("9"));
+  expect(storage.lastItem).toEqual({ id: 9, label: "다른 팝업의 물건" });
+
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 7, name: "복원한 물건" }] }));
+  button("findItems")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("7"));
+  radio()?.click();
+  prepareSave();
+  request.mockResolvedValueOnce(Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 22 }] }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 7, label: "복원한 물건" }));
+  button("readPage")?.click();
+  await vi.waitFor(() => expect(radio()?.value).toBe("7"));
+});
+
+it("물건 없음 응답에 저장 결과가 섞이면 원래 대상에서 저장 여부를 확인한다", async () => {
+  const confirmation = prepareSave();
+  request.mockResolvedValueOnce(Response.json({ error: "물건을 찾을 수 없습니다.", code: "ITEM_NOT_FOUND", imported: 1 }, { status: 404 }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(document.querySelector<HTMLAnchorElement>("#message a")?.href).toBe("http://127.0.0.1:3000/items/7"));
+  expect(confirmation.checked).toBe(false);
+  expect(radio()?.checked).toBe(true);
+  expect(document.getElementById("message")?.textContent).toContain("저장 여부");
 });

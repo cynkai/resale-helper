@@ -3,7 +3,7 @@ import { breakEvenFor, checkupItem, countFindings, needsAttention, type CheckupP
 import { OLD_DATA_DAYS } from "@/lib/domain/compare";
 
 const TODAY = "2026-11-14";
-const item = { identifier: "HAC-001", condition: "GOOD" } as const;
+const item = { category: "CONSOLE", identifier: "HAC-001", condition: "GOOD" } as const;
 const price = (over: Partial<CheckupPrice> = {}): CheckupPrice => ({
   id: 1,
   priceType: "ASKING",
@@ -153,6 +153,49 @@ describe("올린 가격이 손익분기보다 낮음", () => {
   const direct = scenario({ method: "DIRECT", saleAmount: 24000, ...costs, shipping: 3000 });
   const posted = (amount: number, id = 1, postedDate = "2026-11-10") => ({ id, postedDate, amount });
 
+  it("올린 판매처의 비용으로 견주며 다른 판매처의 기준 비용을 적용하지 않는다", () => {
+    // Given: 택배 판매가 기준이지만 직거래에는 배송비가 없다.
+    const scenarios = [buyback, { ...direct, channel: "택배 장터", isPrimary: true }, { ...direct, channel: "직거래 장터", shipping: 0 }];
+    // When: 직거래 손익분기 15,000원보다 높은 금액으로 올린다.
+    const findings = checkupItem({ item, prices: [quote], scenarios, posted: [{ ...posted(17000), channel: "직거래 장터" }] }, TODAY);
+    // Then: 택배 손익분기 18,000원을 적용한 잘못된 경고가 없다.
+    expect(findings.filter((f) => f.kind === "POSTED_BELOW_BREAK_EVEN")).toEqual([]);
+  });
+
+  it("올린 판매처 비용이 기준 계산보다 높으면 해당 판매처 손익분기로 알린다", () => {
+    const scenarios = [buyback, { ...direct, channel: "직거래", shipping: 0, isPrimary: true }, { ...direct, channel: "Market A", shipping: 3000 }];
+    const findings = checkupItem({ item, prices: [quote], scenarios, posted: [{ ...posted(17000), channel: "market   a" }] }, TODAY);
+    expect(findings).toContainEqual({ kind: "POSTED_BELOW_BREAK_EVEN", posted: 17000, breakEven: 18000, channel: "market   a", postedDate: "2026-11-10", postedId: 1 });
+  });
+
+  it("올린 판매처의 계산이 없으면 다른 판매처의 비용으로 경고하지 않는다", () => {
+    const scenarios = [buyback, { ...direct, channel: "택배 장터" }];
+    const findings = checkupItem({ item, prices: [quote], scenarios, posted: [{ ...posted(17000), channel: "직거래 장터" }] }, TODAY);
+    expect(findings.filter((f) => f.kind === "POSTED_BELOW_BREAK_EVEN")).toEqual([]);
+  });
+
+  it("표기가 비슷한 계산이 여러 개면 입력한 이름과 정확히 같은 계산을 먼저 쓴다", () => {
+    const scenarios = [buyback, { ...direct, channel: "Market A", isPrimary: true }, { ...direct, channel: "MARKET  A", shipping: 0 }];
+    expect(breakEvenFor(scenarios, [quote], TODAY, "MARKET  A")).toBe(15000);
+  });
+
+  it("분해형으로 입력한 판매처 이름에도 해당 배송비를 적용한다", () => {
+    const scenarios = [buyback, { ...direct, channel: "택배 장터" }, { ...direct, channel: "직거래", shipping: 0, isPrimary: true }];
+    expect(breakEvenFor(scenarios, [quote], TODAY, "택배 장터".normalize("NFD"))).toBe(18000);
+  });
+
+  it("판매처 이름 없는 기준 계산은 공통 비용으로 쓴다", () => {
+    expect(breakEvenFor([buyback, direct], [quote], TODAY, "직거래 장터")).toBe(18000);
+  });
+
+  it.each([
+    [{ ...direct, channel: "market a" }, { ...direct, channel: "Market A" }],
+    [{ ...direct, channel: "market a", shipping: null }],
+  ])("판매처 계산이 모호하거나 비용을 모르면 다른 계산으로 대체하지 않는다: %j", (...matches) => {
+    const scenarios = [buyback, { ...direct, channel: "", isPrimary: true }, ...matches];
+    expect(breakEvenFor(scenarios, [quote], TODAY, "MARKET A")).toBeNull();
+  });
+
   it("물건 화면과 같은 규칙으로 손익분기를 구한다", () => {
     expect(breakEvenFor([buyback, direct], [quote], TODAY)).toBe(18000);
     // 개인 판매 비용을 모르면(배송비 빈칸) 구하지 않는다
@@ -164,9 +207,26 @@ describe("올린 가격이 손익분기보다 낮음", () => {
     expect(breakEvenFor([scenario({ method: "BUYBACK" }), scenario({ method: "DIRECT" })], [], TODAY)).toBeNull();
   });
 
+  it("다른 판매처를 새로 기록해도 각 판매처의 마지막 가격을 점검한다", () => {
+    const scenarios = [buyback, { ...direct, channel: "택배 장터", isPrimary: true }, { ...direct, channel: "직거래", shipping: 0 }];
+    const rows = [
+      { ...posted(17000, 1, "2026-11-01"), channel: "택배 장터" },
+      { ...posted(14000, 2, "2026-11-02"), channel: "직거래" },
+      { ...posted(19000, 3, "2026-11-03"), channel: "계산 없는 장터" },
+    ];
+    const findings = checkupItem({ item, prices: [quote], scenarios, posted: rows }, TODAY);
+    expect(findings.filter(f => f.kind === "POSTED_BELOW_BREAK_EVEN")).toHaveLength(2);
+    expect(countFindings([findings]).POSTED_BELOW_BREAK_EVEN).toBe(2);
+    const raised = [...rows, { ...posted(18000, 4, "2026-11-01"), channel: "택배 장터".normalize("NFD") }];
+    expect(checkupItem({ item, prices: [quote], scenarios, posted: raised.reverse() }, TODAY)
+      .filter(f => f.kind === "POSTED_BELOW_BREAK_EVEN")).toEqual([
+      { kind: "POSTED_BELOW_BREAK_EVEN", posted: 14000, breakEven: 15000, channel: "직거래", postedDate: "2026-11-02", postedId: 2 },
+    ]);
+  });
+
   it("지금(가장 최근) 올린 가격이 손익분기보다 낮을 때만 알린다", () => {
     const below = checkupItem({ item, prices: [quote], scenarios: [buyback, direct], posted: [posted(24000, 1, "2026-11-01"), posted(17000, 2)] }, TODAY);
-    expect(below).toContainEqual({ kind: "POSTED_BELOW_BREAK_EVEN", posted: 17000, breakEven: 18000 });
+    expect(below).toContainEqual({ kind: "POSTED_BELOW_BREAK_EVEN", posted: 17000, breakEven: 18000, channel: "", postedDate: "2026-11-10", postedId: 2 });
     expect(needsAttention(below)).toBe(true);
     expect(countFindings([below]).POSTED_BELOW_BREAK_EVEN).toBe(1);
     // 같거나 높으면 알리지 않는다(처음에 낮았다가 올린 경우 포함)

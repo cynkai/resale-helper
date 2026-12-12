@@ -46,6 +46,40 @@ test("판매 결과 CSV는 잘못되거나 반복된 월 조건으로 파일을 
   }
 });
 
+test("두 보고서 CSV의 물건 번호로 동명 물건을 각각 상세 화면에 연결할 수 있다", async ({ page }) => {
+  const name = '보고서 동명, "게임기"';
+  const paths: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    await registerItem(page, "CONSOLE", name);
+    paths.push(new URL(page.url()).pathname);
+  }
+  expect(paths[0]).not.toBe(paths[1]);
+
+  async function checkRows(link: Locator) {
+    const detailLinks = page.locator("tr").getByRole("link", { name, exact: true });
+    await expect(detailLinks).toHaveCount(2);
+    const visiblePaths = await detailLinks.evaluateAll(links => links.map(link => (link as HTMLAnchorElement).pathname));
+    const file = await downloadCsv(page, link);
+    const rows = file.rows.filter(row => row[0] === name);
+    expect(file.headers.at(-1)).toBe("item_id");
+    expect(rows.map(row => `/items/${row.at(-1)}`)).toEqual(visiblePaths);
+    expect(rows[0]?.slice(0, -1)).toEqual(rows[1]?.slice(0, -1));
+  }
+  await page.goto("/triage?category=CONSOLE&verdict=UNDECIDED");
+  await checkRows(page.getByRole("link", { name: "현재 조건으로 CSV 받기" }));
+
+  for (const path of paths) {
+    await page.goto(path);
+    await page.locator("#result-channel").fill("동명 장터");
+    await page.locator("#result-soldDate").fill("2011-08-15");
+    await page.locator("#result-amount").fill("13000");
+    await page.getByRole("button", { name: "판매 결과 저장" }).click();
+    await expect(page.getByTestId("result-summary")).toBeVisible();
+  }
+  await page.goto("/results?month=2011-08");
+  await checkRows(page.getByRole("link", { name: "이 기록을 CSV로 받기" }));
+});
+
 test("판단·카테고리를 함께 고르면 현재 조건의 CSV가 화면 순서를 따르고 전체 CSV와 건수는 유지된다", async ({ page }) => {
   const books = ["배분 도서 하, 개정판", '배분 도서 가 "2판"'];
   for (const name of books) await registerItem(page, "BOOK", name);
@@ -132,6 +166,11 @@ test("판매 결과 CSV는 달별 화면과 날짜순이 같고 판매 기록이
     await page.locator("#result-channel").fill("보고서 테스트");
     await page.locator("#result-soldDate").fill(date);
     await page.locator("#result-amount").fill("13000");
+    if (name === older) {
+      await page.getByText("실제 비용을 항목별로 적기 (선택)", { exact: true }).click();
+      await page.locator("#result-feeActual").fill("0");
+      await page.locator("#result-shippingActual").fill("1200");
+    }
     await page.getByRole("button", { name: "판매 결과 저장" }).click();
     await expect(page.getByTestId("result-summary")).toBeVisible();
   }
@@ -152,6 +191,10 @@ test("판매 결과 CSV는 달별 화면과 날짜순이 같고 판매 기록이
   const columns = ["item_name", "first_posted_price", "first_posted_date", "days_first_posted_to_sold"];
   expect(month.rows.map(row => columns.map(column => row[month.headers.indexOf(column)]))).toEqual([
     [newer, "", "", ""], [older, "16000", "2020-02-03", "0"],
+  ]);
+  const costs = ["cost_total", "actual_net", "fee_actual", "shipping_actual", "packing_actual", "transport_actual"];
+  expect(month.rows.map(row => costs.map(column => row[month.headers.indexOf(column)]))).toEqual([
+    ["", "", "", "", "", ""], ["", "", "0", "1200", "", ""],
   ]);
 
   await page.goto("/results?month=2020-03");

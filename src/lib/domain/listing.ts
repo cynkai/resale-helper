@@ -118,5 +118,5 @@ export function buildListingDraft(item: ListingItem, askingPrice: number | null)
 
   if (askingPrice !== null) lines.push(`희망 가격: ${formatMoney(askingPrice)}`);
 
-  return { title: title.trim(), body: lines.join("\n"), compact: lines.join(" / "), missing };
+  return { title: title.trim(), body: lines.join("\n"), compact: lines.join(" / ").replace(/\s*[\r\n\u2028\u2029]+\s*/gu, " / "), missing };
 }

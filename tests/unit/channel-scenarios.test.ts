@@ -5,13 +5,19 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb, type Db } from "@/lib/db/client";
 import {
   createItem,
+  deleteSaleResult,
   deleteScenario,
   getItem,
+  getSaleResult,
   listChannelNames,
   listSaleReviews,
   listScenarios,
   listTriageCandidates,
   setChosenMethod,
+  scenarioEditRevision,
+  scenarioRemovalRevision,
+  chosenMethodRevision,
+  saleResultRevision,
   setPrimaryScenario,
   updateScenario,
   upsertSaleResult,
@@ -161,9 +167,58 @@ describe("판매처별 계산 저장", () => {
     upsertScenario(db, other, "DIRECT", scenario());
     const sc = listScenarios(db, other)[0]!;
     setPrimaryScenario(db, mine, sc.id);
-    deleteScenario(db, mine, sc.id);
+    expect(deleteScenario(db, false, mine, sc.id, scenarioRemovalRevision(sc))).toBe(false);
     updateScenario(db, mine, sc.id, "바꿈", scenario({ saleAmount: 1 }));
     expect(listScenarios(db, other)).toMatchObject([{ isPrimary: false, channel: "", saleAmount: 10000 }]);
+  });
+
+  it("확인한 계산이나 같은 방식의 기준이 바뀌면 기존 기준을 유지한다", () => {
+    const id = createItem(db, false, item("책"));
+    const a = upsertScenario(db, id, "DIRECT", scenario(), "가");
+    const b = upsertScenario(db, id, "DIRECT", scenario(), "나");
+    const buyback = upsertScenario(db, id, "BUYBACK", scenario(), "매입");
+    const target = () => listScenarios(db, id).find(sc => sc.id === b)!;
+    const review = () => ({
+      isDemo: false, scenarioRevision: scenarioEditRevision(target()),
+      primaryRevision: String(primaryScenario(listScenarios(db, id), "DIRECT")?.id ?? "none"),
+    });
+    const original = review();
+    updateScenario(db, id, b, "나", scenario({ shipping: 3000 }));
+    setPrimaryScenario(db, id, b, original);
+    expect(target().isPrimary).toBe(false);
+
+    const edited = review();
+    setPrimaryScenario(db, id, a);
+    expect(setPrimaryScenario(db, id, b, edited)).toBe(false);
+    expect(primaryScenario(listScenarios(db, id), "DIRECT")?.id).toBe(a);
+    const refreshed = review();
+    setPrimaryScenario(db, id, buyback);
+    expect(setPrimaryScenario(db, id, b, { ...refreshed, isDemo: true })).toBe(false);
+    expect(setPrimaryScenario(db, id, b, { ...refreshed, primaryRevision: "" })).toBe(false);
+    expect(setPrimaryScenario(db, id, b, refreshed)).toBe(true);
+    const stored = listScenarios(db, id);
+    expect(stored.filter(sc => sc.isPrimary).map(sc => sc.id)).toEqual([b, buyback]);
+    expect(setPrimaryScenario(db, id, b, refreshed)).toBe(true);
+    expect(listScenarios(db, id)).toEqual(stored);
+  });
+
+  it("삭제 직전까지 비용과 기준 지정을 확인하고 최신 계산만 지운다", () => {
+    const id = createItem(db, false, item("책"));
+    const sid = upsertScenario(db, id, "DIRECT", scenario());
+    const opened = listScenarios(db, id)[0]!;
+    updateScenario(db, id, sid, "", scenario({ shipping: 3500 }));
+    const edited = listScenarios(db, id)[0]!;
+    expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(opened))).toBe(false);
+    expect(listScenarios(db, id)).toEqual([edited]);
+
+    setPrimaryScenario(db, id, sid);
+    const primary = listScenarios(db, id)[0]!;
+    expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(edited))).toBe(false);
+    expect(deleteScenario(db, true, id, sid, scenarioRemovalRevision(primary))).toBe(false);
+    expect(listScenarios(db, id)).toEqual([primary]);
+    expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(primary))).toBe(true);
+    expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(primary))).toBe(false);
+    expect(listScenarios(db, id)).toEqual([]);
   });
 
   it("자동완성 이름은 현재 모드에서 내가 적은 것만(빈 이름 제외)", () => {
@@ -203,7 +258,7 @@ describe("선택한 판매처", () => {
 
     const selected = getItem(db, false, id)!;
     expect(isChoiceOutdated(selected, listScenarios(db, id)[0])).toBe(true);
-    deleteScenario(db, id, original.id);
+    expect(deleteScenario(db, false, id, original.id, scenarioRemovalRevision(listScenarios(db, id)[0]!))).toBe(true);
     const review = listSaleReviews(db, false)[0]!;
     expect(review.plannedChannel).toBe("");
     expect(review.expectedMinutes).toBe(0);
@@ -250,6 +305,90 @@ describe("선택한 판매처", () => {
     expect(countChannelOutcomes(["SAME", "DIFFERENT", "SAME", "UNKNOWN"])).toEqual({ SAME: 2, DIFFERENT: 1, UNKNOWN: 1 });
   });
 
+  it("다른 화면에서 바뀐 계산은 이전 선택 버튼으로 선택 당시 값에 저장하지 않는다", () => {
+    const id = createItem(db, false, item("책"));
+    const sid = upsertScenario(db, id, "DIRECT", scenario({ saleAmount: 24000, shipping: 3000 }), "택배");
+    const revision = scenarioEditRevision(listScenarios(db, id)[0]!);
+    updateScenario(db, id, sid, "택배", scenario({ saleAmount: 24000, shipping: 8000 }));
+
+    expect(setChosenMethod(db, false, id, sid, TODAY, revision)).toBe(false);
+    expect(getItem(db, false, id)).toMatchObject({ chosenMethod: null, chosenSaleAmount: null, chosenNetAmount: null });
+
+    const latest = scenarioEditRevision(listScenarios(db, id)[0]!);
+    expect(setChosenMethod(db, false, id, sid, TODAY, latest)).toBe(true);
+    expect(getItem(db, false, id)).toMatchObject({ chosenMethod: "DIRECT", chosenSaleAmount: 24000, chosenNetAmount: 16000 });
+  });
+
+  it("삭제됐거나 다른 모드의 계산은 선택하지 않고, 기준 지정만 바뀌면 본 계산을 선택한다", () => {
+    const id = createItem(db, false, item("책"));
+    const sid = upsertScenario(db, id, "DIRECT", scenario(), "택배");
+    const revision = scenarioEditRevision(listScenarios(db, id)[0]!);
+    expect(setChosenMethod(db, true, id, sid, TODAY, revision)).toBe(false);
+    setPrimaryScenario(db, id, sid);
+    expect(setChosenMethod(db, false, id, sid, TODAY, revision)).toBe(true);
+    const before = getItem(db, false, id);
+    expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(listScenarios(db, id)[0]!))).toBe(true);
+    expect(setChosenMethod(db, false, id, sid, TODAY, revision)).toBe(false);
+    expect(getItem(db, false, id)).toEqual(before);
+  });
+
+  it("다른 화면의 새 선택을 오래된 선택 버튼이나 취소 버튼으로 덮어쓰지 않는다", () => {
+    const id = createItem(db, false, item("책"));
+    const first = upsertScenario(db, id, "DIRECT", scenario(), "택배");
+    const second = upsertScenario(db, id, "BUYBACK", scenario({ saleAmount: 5000 }), "업체");
+    setChosenMethod(db, false, id, first);
+    const openedChoice = chosenMethodRevision(getItem(db, false, id)!);
+    const scRevision = scenarioEditRevision(listScenarios(db, id).find((s) => s.id === first)!);
+    setChosenMethod(db, false, id, second);
+    const latest = getItem(db, false, id)!;
+
+    expect(setChosenMethod(db, false, id, null, TODAY, "", openedChoice)).toBe(false);
+    expect(setChosenMethod(db, false, id, first, TODAY, scRevision, openedChoice)).toBe(false);
+    expect(getItem(db, false, id)).toEqual(latest);
+    expect(setChosenMethod(db, false, id, null, TODAY, "", chosenMethodRevision(latest))).toBe(true);
+    expect(getItem(db, false, id)?.chosenMethod).toBeNull();
+  });
+
+  it("판매 결과를 기록·수정·취소하기 전에 본 선택으로 회고의 어림을 바꾸지 않는다", () => {
+    const id = createItem(db, false, item("책"));
+    const direct = upsertScenario(db, id, "DIRECT", scenario(), "장터");
+    const buyback = upsertScenario(db, id, "BUYBACK", scenario({ saleAmount: 5000 }), "서점");
+    setChosenMethod(db, false, id, direct);
+    const choiceRevision = () => chosenMethodRevision(getItem(db, false, id)!, getSaleResult(db, id));
+    const opened = choiceRevision();
+    const buybackRevision = scenarioEditRevision(listScenarios(db, id).find((s) => s.id === buyback)!);
+    const result = { channel: "장터", soldDate: TODAY, amount: 9000, costTotal: 0, minutesSpent: 40, memo: null };
+    upsertSaleResult(db, false, id, result);
+    expect(setChosenMethod(db, false, id, buyback, TODAY, buybackRevision, opened)).toBe(false);
+    expect(setChosenMethod(db, false, id, null, TODAY, "", opened)).toBe(false);
+    expect(listSaleReviews(db, false)[0]?.item.chosenSaleAmount).toBe(10000);
+
+    db.run(sql`update sale_results set updated_at = '2000-01-01 00:00:00' where item_id = ${id}`);
+    const recorded = choiceRevision();
+    upsertSaleResult(db, false, id, result);
+    expect(choiceRevision()).toBe(recorded);
+    upsertSaleResult(db, false, id, { ...result, amount: 8000 });
+    expect(setChosenMethod(db, false, id, null, TODAY, "", recorded)).toBe(false);
+    const edited = choiceRevision();
+    expect(deleteSaleResult(db, false, id, saleResultRevision(getSaleResult(db, id)), "SOLD").ok).toBe(true);
+    expect(setChosenMethod(db, false, id, null, TODAY, "", edited)).toBe(false);
+    expect(setChosenMethod(db, false, id, null, TODAY, "", opened)).toBe(false);
+    expect(setChosenMethod(db, false, id, buyback, TODAY, buybackRevision, choiceRevision())).toBe(true);
+  });
+
+  it("물건 메모만 바뀌면 확인한 선택을 취소하거나 다른 계산으로 바꿀 수 있다", () => {
+    const id = createItem(db, false, item("책"));
+    const sid = upsertScenario(db, id, "DIRECT", scenario());
+    setChosenMethod(db, false, id, sid);
+    const openedChoice = chosenMethodRevision(getItem(db, false, id)!);
+    db.run(sql`update items set memo = '고친 메모' where id = ${id}`);
+    const revision = scenarioEditRevision(listScenarios(db, id)[0]!);
+    expect(setChosenMethod(db, false, id, sid, TODAY, revision, openedChoice)).toBe(true);
+    const latestChoice = chosenMethodRevision(getItem(db, false, id)!);
+    expect(setChosenMethod(db, false, id, null, TODAY, "", latestChoice)).toBe(true);
+    expect(getItem(db, false, id)).toMatchObject({ chosenMethod: null, memo: "고친 메모" });
+  });
+
   it("고른 계산을 지우면 선택이 낡은 것으로 표시된다", () => {
     const id = createItem(db, false, item("책"));
     upsertScenario(db, id, "DIRECT", scenario(), "가");
@@ -257,7 +396,8 @@ describe("선택한 판매처", () => {
     setChosenMethod(db, false, id, listScenarios(db, id).find((s) => s.method === "DIRECT" && s.channel === "가")!.id);
     const it0 = getItem(db, false, id)!;
     expect(isChoiceOutdated(it0, chosenScenario(it0, listScenarios(db, id)))).toBe(false);
-    deleteScenario(db, id, listScenarios(db, id)[0]!.id);
+    const sc = listScenarios(db, id)[0]!;
+    expect(deleteScenario(db, false, id, sc.id, scenarioRemovalRevision(sc))).toBe(true);
     expect(isChoiceOutdated(it0, chosenScenario(it0, listScenarios(db, id)))).toBe(true);
   });
 });

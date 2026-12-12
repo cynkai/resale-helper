@@ -32,26 +32,32 @@ const NEXT_STEP_TARGET: Record<NextStepCode, string> = {
   DONE: "#result",
 };
 
+/** 앱 내부 경로에 목록에서 넘어온 조건을 한 개의 매개변수로 넣는다. */
+export function withInventoryList(path: string, listQuery: string): string {
+  if (!listQuery) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams({ list: listQuery })}`;
+}
+
 export function itemDetailHref(itemId: number, listQuery = ""): string {
-  return listQuery ? `/items/${itemId}?${new URLSearchParams({ list: listQuery })}` : `/items/${itemId}`;
+  return withInventoryList(`/items/${itemId}`, listQuery);
 }
 
 export function priceEditHref(itemId: number, priceId: number, listQuery = ""): string {
-  const path = `/items/${itemId}/prices/${priceId}/edit`;
-  return listQuery ? `${path}?${new URLSearchParams({ list: listQuery })}` : path;
+  return withInventoryList(`/items/${itemId}/prices/${priceId}/edit`, listQuery);
 }
 
 export function nextStepHref(itemId: number, step: NextStepCode, listQuery = ""): string {
   const target = NEXT_STEP_TARGET[step];
   if (target.startsWith("#")) return itemDetailHref(itemId, listQuery) + target;
-  return `/items/${itemId}${target}${listQuery ? `?${new URLSearchParams({ list: listQuery })}` : ""}`;
+  return withInventoryList(`/items/${itemId}${target}`, listQuery);
 }
 
 export function nextStep(s: NextStepInput): NextStepCode {
   if (s.hasResult) return "DONE";
   // 판매 완료로 표시했는데 결과 기록이 없으면 기록이 먼저다.
   if (s.status === "SOLD") return "RECORD_RESULT";
-  if (s.priceCount === 0) return "ADD_PRICES";
+  // 가격 자료 없이 금액을 직접 입력한 계산도 다음 단계로 이어진다.
+  if (s.priceCount === 0 && s.scenarioCount === 0) return "ADD_PRICES";
   if (s.scenarioCount === 0) return "ENTER_COSTS";
   if (s.chosenMethod === null) return "CHOOSE_METHOD";
   // 업체에 넘기기로 했으면 판매글이 필요 없다.

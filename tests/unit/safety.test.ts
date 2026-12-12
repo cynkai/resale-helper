@@ -99,7 +99,7 @@ describe("판매 방법 선택 후 계산이 바뀐 경우", () => {
 });
 
 describe("오래된 자료 표시", () => {
-  const item = { identifier: null, condition: "GOOD" as const };
+  const item = { category: "CONSOLE", identifier: null, condition: "GOOD" } as const;
   const rec = (checkedDate: string) => ({
     id: 1,
     priceType: "ASKING" as const,
@@ -318,6 +318,28 @@ describe("가져오기 API 본문 처리", () => {
     });
   });
 
+  it("직접 담기와 외부 수집의 한글 출처 표기가 달라도 같은 매물 번호를 두 번 저장하지 않는다", () => {
+    withDb((db, itemId) => {
+      const source = "가상 장터";
+      const first = importRecords(db, { itemId, records: [rec({ source_name: source.normalize("NFD") })] }, "CLIP", TODAY);
+      if (!first.ok || !first.results[0]?.ok) throw new Error("Missing price fixture");
+      const savedId = first.results[0].id;
+
+      const next = importRecords(db, { itemId, records: [
+        rec({ source_name: source, amount: 13000 }),
+        rec({ source_name: "다른 장터" }),
+        rec({ source_name: source, external_id: "x-1" }),
+      ] }, "EXTERNAL", TODAY);
+
+      expect(next).toMatchObject({ ok: true, imported: 2, rejected: 1, results: [
+        { ok: false, duplicateOf: savedId, changed: true }, { ok: true }, { ok: true },
+      ] });
+      expect(listPrices(db, itemId).find((p) => p.id === savedId)).toMatchObject({
+        amountMinor: 12000, sourceName: source.normalize("NFD"),
+      });
+    });
+  });
+
   it("중복이면 저장하지 않되, 어느 자료와 겹치는지와 가격·유형이 달라졌는지를 알려 준다(저장된 금액은 돌려주지 않음)", () => {
     withDb((db, itemId) => {
       const first = importRecords(db, { itemId, records: [rec()] }, "CLIP", TODAY);
@@ -401,8 +423,8 @@ describe("가져오기 API 본문 처리", () => {
     withDb((db, itemId) => {
       seedDemo(db, TODAY);
       const demoId = listItems(db, true)[0]!.item.id;
-      expect(importRecords(db, { itemId: demoId, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404 });
-      expect(importRecords(db, { itemId: 999999, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404 });
+      expect(importRecords(db, { itemId: demoId, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404, code: "ITEM_NOT_FOUND" });
+      expect(importRecords(db, { itemId: 999999, records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 404, code: "ITEM_NOT_FOUND" });
       expect(importRecords(db, { itemId: String(itemId), records: [rec()] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 400 });
       expect(importRecords(db, { itemId, records: [] }, "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 400 });
       expect(importRecords(db, [rec()], "EXTERNAL", TODAY)).toMatchObject({ ok: false, status: 400 });
@@ -425,7 +447,7 @@ describe("보안 헤더", () => {
     expect(prod).not.toMatch(/https?:|\*/); // 외부 출처·와일드카드 없음
     // 개발 모드에서만 eval을 허용한다
     expect(contentSecurityPolicy("abc123", true)).toContain("'unsafe-eval'");
-    expect(STATIC_SECURITY_HEADERS).toMatchObject({ "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" });
+    expect(STATIC_SECURITY_HEADERS).toMatchObject({ "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff" });
   });
 });
 

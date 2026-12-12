@@ -35,7 +35,7 @@ export function listPhotos(db: Db, itemId: number): ItemPhoto[] {
   return db.select(META).from(itemPhotos).where(eq(itemPhotos.itemId, itemId)).orderBy(...ORDER).all();
 }
 
-export type InsertPhotoResult = { ok: true; id: number } | { ok: false; reason: "NOT_FOUND" | "DUPLICATE" | "LIMIT" };
+export type InsertPhotoResult = { ok: true; id: number; full: boolean } | { ok: false; reason: "NOT_FOUND" | "DUPLICATE" | "LIMIT" };
 
 /** 사진을 맨 뒤에 붙인다. 같은 사진이 이미 있거나 장수 한도에 닿았으면 저장하지 않는다. */
 export function insertPhoto(db: Db, isDemo: boolean, itemId: number, photo: ProcessedPhoto): InsertPhotoResult {
@@ -69,7 +69,7 @@ export function insertPhoto(db: Db, isDemo: boolean, itemId: number, photo: Proc
       })
       .returning({ id: itemPhotos.id })
       .get();
-    return { ok: true, id };
+    return { ok: true, id, full: n + 1 === PHOTOS_PER_ITEM };
   }, { behavior: "immediate" });
 }
 
@@ -100,14 +100,23 @@ export function deletePhoto(db: Db, isDemo: boolean, itemId: number, photoId: nu
   );
 }
 
-/** 사진을 맨 앞(대표 사진)으로 옮긴다. 나머지 순서는 그대로다. 옮길 사진이 없으면 false. */
-export function movePhotoFirst(db: Db, isDemo: boolean, itemId: number, photoId: number): boolean {
+/** 화면에서 본 순서와 같을 때만 사진 한 장을 지정한 자리로 옮긴다. */
+export function movePhotoToPosition(db: Db, isDemo: boolean, itemId: number, photoId: number, position: number, expectedOrder: string): boolean {
   return db.transaction((tx) => {
     if (!hasLiveItem(tx, isDemo, itemId)) return false;
-    const photos = tx.select({ id: itemPhotos.id, position: itemPhotos.position }).from(itemPhotos).where(eq(itemPhotos.itemId, itemId)).orderBy(...ORDER).all();
-    if (!photos.some((p) => p.id === photoId)) return false;
-    if (photos[0]!.id === photoId) return true;
-    tx.update(itemPhotos).set({ position: photos[0]!.position - 1 }).where(eq(itemPhotos.id, photoId)).run();
+    const photos = tx.select({ id: itemPhotos.id, position: itemPhotos.position })
+      .from(itemPhotos).where(eq(itemPhotos.itemId, itemId)).orderBy(...ORDER).all();
+    const from = photos.findIndex((p) => p.id === photoId);
+    if (from < 0 || !Number.isInteger(position) || position < 1 || position > photos.length) return false;
+    if (photos.map((p) => p.id).join(",") !== expectedOrder) return false;
+    if (from === position - 1) return true;
+    const [moved] = photos.splice(from, 1);
+    photos.splice(position - 1, 0, moved!);
+    for (const [index, photo] of photos.entries()) {
+      if (photo.position !== index + 1) {
+        tx.update(itemPhotos).set({ position: index + 1 }).where(eq(itemPhotos.id, photo.id)).run();
+      }
+    }
     return true;
   }, { behavior: "immediate" });
 }

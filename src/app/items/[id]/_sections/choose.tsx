@@ -1,4 +1,5 @@
-import { chooseMethodAction } from "@/app/actions";
+import { ScenarioChoiceForm } from "@/components/ScenarioChoiceForm";
+import { chosenMethodRevision, scenarioEditRevision } from "@/lib/db/repo";
 import { Section } from "@/components/ui";
 import { formatMoney } from "@/lib/domain/money";
 import { scenarioLabel } from "@/lib/domain/scenario";
@@ -8,6 +9,7 @@ import type { ItemView } from "../view";
 export function ChooseSection({ v }: { v: ItemView }) {
   const { item, scenarios, byMethod, ofMethod, netOf, issuesOf, issuesByMethod, undecidedPrimary, chosenSc, diff, directSc, breakEven, choiceOutdated } = v;
 
+  const choiceRevision = chosenMethodRevision(item, v.result);
   return (
     <Section id="choose" step={3} title="판매 방법 선택">
       {scenarios.length === 0 ? (
@@ -88,14 +90,15 @@ export function ChooseSection({ v }: { v: ItemView }) {
               내가 어림한 소요시간은 개인 판매 {byMethod("DIRECT")!.expectedMinutes}분, 업체 판매 {byMethod("BUYBACK")!.expectedMinutes}분입니다.
             </p>
           ) : null}
+          {v.result ? (
+            <p className="warn">실제 판매 결과는 {v.result.soldDate} · {v.result.channel} · {formatMoney(v.result.amount)}입니다. 판매 방법을 다시 선택하거나 취소하면 판매 결과 표와 CSV의 비교 기준도 바뀝니다.</p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             {scenarios.map((sc) => {
               const picked = chosenSc?.id === sc.id;
               const bad = issuesOf.get(sc.id)!.length > 0;
               return (
-                <form key={sc.id} action={chooseMethodAction}>
-                  <input type="hidden" name="itemId" value={item.id} />
-                  <input type="hidden" name="scenarioId" value={sc.id} />
+                <ScenarioChoiceForm purpose="method" key={sc.id} itemId={item.id} scenarioId={sc.id} scenarioRevision={scenarioEditRevision(sc)} choiceRevision={choiceRevision}>
                   <button
                     type="submit"
                     className={picked ? "btn-primary" : "btn"}
@@ -106,15 +109,13 @@ export function ChooseSection({ v }: { v: ItemView }) {
                     {scenarioLabel(SALE_METHOD_LABEL[sc.method], sc.channel)}
                     {picked ? " ✓" : "로 정하기"}
                   </button>
-                </form>
+                </ScenarioChoiceForm>
               );
             })}
             {item.chosenMethod ? (
-              <form action={chooseMethodAction}>
-                <input type="hidden" name="itemId" value={item.id} />
-                <input type="hidden" name="scenarioId" value="" />
+              <ScenarioChoiceForm purpose="method" itemId={item.id} scenarioId={null} scenarioRevision="" choiceRevision={choiceRevision}>
                 <button type="submit" className="btn">선택 취소</button>
-              </form>
+              </ScenarioChoiceForm>
             ) : null}
           </div>
           {item.chosenMethod && choiceOutdated ? (

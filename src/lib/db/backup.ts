@@ -44,21 +44,25 @@ export type RestoreResult =
   | { ok: true; safetyCopy: string | null; items: number; prices: number }
   | { ok: false; error: string };
 
-function saveCurrent(target: string, now: Date): string {
+async function saveCurrent(target: string, now: Date): Promise<string> {
   const stamp = now.toISOString().replace(/[:.]/g, "-");
   const safetyCopy = path.join(path.dirname(target), `${path.basename(target, ".db")}.before-restore-${stamp}.db`);
   const current = new Database(target, { readonly: true, fileMustExist: true });
   try {
-    const contents = current.serialize();
+    current.exec("BEGIN");
+    const pages = current.pragma("page_count", { simple: true });
     const fd = fs.openSync(safetyCopy, "wx", 0o600);
+    let complete = false;
     try {
-      fs.writeFileSync(fd, contents);
+      if (pages !== 0) {
+        const copied = await current.backup(safetyCopy);
+        if (copied.totalPages !== pages) throw new Error("복구 전 DB 사본의 페이지 수가 원본과 다릅니다.");
+      }
       fs.fsyncSync(fd);
-    } catch (error) {
-      fs.rmSync(safetyCopy);
-      throw error;
+      complete = true;
     } finally {
       fs.closeSync(fd);
+      if (!complete) fs.rmSync(safetyCopy);
     }
   } finally {
     current.close();
@@ -82,7 +86,7 @@ export async function restoreBackup(source: string, target: string, now: Date = 
       if (!check.ok) return check;
 
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      if (targetStat) safetyCopy = saveCurrent(target, now);
+      if (targetStat) safetyCopy = await saveCurrent(target, now);
       const copied = await input.backup(target);
       // SQLite가 대상의 쓰기 잠금을 얻지 못한 첫 단계에서는 0페이지가 반환될 수 있다.
       if (copied.totalPages === 0) {

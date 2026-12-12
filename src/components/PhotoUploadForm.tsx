@@ -28,18 +28,16 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
     const files = Array.from(input.current?.files ?? []);
     setEmpty(files.length === 0);
     if (files.length === 0) return;
-    // 남은 자리보다 많이 고르면 앞에서부터 그만큼만 보낸다(다른 탭에서 바뀌었으면 서버가 다시 멈춘다).
-    const picked = files.slice(0, remaining);
-    const result: Report = { saved: 0, duplicates: 0, failures: [], overLimit: files.length - picked.length, afterStop: 0 };
+    const result: Report = { saved: 0, duplicates: 0, failures: [], overLimit: 0, afterStop: 0 };
     setBusy(true);
     setReport(null);
     try {
-      for (const [i, file] of picked.entries()) {
+      for (const [i, file] of files.entries()) {
         if (file.size > PHOTO_MAX_BYTES) {
           result.failures.push({ name: file.name, message: PHOTO_ERROR_MESSAGE.TOO_LARGE });
           continue;
         }
-        setProgress(`${picked.length}장 중 ${i + 1}번째 사진을 올리는 중…`);
+        setProgress(`${files.length}장 중 ${i + 1}번째 사진을 올리는 중…`);
         const fd = new FormData();
         fd.set("itemId", String(itemId));
         fd.set("photo", file);
@@ -53,9 +51,14 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
         result.saved += r.saved;
         result.duplicates += r.duplicates;
         result.failures.push(...r.failures);
+        if (r.full) {
+          // 마지막 자리에 저장됐으면 그 다음부터, 이미 찼으면 지금 파일부터 건너뛴다.
+          result.overLimit = files.length - i - r.saved;
+          break;
+        }
         if (r.stopped) {
           result.stopped = r.stopped;
-          result.afterStop = picked.length - i - 1;
+          result.afterStop = files.length - i - 1;
           break;
         }
       }
@@ -67,6 +70,21 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
     }
   }
 
+  const status = (
+    <div role="status" className="text-sm" data-testid="photo-upload-status">
+      {progress ? <p className="text-stone-700">{progress}</p> : null}
+      {empty ? <p className="text-red-800">올릴 사진을 골라 주세요.</p> : null}
+      {report ? <UploadReport report={report} /> : null}
+    </div>
+  );
+  if (remaining === 0) {
+    return (
+      <div className="mt-3 space-y-2">
+        <p className="notice">사진은 물건마다 {PHOTOS_PER_ITEM}장까지 둘 수 있습니다. 더 올리려면 다른 사진을 지워 주세요.</p>
+        {status}
+      </div>
+    );
+  }
   return (
     <form action={uploadPhotosFormAction} onSubmit={upload} className="mt-3 space-y-2" data-testid="photo-upload">
       <input type="hidden" name="itemId" value={itemId} />
@@ -92,11 +110,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
       <button type="submit" className="btn-primary" disabled={busy}>
         {busy ? "올리는 중…" : "사진 올리기"}
       </button>
-      <div role="status" className="text-sm" data-testid="photo-upload-status">
-        {progress ? <p className="text-stone-700">{progress}</p> : null}
-        {empty ? <p className="text-red-800">올릴 사진을 골라 주세요.</p> : null}
-        {report ? <UploadReport report={report} /> : null}
-      </div>
+      {status}
     </form>
   );
 }

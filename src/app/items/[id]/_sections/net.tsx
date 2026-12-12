@@ -1,9 +1,9 @@
-import { deleteScenarioAction, setPrimaryScenarioAction } from "@/app/actions";
-import { ConfirmSubmit } from "@/components/client-bits";
+import { ScenarioChoiceForm } from "@/components/ScenarioChoiceForm";
 import { ScenarioForm } from "@/components/ScenarioForm";
 import { TargetNetCalculator } from "@/components/TargetNetCalculator";
 import { Badge, Section } from "@/components/ui";
 import { needsPrimary } from "@/lib/domain/scenario";
+import { scenarioEditRevision, scenarioRemovalRevision } from "@/lib/db/repo";
 import { SALE_METHOD_LABEL, SALE_METHODS } from "@/lib/domain/types";
 import { NetBox, scenarioInitial } from "./shared";
 import type { ItemView } from "../view";
@@ -44,6 +44,8 @@ export function NetSection({ v }: { v: ItemView }) {
                     itemId={item.id}
                     method={m}
                     scenarioId={only?.id}
+                    editRevision={only && scenarioEditRevision(only)}
+                    removalRevision={only && scenarioRemovalRevision(only)}
                     initial={scenarioInitial(only)}
                     basisOptions={basisOptions[m]}
                     channelNames={channelNames}
@@ -66,13 +68,12 @@ export function NetSection({ v }: { v: ItemView }) {
                           {isPrimary ? (
                             <Badge tone="teal">기준</Badge>
                           ) : (
-                            <form action={setPrimaryScenarioAction}>
-                              <input type="hidden" name="itemId" value={item.id} />
-                              <input type="hidden" name="scenarioId" value={sc.id} />
+                            <ScenarioChoiceForm purpose="primary" itemId={item.id} scenarioId={sc.id}
+                              scenarioRevision={scenarioEditRevision(sc)} choiceRevision={String(primary?.id ?? "none")}>
                               <button type="submit" className="btn px-2 py-0.5 text-xs">
                                 기준으로 쓰기
                               </button>
-                            </form>
+                            </ScenarioChoiceForm>
                           )}
                         </div>
                         <NetBox sc={sc} net={netOf.get(sc.id)!} issues={issuesOf.get(sc.id)!} tid={isPrimary ? m : `${m}-${sc.id}`} purchaseAmount={item.purchaseAmount} />
@@ -83,17 +84,14 @@ export function NetSection({ v }: { v: ItemView }) {
                               itemId={item.id}
                               method={m}
                               scenarioId={sc.id}
+                              editRevision={scenarioEditRevision(sc)}
+                              removalRevision={scenarioRemovalRevision(sc)}
                               idSuffix={`-${sc.id}`}
                               initial={scenarioInitial(sc)}
                               basisOptions={basisOptions[m]}
                               channelNames={channelNames}
                               copyOptions={presetOptions}
                             />
-                            <form action={deleteScenarioAction}>
-                              <input type="hidden" name="itemId" value={item.id} />
-                              <input type="hidden" name="scenarioId" value={sc.id} />
-                              <ConfirmSubmit message="이 계산을 지울까요? 되돌릴 수 없습니다.">이 계산 지우기</ConfirmSubmit>
-                            </form>
                           </div>
                         </details>
                       </div>

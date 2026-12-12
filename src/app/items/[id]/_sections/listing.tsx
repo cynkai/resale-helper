@@ -1,18 +1,21 @@
 import Link from "next/link";
 import { deletePostedPriceAction, setItemStatusAction } from "@/app/actions";
-import { ConfirmSubmit, PostedPriceForm } from "@/components/client-bits";
+import { PostedPriceForm, ReviewedDeleteForm } from "@/components/client-bits";
 import { ListingCopyArea, ListingCopyButton } from "@/components/ListingCopy";
 import { ListingPriceNote } from "@/components/ListingPriceNote";
 import { RenderedTemplateBody } from "@/components/RenderedTemplateBody";
 import { Section } from "@/components/ui";
 import { renderTemplate } from "@/lib/domain/listing-template";
 import { charCount, listingCopyText } from "@/lib/domain/listing";
+import { withInventoryList } from "@/lib/domain/next-step";
+import { withPriceView } from "@/lib/domain/price-view";
+import { postedPriceRevision } from "@/lib/db/repo";
 import { formatMoney } from "@/lib/domain/money";
 import { signed } from "./shared";
 import type { ItemView } from "../view";
 
 export function ListingSection({ v }: { v: ItemView }) {
-  const { item, photos, today, channelNames, breakEven, templates, posted, postedSummary, postedDelta, postedVsAsking, askingEligibleCount, listingPrice, draft } = v;
+  const { item, photos, today, channelNames, postedBreakEven, templates, posted, postedSummary, postedDelta, postedVsAsking, askingEligibleCount, listingPrice, draft } = v;
 
   return (
     <Section id="listing" step={4} title="판매글 초안">
@@ -39,7 +42,7 @@ export function ListingSection({ v }: { v: ItemView }) {
       {draft.missing.length > 0 ? (
         <p className="warn mt-2">
           초안에 빠진 내용: {draft.missing.join(", ")}.{" "}
-          <Link href={`/items/${item.id}/edit`} className="underline">
+          <Link href={withInventoryList(`/items/${item.id}/edit`, v.listQuery)} className="underline">
             물건 정보에서 입력
           </Link>
           하면 반영됩니다.
@@ -84,6 +87,7 @@ export function ListingSection({ v }: { v: ItemView }) {
           <p className="text-sm font-medium">내 판매글에 올린 가격</p>
           <p className="mt-1 text-xs text-stone-600">
             처음 가격과 최근 가격은 전체 기록에서 가져옵니다. 가격 변동은 같은 판매처의 직전 기록과 비교하며, 판매처를 비워 둔 기록은 따로 묶습니다.
+            손익분기는 최근 판매처의 비용으로 비교합니다. 해당 계산이 없으면 판매처 이름 없는 기준 계산만 공통 비용으로 사용합니다.
           </p>
           {posted.length > 0 && item.status === "OWNED" ? (
             <form action={setItemStatusAction} className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="posted-status-hint">
@@ -101,9 +105,9 @@ export function ListingSection({ v }: { v: ItemView }) {
                 <p className="mt-2 text-sm" data-testid="posted-summary">
                   처음 {formatMoney(postedSummary.first)} → 지금 {formatMoney(postedSummary.latest)} · 내린 횟수 {postedSummary.lowered}번, 올린 횟수{" "}
                   {postedSummary.raised}번
-                  {breakEven?.ok
-                    ? ` · 지금 가격은 손익분기 개인 판매금액(${formatMoney(breakEven.saleAmount)})${
-                        postedSummary.latest >= breakEven.saleAmount ? " 이상" : "보다 낮음"
+                  {postedBreakEven !== null
+                    ? ` · 지금 가격은 손익분기 개인 판매금액(${formatMoney(postedBreakEven)})${
+                        postedSummary.latest >= postedBreakEven ? " 이상" : "보다 낮음"
                       }`
                     : ""}
                 </p>
@@ -119,19 +123,17 @@ export function ListingSection({ v }: { v: ItemView }) {
                 {posted.map((pp) => {
                   const d = postedDelta.get(pp.id) ?? null;
                   return (
-                    <li key={pp.id} className="flex flex-wrap items-center gap-2 py-1.5" data-testid={`posted-${pp.id}`}>
+                    <li id={`posted-${pp.id}`} key={pp.id} className="scroll-mt-4 flex flex-wrap items-center gap-2 py-1.5 target:bg-amber-50" data-testid={`posted-${pp.id}`}>
                       <span className="text-stone-600">{pp.postedDate}</span>
                       <strong>{formatMoney(pp.amount)}</strong>
                       {d !== null ? <span className="text-stone-700">({d === 0 ? "직전과 같음" : `직전보다 ${signed(d)}`})</span> : null}
                       {pp.channel ? <span className="text-stone-600">· {pp.channel}</span> : null}
                       {pp.memo ? <span className="text-stone-600">· {pp.memo}</span> : null}
-                      <form action={deletePostedPriceAction} className="ml-auto">
-                        <input type="hidden" name="itemId" value={item.id} />
-                        <input type="hidden" name="postedPriceId" value={pp.id} />
-                        <ConfirmSubmit message="이 기록을 지울까요?" className="btn-danger px-2 py-0.5 text-xs">
-                          지우기
-                        </ConfirmSubmit>
-                      </form>
+                      <Link href={withPriceView(withInventoryList(`/items/${item.id}/posted/${pp.id}/edit`, v.listQuery), v)} className="btn ml-auto px-2 py-0.5 text-xs">
+                        수정
+                      </Link>
+                      <ReviewedDeleteForm action={deletePostedPriceAction} field="postedPriceId" id={pp.id} itemId={item.id}
+                        revision={postedPriceRevision(pp)} message="이 기록을 지울까요?" label="지우기" href={`#posted-${pp.id}`} />
                     </li>
                   );
                 })}
