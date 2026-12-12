@@ -19,7 +19,9 @@ export async function GET(req: Request) {
   const today = todayYmd();
   const timeValue = getTimeValuePerHour(db, demo);
   const judgments = triageReportRows(listTriageCandidates(db, demo), timeValue, today);
-  const rows = filterTriageRows(judgments, filters).map(({ item, result }) => ({ name: item.name, category: item.category, status: item.status, isDemo: item.isDemo, result }));
+  const rows = filterTriageRows(judgments, filters).map(({ item, result }) => ({
+    itemId: item.id, name: item.name, category: item.category, status: item.status, isDemo: item.isDemo, result,
+  }));
   const filename = [filters.verdict, filters.category, today].filter((field) => field !== undefined).join("-").toLowerCase();
   return new Response(buildTriageCsv(rows), {
     headers: {

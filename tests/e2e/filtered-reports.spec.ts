@@ -46,6 +46,40 @@ test("판매 결과 CSV는 잘못되거나 반복된 월 조건으로 파일을 
   }
 });
 
+test("두 보고서 CSV의 물건 번호로 동명 물건을 각각 상세 화면에 연결할 수 있다", async ({ page }) => {
+  const name = '보고서 동명, "게임기"';
+  const paths: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    await registerItem(page, "CONSOLE", name);
+    paths.push(new URL(page.url()).pathname);
+  }
+  expect(paths[0]).not.toBe(paths[1]);
+
+  async function checkRows(link: Locator) {
+    const detailLinks = page.locator("tr").getByRole("link", { name, exact: true });
+    await expect(detailLinks).toHaveCount(2);
+    const visiblePaths = await detailLinks.evaluateAll(links => links.map(link => (link as HTMLAnchorElement).pathname));
+    const file = await downloadCsv(page, link);
+    const rows = file.rows.filter(row => row[0] === name);
+    expect(file.headers.at(-1)).toBe("item_id");
+    expect(rows.map(row => `/items/${row.at(-1)}`)).toEqual(visiblePaths);
+    expect(rows[0]?.slice(0, -1)).toEqual(rows[1]?.slice(0, -1));
+  }
+  await page.goto("/triage?category=CONSOLE&verdict=UNDECIDED");
+  await checkRows(page.getByRole("link", { name: "현재 조건으로 CSV 받기" }));
+
+  for (const path of paths) {
+    await page.goto(path);
+    await page.locator("#result-channel").fill("동명 장터");
+    await page.locator("#result-soldDate").fill("2011-08-15");
+    await page.locator("#result-amount").fill("13000");
+    await page.getByRole("button", { name: "판매 결과 저장" }).click();
+    await expect(page.getByTestId("result-summary")).toBeVisible();
+  }
+  await page.goto("/results?month=2011-08");
+  await checkRows(page.getByRole("link", { name: "이 기록을 CSV로 받기" }));
+});
+
 test("판단·카테고리를 함께 고르면 현재 조건의 CSV가 화면 순서를 따르고 전체 CSV와 건수는 유지된다", async ({ page }) => {
   const books = ["배분 도서 하, 개정판", '배분 도서 가 "2판"'];
   for (const name of books) await registerItem(page, "BOOK", name);

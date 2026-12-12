@@ -223,6 +223,7 @@ describe("배분·결과 CSV", () => {
     const b = createItem(db, false, item('나 "따옴표", 게임기'));
     upsertScenario(db, b, "DIRECT", scenario({ shipping: null }));
     const rows = listTriageCandidates(db, false).map((c) => ({
+      itemId: c.item.id,
       name: c.item.name,
       category: c.item.category,
       status: c.item.status,
@@ -241,13 +242,13 @@ describe("배분·결과 CSV", () => {
   it("결과 CSV는 항목별 실제 비용을 보존하고 합계를 모르면 실수령액과 차이를 비워 둔다", () => {
     const csv = buildResultsCsv([
       {
-        name: "가", category: "BOOK", soldDate: "2026-11-01", channel: "가 장터", chosen: "개인에게 직접 판매 · 가 장터",
+        itemId: 31, name: "가", category: "BOOK", soldDate: "2026-11-01", channel: "가 장터", chosen: "개인에게 직접 판매 · 가 장터",
         chosenSaleAmount: 10000, chosenNetAmount: 9000, expectedMinutes: 30, amount: 9500, costTotal: 1000, minutesSpent: 40,
         actualCosts: { fee: 100, shipping: 200, packing: 300, transport: 400 },
         firstPostedPrice: 11000, firstPostedDate: "2026-10-20", purchaseAmount: 12000, isDemo: false,
       },
       {
-        name: "나", category: "CONSOLE", soldDate: "2026-11-02", channel: "직거래", chosen: "",
+        itemId: 7, name: "나", category: "CONSOLE", soldDate: "2026-11-02", channel: "직거래", chosen: "",
         chosenSaleAmount: null, chosenNetAmount: null, expectedMinutes: null, amount: 5000, costTotal: null, minutesSpent: null,
         actualCosts: { fee: 0, shipping: 1200, packing: null, transport: null },
         firstPostedPrice: null, isDemo: false,
@@ -256,8 +257,8 @@ describe("배분·결과 CSV", () => {
     const lines = csv.replace(/^\uFEFF/, "").trim().split("\r\n");
     expect(lines[0]).toBe(RESULTS_CSV_HEADERS.join(","));
     expect(RESULTS_CSV_HEADERS.slice(18, 22)).toEqual(["fee_actual", "shipping_actual", "packing_actual", "transport_actual"]);
-    expect(lines[1]).toBe("가,도서,2026-11-01,가 장터,개인에게 직접 판매 · 가 장터,10000,9500,9000,1000,8500,-500,30,40,11000,2026-10-20,12,12000,false,100,200,300,400,,,,,,");
-    expect(lines[2]).toBe("나,게임기,2026-11-02,직거래,,,5000,,,,,,,,,,,false,0,1200,,,,,,,,");
+    expect(lines[1]).toBe("가,도서,2026-11-01,가 장터,개인에게 직접 판매 · 가 장터,10000,9500,9000,1000,8500,-500,30,40,11000,2026-10-20,12,12000,false,100,200,300,400,,,,,,,31");
+    expect(lines[2]).toBe("나,게임기,2026-11-02,직거래,,,5000,,,,,,,,,,,false,0,1200,,,,,,,,,7");
     expect(lines).toHaveLength(3);
   });
 
@@ -269,7 +270,7 @@ describe("배분·결과 CSV", () => {
   ])("실제 판매처 첫 가격 $price 대비 차이를 내보내면서 전체 최초 게시 기록을 보존한다", ({ price, date, diff, last, lastDiff }) => {
     // Given: 전체 첫 가격은 3만 원이고 실제 판매처 첫 가격은 별도로 알려져 있거나 모른다.
     const row = {
-      name: "두 판매처", category: "BOOK", soldDate: "2026-01-04", channel: "장터 B", chosen: "",
+      itemId: 3, name: "두 판매처", category: "BOOK", soldDate: "2026-01-04", channel: "장터 B", chosen: "",
       chosenSaleAmount: null, chosenNetAmount: null, expectedMinutes: null, amount: 21000, costTotal: 0, minutesSpent: null,
       actualCosts: { fee: null, shipping: null, packing: null, transport: null },
       firstPostedPrice: 30000, firstPostedDate: "2026-01-01", isDemo: false,

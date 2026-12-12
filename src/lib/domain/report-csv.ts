@@ -29,14 +29,15 @@ export const TRIAGE_CSV_HEADERS = [
   "extra_per_hour",
   "reasons",
   "is_demo",
+  "item_id",
 ];
 
-export type TriageCsvRow = { name: string; category: Category; status: ItemStatus; isDemo: boolean; result: TriageResult };
+export type TriageCsvRow = { itemId: number; name: string; category: Category; status: ItemStatus; isDemo: boolean; result: TriageResult };
 
 export function buildTriageCsv(rows: TriageCsvRow[]): string {
   return toCsv(
     TRIAGE_CSV_HEADERS,
-    rows.map(({ name, category, status, isDemo, result: r }) => [
+    rows.map(({ itemId, name, category, status, isDemo, result: r }) => [
       name,
       CATEGORY_LABEL[category],
       ITEM_STATUS_LABEL[status],
@@ -48,6 +49,7 @@ export function buildTriageCsv(rows: TriageCsvRow[]): string {
       r.extraPerHour,
       r.reasons.map(reasonText).join(" "),
       isDemo ? "true" : "false",
+      itemId,
     ]),
   );
 }
@@ -81,9 +83,11 @@ export const RESULTS_CSV_HEADERS = [
   "sold_channel_last_posted_price",
   "sold_channel_last_posted_date",
   "sold_vs_channel_last_posted",
+  "item_id",
 ];
 
 export type ResultsCsvRow = ReviewInput & {
+  itemId: number;
   actualCosts: CostItems;
   name: string;
   category: Category;
@@ -135,6 +139,7 @@ export function buildResultsCsv(rows: ResultsCsvRow[]): string {
         r.soldChannelLastPostedPrice ?? null,
         r.soldChannelLastPostedDate ?? null,
         r.soldChannelLastPostedPrice == null ? null : r.amount - r.soldChannelLastPostedPrice,
+        r.itemId,
       ];
     }),
   );

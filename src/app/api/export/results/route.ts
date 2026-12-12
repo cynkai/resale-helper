@@ -28,6 +28,7 @@ export async function GET(req: Request) {
       const history = postedAtSale(posted.get(r.item.id) ?? [], r.result.soldDate);
       const channelHistory = postedOnSoldChannel(posted.get(r.item.id) ?? [], r.result.soldDate, r.result.channel);
       return {
+        itemId: r.item.id,
         name: r.item.name,
         category: r.item.category,
         soldDate: r.result.soldDate,
