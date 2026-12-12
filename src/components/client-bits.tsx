@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
-  generateImportTokenAction,
+  changeImportTokenAction,
   saveExtensionIdAction,
   createSnapshotAction,
   checkSnapshotAction,
@@ -20,7 +21,7 @@ import {
   type ImportTokenState,
 } from "@/app/actions";
 import { formatMoney } from "@/lib/domain/money";
-import { Field } from "./ui";
+import { Badge, Field } from "./ui";
 import { EditConflictNotice } from "./EditConflictNotice";
 
 /** 텍스트를 클립보드에 복사한다. 실패하면 직접 선택해 복사하라고 안내한다. */
@@ -619,31 +620,71 @@ export function TimeValueForm({ initial, isDemo }: { initial: number | null; isD
 }
 
 /** 가져오기 토큰 만들기·재발급. 토큰 원문은 만든 직후 이 화면에서 한 번만 보인다. */
-export function ImportTokenForm({ hasToken }: { hasToken: boolean }) {
-  const [state, action, pending] = useActionState<ImportTokenState, FormData>(generateImportTokenAction, {});
+export function ImportTokenForm({ hasToken, generation, createdAt }: { hasToken: boolean; generation: number; createdAt: string | null }) {
+  const router = useRouter();
+  const [state, action, pending] = useActionState<ImportTokenState, FormData>(changeImportTokenAction, {});
+  const channel = useRef<BroadcastChannel | null>(null);
+  const [otherGeneration, setOtherGeneration] = useState(0);
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const updates = new BroadcastChannel("resale-helper.import-token-generation");
+    channel.current = updates;
+    updates.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (typeof data === "number" && Number.isSafeInteger(data) && data > 0) {
+        setOtherGeneration(current => Math.max(current, data));
+      }
+    };
+    return () => {
+      updates.close();
+      channel.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (state.generation !== undefined) channel.current?.postMessage(state.generation);
+  }, [state.generation]);
+  const needsRefresh = otherGeneration > generation;
+  const currentToken = hasToken && state.generation === generation && !needsRefresh ? state.token : undefined;
+  const message = state.token && !currentToken ? "다른 탭에서 토큰 설정이 바뀌어 이전 토큰을 숨겼습니다."
+    : !needsRefresh && (state.generation === undefined || state.generation === generation) ? state.message : undefined;
   return (
     <div className="space-y-3">
-      <form action={action}>
+      <div className="flex flex-wrap items-center gap-2">
+        {needsRefresh ? <Badge tone="amber">가져오기 API 상태 확인 필요</Badge>
+          : hasToken ? <Badge tone="teal">가져오기 API 켜짐</Badge> : <Badge>가져오기 API 꺼짐</Badge>}
+        <p data-testid="token-status" className="text-stone-700">
+          {needsRefresh ? "다른 탭에서 토큰 설정을 변경했습니다."
+            : hasToken ? `토큰 있음 (만든 시각: ${createdAt ?? "기록 없음"} UTC)` : "토큰 없음"}
+        </p>
+        {needsRefresh ? <button type="button" className="btn" onClick={() => router.refresh()}>현재 상태 확인</button> : null}
+      </div>
+      <form action={action} className="flex flex-wrap items-start gap-3">
+        <input type="hidden" name="tokenGeneration" value={generation} />
         <button
           type="submit"
+          name="operation"
+          value="issue"
           className={hasToken ? "btn" : "btn-primary"}
           disabled={pending}
           onClick={(ev) => {
             if (hasToken && !window.confirm("재발급하면 지금 쓰는 토큰은 바로 못 쓰게 됩니다. 계속할까요?")) ev.preventDefault();
           }}
         >
-          {pending ? "만드는 중…" : hasToken ? "토큰 재발급" : "토큰 만들기"}
+          {hasToken ? "토큰 재발급" : "토큰 만들기"}
         </button>
+        {hasToken ? (
+          <ConfirmSubmit name="operation" value="revoke" disabled={pending} message="토큰을 폐기하면 가져오기 API가 꺼집니다. 계속할까요?">토큰 폐기</ConfirmSubmit>
+        ) : null}
       </form>
-      {state.token ? (
+      {pending ? <p role="status">토큰 설정을 변경하는 중…</p> : null}
+      {currentToken ? (
         <div className="notice space-y-2" data-testid="new-token">
           <p>{state.message}</p>
           <code className="block break-all rounded border border-stone-300 bg-white px-2 py-1 text-sm" data-testid="token-value">
-            {state.token}
+            {currentToken}
           </code>
-          <CopyButton text={state.token} label="토큰 복사" />
+          <CopyButton key={generation} text={currentToken} label="토큰 복사" />
         </div>
-      ) : null}
+      ) : !pending && message ? <p role="status">{message}</p> : null}
     </div>
   );
 }

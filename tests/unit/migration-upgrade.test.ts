@@ -7,7 +7,7 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { restoreBackup, validateBackup } from "@/lib/db/backup";
 import { openDb } from "@/lib/db/client";
-import { deleteSaleResult, getItem, getSaleResult, listFullExportSources, listItems, listPriceHistory, listPrices, listSaleReviews, listScenarios, listTrashedItems, listTrashedPrices, listTriageCandidates, restoreItem, restorePrice, saleResultRevision, upsertSaleResult } from "@/lib/db/repo";
+import { deleteSaleResult, getImportSettings, getItem, getSaleResult, listFullExportSources, listItems, listPriceHistory, listPrices, listSaleReviews, listScenarios, listTrashedItems, listTrashedPrices, listTriageCandidates, restoreItem, restorePrice, saleResultRevision, setImportTokenHash, upsertSaleResult } from "@/lib/db/repo";
 import { buildFullExport } from "@/lib/domain/full-export";
 import { chosenScenario, isChoiceOutdated, primaryScenario } from "@/lib/domain/scenario";
 
@@ -35,6 +35,36 @@ function oldMigrationsFolder(n: number): string {
 }
 
 describe("예전 DB에 새 마이그레이션 올리기", () => {
+  it("0022 백업의 토큰을 보존하고 오래된 재발급·폐기 요청으로 다음 토큰을 변경하지 않는다", async () => {
+    const file = path.join(tmpDir, "old-token.db");
+    const old = new Database(file);
+    const first = "a".repeat(64), second = "b".repeat(64);
+    const issued = "2026-12-01 03:00:00";
+    try {
+      old.function("restore_url_port_0019", (_source: unknown, normalized: unknown) => normalized);
+      migrate(drizzle(old), { migrationsFolder: oldMigrationsFolder(23) });
+      old.prepare("insert into user_settings (is_demo, import_token_hash, import_token_created_at, time_value_per_hour) values (0, ?, ?, 19000)").run(first, issued);
+    } finally {
+      old.close();
+    }
+    const restoredFile = path.join(tmpDir, "restored-token.db");
+    expect(await restoreBackup(file, restoredFile)).toMatchObject({ ok: true });
+    const session = openDb(restoredFile);
+    try {
+      expect(getImportSettings(session.db)).toMatchObject({ tokenHash: first, tokenCreatedAt: issued });
+      setImportTokenHash(session.db, second, 0);
+      setImportTokenHash(session.db, null, 0);
+      expect(getImportSettings(session.db).tokenHash === second).toBe(true);
+      expect(setImportTokenHash(session.db, first, 0)).toBeNull();
+      expect(setImportTokenHash(session.db, null, 1)).toBe(2);
+      expect(setImportTokenHash(session.db, first, 0)).toBeNull();
+      expect(getImportSettings(session.db)).toMatchObject({ tokenHash: null, tokenCreatedAt: null, tokenGeneration: 2 });
+      expect(session.sqlite.prepare("select time_value_per_hour from user_settings where is_demo=0").pluck().get()).toBe(19000);
+    } finally {
+      session.close();
+    }
+  });
+
   it("0021 백업의 휴지통 물건과 가격 자료는 업그레이드 직후에도 되살릴 수 있다", async () => {
     const file = path.join(tmpDir, "old-trash.db");
     const old = new Database(file);

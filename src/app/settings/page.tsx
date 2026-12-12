@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import fs from "node:fs";
 import path from "node:path";
-import { clearImportEventsAction, deleteSnapshotAction, revokeImportTokenAction } from "@/app/actions";
+import { clearImportEventsAction, deleteSnapshotAction } from "@/app/actions";
 import { ConfirmSubmit, DbHealthButton, ExtensionIdForm, ImportTokenForm, SnapshotButton, SnapshotCheckButton } from "@/components/client-bits";
 import { Badge, Section } from "@/components/ui";
 import { getDb, getSqlite, resolveDbPath } from "@/lib/db/client";
@@ -42,27 +42,13 @@ export default async function SettingsPage() {
         </p>
       ) : null}
 
-      <Section
-        id="import-token"
-        title="가져오기 토큰"
-        aside={hasToken ? <Badge tone="teal">가져오기 API 켜짐</Badge> : <Badge>가져오기 API 꺼짐</Badge>}
-      >
+      <Section id="import-token" title="가져오기 토큰">
         <div className="space-y-3 text-sm">
           <p>
             브라우저 확장 “직접 담기”나 내가 만든 로컬 도구가 가격 자료를 넣을 때 쓰는 <code>POST /api/import/prices</code>의 열쇠입니다.
             토큰이 없으면 이 API는 꺼져 있습니다. 토큰은 만든 직후 한 번만 보이고, 앱에는 해시만 저장됩니다.
           </p>
-          <p data-testid="token-status" className="text-stone-700">
-            {hasToken ? `토큰 있음 (만든 시각: ${s.tokenCreatedAt ?? "기록 없음"} UTC)` : "토큰 없음"}
-          </p>
-          <div className="flex flex-wrap items-start gap-3">
-            <ImportTokenForm hasToken={hasToken} />
-            {hasToken ? (
-              <form action={revokeImportTokenAction}>
-                <ConfirmSubmit message="토큰을 폐기하면 가져오기 API가 꺼집니다. 계속할까요?">토큰 폐기</ConfirmSubmit>
-              </form>
-            ) : null}
-          </div>
+          <ImportTokenForm hasToken={hasToken} generation={s.tokenGeneration} createdAt={s.tokenCreatedAt} />
           <ul className="list-disc space-y-1 pl-5 text-stone-700">
             <li>토큰을 아는 로컬 프로그램은 내 물건 목록을 읽고 가격 자료를 추가할 수 있습니다. 필요 없으면 폐기해 두세요.</li>
             <li>

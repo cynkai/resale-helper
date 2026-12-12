@@ -877,16 +877,22 @@ export async function saveTimeValueAction(_prev: FormState, fd: FormData): Promi
 
 // ---- 가져오기 API 설정 ----
 
-export type ImportTokenState = { token?: string; message?: string };
+export type ImportTokenState = { token?: string; generation?: number; message?: string };
 
-/** 토큰을 새로 만든다(이미 있으면 재발급: 이전 토큰은 즉시 못 쓰게 된다). 원문은 이 응답에서 한 번만 보여 준다. */
-export async function generateImportTokenAction(_prev: ImportTokenState, _fd: FormData): Promise<ImportTokenState> {
-  void _prev;
-  void _fd;
-  const { token, hash } = generateImportToken();
-  repo.setImportTokenHash(getDb(), hash);
+/** 토큰 설정을 바꾼다. 발급에 성공한 응답에서만 원문을 한 번 보여 준다. */
+export async function changeImportTokenAction(_prev: ImportTokenState, fd: FormData): Promise<ImportTokenState> {
+  const operation = s(fd, "operation");
+  const expected = intId(s(fd, "tokenGeneration"));
+  if (expected === null || (operation !== "issue" && operation !== "revoke")) {
+    return { message: "토큰 설정을 확인할 수 없습니다. 화면을 새로 고친 뒤 다시 시도해 주세요." };
+  }
+  const issued = operation === "issue" ? generateImportToken() : null;
+  const generation = repo.setImportTokenHash(getDb(), issued?.hash ?? null, expected);
   revalidatePath("/settings");
-  return { token, message: "새 토큰을 만들었습니다. 지금만 볼 수 있으니 바로 복사해 두세요." };
+  if (generation === null) return { message: "다른 화면에서 토큰 설정이 바뀌었습니다. 현재 상태를 확인한 뒤 다시 시도해 주세요." };
+  return issued
+    ? { token: issued.token, generation, message: "새 토큰을 만들었습니다. 지금만 볼 수 있으니 바로 복사해 두세요." }
+    : { generation, message: "토큰을 폐기했습니다." };
 }
 
 /** 가져오기 API 사용 기록을 비운다. */
@@ -930,11 +936,6 @@ export async function checkDbHealthAction(_prev: DbHealthState, _fd: FormData): 
 
 export async function deleteSnapshotAction(fd: FormData): Promise<void> {
   deleteSnapshot(resolveDbPath(), s(fd, "name"));
-  revalidatePath("/settings");
-}
-
-export async function revokeImportTokenAction(): Promise<void> {
-  repo.setImportTokenHash(getDb(), null);
   revalidatePath("/settings");
 }
 

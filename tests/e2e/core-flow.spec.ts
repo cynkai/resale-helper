@@ -523,14 +523,22 @@ test("가져오기 API: 토큰이 없으면 꺼져 있고, 토큰·Origin 검사
   await expect(page.getByTestId("token-status")).toHaveText("토큰 없음");
   expect((await post({ Authorization: "Bearer rh_guess" })).status()).toBe(403);
 
+  const otherSettings = await page.context().newPage();
+  await otherSettings.goto("/settings");
+  await expect(otherSettings.getByTestId("token-status")).toHaveText("토큰 없음");
   await page.getByRole("button", { name: "토큰 만들기" }).click();
   const token = (await page.getByTestId("token-value").textContent())!.trim();
-  expect(token).toMatch(/^rh_[A-Za-z0-9_-]{43}$/);
+  expect(/^rh_[A-Za-z0-9_-]{43}$/.test(token)).toBe(true);
   await expect(page.getByTestId("token-status")).toContainText("토큰 있음");
+  await otherSettings.getByRole("button", { name: "토큰 만들기" }).click();
+  await expect(otherSettings.locator("#import-token").getByRole("status")).toContainText("다른 화면에서 토큰 설정이 바뀌었습니다");
+  await expect(otherSettings.getByRole("button", { name: "토큰 재발급" })).toBeVisible();
+  await expect(otherSettings.getByTestId("token-value")).toHaveCount(0);
+  await otherSettings.close();
   // 새로 고치면 토큰 원문은 다시 볼 수 없다
   await page.reload();
   await expect(page.getByTestId("token-value")).toHaveCount(0);
-  expect(await page.content()).not.toContain(token);
+  expect((await page.content()).includes(token)).toBe(false);
 
   expect((await post({})).status()).toBe(401);
   expect((await post({ Authorization: "Bearer rh_wrong" })).status()).toBe(401);
@@ -546,7 +554,7 @@ test("가져오기 API: 토큰이 없으면 꺼져 있고, 토큰·Origin 검사
   const json = await ok.json();
   expect(json.imported).toBe(1);
   expect(json.results[1]).toMatchObject({ index: 1, ok: false });
-  expect(JSON.stringify(json)).not.toContain(token);
+  expect(JSON.stringify(json).includes(token)).toBe(false);
 
   const list = await page.request.get("/api/import/items?q=키보드", { headers: { Authorization: `Bearer ${token}` } });
   expect((await list.json()).items).toEqual([expect.objectContaining({ id: itemId, name: "가져오기 테스트 키보드" })]);
@@ -575,11 +583,17 @@ test("가져오기 API: 토큰이 없으면 꺼져 있고, 토큰·Origin 검사
   await page.goto(`/items/${itemId}`);
   await expect(page.locator("#prices")).toContainText("확장으로 직접 담기");
 
-  // 폐기하면 다시 꺼진다
+  // 방금 재발급한 토큰을 같은 화면에서 폐기하면 원문과 복사 버튼도 사라진다
   await page.goto("/settings");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "토큰 재발급" }).click();
+  await expect(page.getByTestId("token-value")).toBeVisible();
+  await expect(page.getByRole("button", { name: "토큰 복사" })).toBeVisible();
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "토큰 폐기" }).click();
   await expect(page.getByTestId("token-status")).toHaveText("토큰 없음");
+  await expect(page.getByTestId("token-value")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "토큰 복사" })).toHaveCount(0);
   expect((await post({ Authorization: `Bearer ${token}` })).status()).toBe(403);
 
   // 사용 기록: 통과한 요청과 거부한 요청이 모두 남고, 토큰은 어디에도 보이지 않는다
@@ -592,7 +606,7 @@ test("가져오기 API: 토큰이 없으면 꺼져 있고, 토큰·Origin 검사
   await expect(log).toContainText("등록한 확장");
   await expect(log).toContainText(`물건 ${itemId}번`);
   await expect(page.locator("#import-log")).toContainText("거부된 수상한 요청");
-  expect(await page.locator("main").innerText()).not.toContain(token);
+  expect((await page.locator("main").innerText()).includes(token)).toBe(false);
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "기록 비우기" }).click();
   await expect(page.getByTestId("import-log-empty")).toBeVisible();

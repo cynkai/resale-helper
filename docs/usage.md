@@ -238,6 +238,8 @@ curl -sS http://127.0.0.1:3000/api/import/prices -H "Authorization: Bearer $RESA
 - `VERIFIED_SALE`은 만들 수 없고, 중복 매물은 거부되며, 항상 실제 사용 모드의 물건에만 저장됩니다.
 - 한 번에 100건, 본문 256KB까지.
 
+다른 탭에서 토큰을 재발급하거나 폐기하면 처음 발급한 탭에서도 이전 토큰과 복사 버튼이 사라집니다. **현재 상태 확인**을 누르면 작성 중인 다른 설정값을 보존하면서 최신 토큰 상태를 불러옵니다. 오래된 화면에서 토큰 변경을 시도하면 요청이 중단됩니다.
+
 보안·접근 통제와 사용 기록은 [integrations.md](integrations.md#접근-통제), 브라우저 확장은 [integrations.md](integrations.md#브라우저-확장-직접-담기)에 있습니다.
 
 ## CSV 형식

@@ -299,6 +299,7 @@ export const userSettings = sqliteTable("user_settings", {
   // 가져오기 API 접근 설정(실제 모드 행에서만 쓴다). 토큰 원문은 저장하지 않고 SHA-256 해시만 둔다.
   importTokenHash: text("import_token_hash"), // null = 토큰 없음 → 가져오기 API 비활성
   importTokenCreatedAt: text("import_token_created_at"),
+  importTokenGeneration: integer("import_token_generation").notNull().default(0),
   importExtensionId: text("import_extension_id"), // 허용할 브라우저 확장 ID. null = 확장 요청 거부
   ...timestamps,
 });

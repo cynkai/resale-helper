@@ -1185,24 +1185,29 @@ export function setTimeValuePerHour(db: Db, isDemo: boolean, value: number | nul
 
 // ---- 가져오기 API 접근 설정(실제 모드 행에만 둔다) ----
 
-export type ImportSettings = { tokenHash: string | null; tokenCreatedAt: string | null; extensionId: string | null };
+export type ImportSettings = { tokenHash: string | null; tokenCreatedAt: string | null; tokenGeneration: number; extensionId: string | null };
 
 export function getImportSettings(db: Db): ImportSettings {
   const r = db.select().from(userSettings).where(eq(userSettings.isDemo, false)).get();
   return {
     tokenHash: r?.importTokenHash ?? null,
     tokenCreatedAt: r?.importTokenCreatedAt ?? null,
+    tokenGeneration: r?.importTokenGeneration ?? 0,
     extensionId: r?.importExtensionId ?? null,
   };
 }
 
-/** 토큰 해시를 저장한다(새 발급·재발급). null이면 폐기 → 가져오기 API가 꺼진다. */
-export function setImportTokenHash(db: Db, hash: string | null): void {
-  const set = { importTokenHash: hash, importTokenCreatedAt: hash ? sql`(datetime('now'))` : null, updatedAt: now };
-  db.insert(userSettings)
-    .values({ isDemo: false, importTokenHash: hash, importTokenCreatedAt: hash ? sql`(datetime('now'))` : null })
-    .onConflictDoUpdate({ target: userSettings.isDemo, set })
-    .run();
+/** 화면에서 확인한 토큰만 교체·폐기한다. 적용된 세대 번호를, 오래된 요청이면 null을 돌려준다. */
+export function setImportTokenHash(db: Db, hash: string | null, expectedGeneration?: number): number | null {
+  return db.transaction(tx => {
+    const current = getImportSettings(tx).tokenGeneration;
+    if (expectedGeneration !== undefined && expectedGeneration !== current) return null;
+    const next = current + 1;
+    const set = { importTokenHash: hash, importTokenCreatedAt: hash ? now : null, importTokenGeneration: next };
+    tx.insert(userSettings).values({ isDemo: false, ...set })
+      .onConflictDoUpdate({ target: userSettings.isDemo, set: { ...set, updatedAt: now } }).run();
+    return next;
+  }, { behavior: "immediate" });
 }
 
 export function setImportExtensionId(db: Db, extensionId: string | null): void {
