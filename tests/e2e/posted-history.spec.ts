@@ -37,7 +37,7 @@ test("게시 가격 오타를 수정하면 같은 날 입력 순서를 유지하
   await expect(rows.nth(1)).toContainText("-6,000원");
 
   await oldEdit.getByRole("button", { name: "수정 저장" }).click();
-  await expect(oldEdit.getByRole("alert")).toContainText("다른 화면에서");
+  await expect(oldEdit.getByTestId("edit-conflict").getByRole("alert")).toContainText("다른 화면에서");
   await expect(oldEdit.locator("#posted-memo")).toHaveValue("오래된 탭의 메모");
   oldList.once("dialog", dialog => dialog.accept());
   await oldList.getByTestId(firstId!).getByRole("button", { name: "지우기" }).click();
