@@ -38,30 +38,32 @@ export type ImportEventInput = {
  */
 export function recordImportEvent(db: Db, e: ImportEventInput): void {
   const origin = e.origin ? e.origin.slice(0, MAX_ORIGIN_LENGTH) : null;
-  // 한 줄로 묶는 것: 거부된 요청, 그리고 물건 목록 읽기(확장이 팝업을 열 때마다 부른다). 가격 저장은 건마다 남긴다.
-  if (e.outcome !== "OK" || e.endpoint === "items") {
-    const last = db.select().from(importEvents).orderBy(desc(importEvents.id)).limit(1).get();
-    if (last && last.endpoint === e.endpoint && last.outcome === e.outcome && last.status === e.status && (last.origin ?? null) === origin) {
-      db.update(importEvents)
-        .set({ count: sql`${importEvents.count} + 1`, at: sql`(datetime('now'))` })
-        .where(eq(importEvents.id, last.id))
-        .run();
-      return;
+  db.transaction(tx => {
+    // 한 줄로 묶는 것: 거부된 요청, 그리고 물건 목록 읽기(확장이 팝업을 열 때마다 부른다). 가격 저장은 건마다 남긴다.
+    if (e.outcome !== "OK" || e.endpoint === "items") {
+      const last = tx.select().from(importEvents).orderBy(desc(importEvents.id)).limit(1).get();
+      if (last && last.endpoint === e.endpoint && last.outcome === e.outcome && last.status === e.status && (last.origin ?? null) === origin) {
+        tx.update(importEvents)
+          .set({ count: sql`${importEvents.count} + 1`, at: sql`(datetime('now'))` })
+          .where(eq(importEvents.id, last.id))
+          .run();
+        return;
+      }
     }
-  }
-  db.insert(importEvents)
-    .values({
-      endpoint: e.endpoint,
-      outcome: e.outcome,
-      status: e.status,
-      route: e.route ?? null,
-      origin,
-      itemId: e.itemId ?? null,
-      imported: e.imported ?? null,
-      rejected: e.rejected ?? null,
-    })
-    .run();
-  db.run(sql`delete from import_events where id <= (select max(id) from import_events) - ${MAX_IMPORT_EVENTS}`);
+    tx.insert(importEvents)
+      .values({
+        endpoint: e.endpoint,
+        outcome: e.outcome,
+        status: e.status,
+        route: e.route ?? null,
+        origin,
+        itemId: e.itemId ?? null,
+        imported: e.imported ?? null,
+        rejected: e.rejected ?? null,
+      })
+      .run();
+    tx.run(sql`delete from import_events where id <= (select max(id) from import_events) - ${MAX_IMPORT_EVENTS}`);
+  }, { behavior: "immediate" });
 }
 
 /** 최근 것부터. */
@@ -69,8 +71,19 @@ export function listImportEvents(db: Db, limit = 50) {
   return db.select().from(importEvents).orderBy(desc(importEvents.id)).limit(limit).all();
 }
 
-export function clearImportEvents(db: Db): void {
-  db.delete(importEvents).run();
+/** 새 요청은 행을 추가하거나 마지막 행의 횟수를 늘린다. */
+export function importLogRevision(latest: { id: number; count: number } | undefined): string {
+  return latest ? `${latest.id}:${latest.count}` : "";
+}
+
+export function clearImportEvents(db: Db, reviewedRevision: string): boolean {
+  if (!reviewedRevision) return false;
+  return db.transaction(tx => {
+    const [latest] = listImportEvents(tx, 1);
+    if (reviewedRevision !== importLogRevision(latest)) return false;
+    tx.delete(importEvents).run();
+    return true;
+  }, { behavior: "immediate" });
 }
 
 /** 허용되지 않은 Origin이나 틀린 토큰으로 온 요청 횟수(설정 화면 안내용). */

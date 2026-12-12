@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb, type Db } from "@/lib/db/client";
 import { authorizeImport, generateImportToken } from "@/lib/import/access";
-import { clearImportEvents, countSuspiciousImportEvents, listImportEvents, MAX_IMPORT_EVENTS, recordImportEvent } from "@/lib/import/events";
+import { clearImportEvents, countSuspiciousImportEvents, importLogRevision, listImportEvents, MAX_IMPORT_EVENTS, recordImportEvent } from "@/lib/import/events";
 
 let tmpDir: string;
 let db: Db;
@@ -56,6 +56,27 @@ describe("가져오기 API 사용 기록", () => {
     expect(JSON.stringify(row)).not.toMatch(/rh_|Bearer|authorization/i);
   });
 
+  it("새 행, 마지막 행의 횟수 증가, 비운 뒤 다시 생긴 기록을 오래된 요청으로 지우지 않는다", () => {
+    const read = { endpoint: "items", outcome: "OK", status: 200 } as const;
+    const latest = () => importLogRevision(listImportEvents(db, 1)[0]);
+    recordImportEvent(db, read);
+    const first = latest();
+    recordImportEvent(db, read);
+    expect(clearImportEvents(db, first)).toBe(false);
+    expect(listImportEvents(db)[0]?.count).toBe(2);
+    const grouped = latest();
+    recordImportEvent(db, { endpoint: "prices", outcome: "OK", status: 200 });
+    expect(clearImportEvents(db, grouped)).toBe(false);
+    expect(listImportEvents(db)).toHaveLength(2);
+    const reviewed = latest();
+    expect(clearImportEvents(db, reviewed)).toBe(true);
+    recordImportEvent(db, read);
+    expect(clearImportEvents(db, reviewed)).toBe(false);
+    expect(clearImportEvents(db, first)).toBe(false);
+    expect(clearImportEvents(db, "")).toBe(false);
+    expect(listImportEvents(db)).toHaveLength(1);
+  });
+
   it("정해 둔 줄 수를 넘으면 오래된 것부터 지우고, 비우기로 모두 지운다", () => {
     for (let i = 0; i < MAX_IMPORT_EVENTS + 20; i++) {
       recordImportEvent(db, { endpoint: "prices", outcome: "OK", status: 200, route: "EXTERNAL", itemId: i, imported: 1, rejected: 0 });
@@ -64,7 +85,7 @@ describe("가져오기 API 사용 기록", () => {
     expect(all).toHaveLength(MAX_IMPORT_EVENTS);
     expect(all[0]!.itemId).toBe(MAX_IMPORT_EVENTS + 19);
     expect(all.at(-1)!.itemId).toBe(20);
-    clearImportEvents(db);
+    expect(clearImportEvents(db, importLogRevision(all[0]))).toBe(true);
     expect(listImportEvents(db)).toHaveLength(0);
     expect(countSuspiciousImportEvents(db)).toBe(0);
   });

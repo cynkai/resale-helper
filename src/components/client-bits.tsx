@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   changeImportTokenAction,
+  clearImportEventsAction,
   saveExtensionIdAction,
   createSnapshotAction,
   checkSnapshotAction,
@@ -615,6 +616,23 @@ export function TimeValueForm({ initial, isDemo }: { initial: number | null; isD
           {state.message}
         </span>
       </div>
+    </form>
+  );
+}
+
+export function ImportLogClearForm({ revision }: { revision: string }) {
+  const [message, action, pending] = useActionState(clearImportEventsAction, "");
+  return (
+    <form action={action}>
+      {revision ? (
+        <>
+          <input type="hidden" name="reviewedRevision" value={revision} />
+          <ConfirmSubmit disabled={pending} message="보관 중인 가져오기 API 사용 기록을 모두 지울까요?" className="btn-danger px-2 py-1 text-xs">
+            기록 비우기
+          </ConfirmSubmit>
+        </>
+      ) : null}
+      {message ? <p role="status" className="mt-1">{message}</p> : null}
     </form>
   );
 }

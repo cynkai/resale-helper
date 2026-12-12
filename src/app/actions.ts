@@ -896,9 +896,10 @@ export async function changeImportTokenAction(_prev: ImportTokenState, fd: FormD
 }
 
 /** 가져오기 API 사용 기록을 비운다. */
-export async function clearImportEventsAction(): Promise<void> {
-  clearImportEvents(getDb());
+export async function clearImportEventsAction(_prev: string, fd: FormData): Promise<string> {
+  const cleared = clearImportEvents(getDb(), s(fd, "reviewedRevision"));
   revalidatePath("/settings");
+  return cleared ? "사용 기록을 비웠습니다." : "사용 기록이 바뀌어 비우지 않았습니다. 최신 기록을 확인해 주세요.";
 }
 
 // ---- 백업 사본 ----
