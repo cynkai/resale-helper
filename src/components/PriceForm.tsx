@@ -6,7 +6,7 @@ import { EditConflictNotice } from "./EditConflictNotice";
 import { Field } from "./ui";
 import { suggestFromUrl } from "@/lib/domain/url-suggest";
 import { priceViewParams, withPriceView, type PriceView } from "@/lib/domain/price-view";
-import { itemDetailHref, priceEditHref } from "@/lib/domain/next-step";
+import { itemDetailHref, priceEditHref, withInventoryList } from "@/lib/domain/next-step";
 import {
   BUNDLE_LABEL,
   BUNDLE_TYPES,
@@ -23,6 +23,7 @@ const MANUAL_TYPES: PriceType[] = ["ASKING", "SOLD_LISTING", "BUYBACK_QUOTE", "U
 
 export function PriceForm({
   itemId,
+  targetRevision,
   priceId,
   editRevision,
   initial,
@@ -32,6 +33,7 @@ export function PriceForm({
   view,
 }: {
   itemId: number;
+  targetRevision: string;
   priceId?: number;
   editRevision?: string;
   initial: Record<string, string>;
@@ -42,7 +44,13 @@ export function PriceForm({
   view: PriceView;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(savePriceAction, {});
-  const [openedRevision] = useState(editRevision);
+  // 자바스크립트 없이 오류 화면을 다시 열어도 제출했던 물건과 가격의 확인값을 유지한다.
+  const [opened] = useState(() => state.values
+    ? { targetRevision: state.values.targetRevision ?? "", editRevision: state.values.editRevision ?? "" }
+    : { targetRevision, editRevision });
+  const latestPath = priceId === undefined
+    ? withInventoryList(`/items/${itemId}/prices/new`, listQuery)
+    : priceEditHref(itemId, priceId, listQuery);
   const v = state.values ?? initial;
   const e = state.errors ?? {};
   const [type, setType] = useState(v.priceType ?? "ASKING");
@@ -87,16 +95,17 @@ export function PriceForm({
   return (
     <form action={action} onSubmitCapture={(ev) => fillFromUrl(ev.currentTarget)} className="space-y-4" noValidate key={key}>
       <input type="hidden" name="itemId" value={itemId} />
+      <input type="hidden" name="targetRevision" value={opened.targetRevision} />
       {listQuery ? <input type="hidden" name="list" value={listQuery} /> : null}
       {Array.from(priceViewParams(view), ([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
       {priceId !== undefined ? (
         <>
           <input type="hidden" name="priceId" value={priceId} />
-          <input type="hidden" name="editRevision" value={openedRevision ?? ""} />
+          <input type="hidden" name="editRevision" value={opened.editRevision ?? ""} />
         </>
       ) : null}
-      {state.stale && state.message && priceId !== undefined ? (
-        <EditConflictNotice message={state.message} href={withPriceView(priceEditHref(itemId, priceId, listQuery), view)} />
+      {state.stale && state.message ? (
+        <EditConflictNotice message={state.message} href={withPriceView(latestPath, view)} />
       ) : state.message ? (
         <p role="alert" className="warn">
           {state.message}
@@ -292,7 +301,7 @@ export function PriceForm({
           {pending ? "저장 중…" : "가격 자료 저장"}
         </button>
         {priceId === undefined ? (
-          <button type="submit" name="again" value="1" className="btn" disabled={pending}>
+          <button type="submit" name="again" value="1" className="btn" disabled={pending || state.stale}>
             저장하고 하나 더 추가
           </button>
         ) : null}

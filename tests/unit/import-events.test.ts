@@ -48,6 +48,14 @@ describe("가져오기 API 사용 기록", () => {
     expect(countSuspiciousImportEvents(db)).toBe(6);
   });
 
+  it("변경된 물건에 대한 저장 보류 기록은 같은 번호끼리만 합친다", () => {
+    for (const itemId of [3, 3, 4]) {
+      recordImportEvent(db, { endpoint: "prices", outcome: "ITEM_CHANGED", status: 409, route: "EXTERNAL", itemId });
+    }
+    expect(listImportEvents(db).map(row => [row.itemId, row.count])).toEqual([[4, 1], [3, 2]]);
+    expect(countSuspiciousImportEvents(db)).toBe(0);
+  });
+
   it("토큰이나 요청 내용을 담을 칸이 없고, Origin은 길이를 자른다", () => {
     recordImportEvent(db, { endpoint: "prices", outcome: "BAD_TOKEN", status: 401, origin: `https://${"a".repeat(500)}.example` });
     const row = listImportEvents(db)[0]!;

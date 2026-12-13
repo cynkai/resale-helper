@@ -508,6 +508,7 @@ describe("물건 검색", () => {
       category: "CONSOLE",
       condition: "GOOD",
       status: "OWNED",
+      targetRevision: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
   });
 });

@@ -236,11 +236,9 @@ export async function duplicateItemAction(fd: FormData): Promise<void> {
 // ---- 가격 자료 ----
 
 export async function savePriceAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const db = getDb();
   const itemId = intId(s(fd, "itemId"));
-  const isDemo = await isDemoMode();
-  const item = itemId === null ? undefined : repo.getItem(db, isDemo, itemId);
-  if (!item) return { values: values(fd), message: "물건을 찾을 수 없어 저장하지 않았습니다. 현재 사용 모드를 확인해 주세요. 휴지통에 있다면 물건을 되살린 뒤 다시 저장해 주세요. 완전히 삭제했다면 입력 내용을 복사해 새 물건의 자료로 등록해 주세요." };
+  const missing = "물건을 찾을 수 없어 저장하지 않았습니다. 현재 사용 모드를 확인해 주세요. 휴지통에 있다면 물건을 되살린 뒤 다시 저장해 주세요. 완전히 삭제했다면 입력 내용을 복사해 새 물건의 자료로 등록해 주세요.";
+  if (itemId === null) return { values: values(fd), message: missing };
   const raw: PriceInputRaw = {};
   for (const f of PRICE_FIELDS) raw[f] = s(fd, f);
   // 폼에서 온 자료는 항상 직접 입력(MANUAL)이다. 클라이언트가 보낸 경로 값은 믿지 않는다.
@@ -253,12 +251,15 @@ export async function savePriceAction(_prev: FormState, fd: FormData): Promise<F
   if (priceId === null && (priceIdRaw !== "" || editRevision !== "")) {
     return { values: values(fd), message: "수정할 가격 자료를 찾을 수 없어 저장하지 않았습니다." };
   }
-  const saved =
-    priceId !== null
-      ? repo.updatePrice(db, item, priceId, result.value, editRevision)
-      : repo.insertPrice(db, item, result.value, "MANUAL");
+  const saved = repo.saveManualPrice(getDb(), {
+    itemId, isDemo: await isDemoMode(), targetRevision: s(fd, "targetRevision"), priceId, editRevision,
+  }, result.value);
   if (!saved.ok) {
     switch (saved.reason) {
+      case "ITEM_MISSING":
+        return { values: values(fd), message: missing };
+      case "ITEM_CHANGED":
+        return { stale: true, message: "비교할 물건 정보가 바뀌어 가격 자료를 저장하지 않았습니다. 입력한 내용은 이 화면에 남아 있습니다. 최신 물건 정보를 확인해 주세요.", values: values(fd) };
       case "NOT_FOUND":
         return { values: values(fd), message: "가격 자료를 찾을 수 없어 저장하지 않았습니다. 휴지통에서 자료를 되살린 뒤 다시 저장해 주세요. 완전히 삭제했다면 입력 내용을 복사해 새 자료로 등록해 주세요." };
       case "CHANGED":
@@ -276,16 +277,16 @@ export async function savePriceAction(_prev: FormState, fd: FormData): Promise<F
         return saved satisfies never;
     }
   }
-  revalidatePath(`/items/${item.id}`);
+  revalidatePath(`/items/${itemId}`);
   // "저장하고 하나 더": 같은 출처의 매물을 연달아 넣을 때 유형·출처·통화만 이어 준다(금액과 매물 번호는 이어 주지 않는다).
   const { listQuery } = inventoryListContext(s(fd, "list"));
   const view = readPriceView({ days: s(fd, "days"), sort: s(fd, "sort"), hide: s(fd, "hide") });
   if (priceId === null && s(fd, "again") === "1") {
     const q = new URLSearchParams({ saved: "1", type: result.value.priceType, source: result.value.sourceName, currency: result.value.currency });
     if (listQuery) q.set("list", listQuery);
-    redirect(withPriceView(`/items/${item.id}/prices/new?${q}`, view));
+    redirect(withPriceView(`/items/${itemId}/prices/new?${q}`, view));
   }
-  redirect(`${withPriceView(itemDetailHref(item.id, listQuery), view)}#prices`);
+  redirect(`${withPriceView(itemDetailHref(itemId, listQuery), view)}#prices`);
 }
 
 export async function deletePriceAction(_prev: FormState, fd: FormData): Promise<FormState> {

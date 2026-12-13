@@ -6,7 +6,7 @@ import { desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { importEvents } from "../db/schema";
 
-export const IMPORT_OUTCOMES = ["OK", "DENIED_ORIGIN", "DISABLED", "BAD_TOKEN", "BAD_REQUEST"] as const;
+export const IMPORT_OUTCOMES = ["OK", "DENIED_ORIGIN", "DISABLED", "BAD_TOKEN", "BAD_REQUEST", "ITEM_CHANGED"] as const;
 export type ImportOutcome = (typeof IMPORT_OUTCOMES)[number];
 
 export const IMPORT_OUTCOME_LABEL: Record<ImportOutcome, string> = {
@@ -15,6 +15,7 @@ export const IMPORT_OUTCOME_LABEL: Record<ImportOutcome, string> = {
   DISABLED: "거부: 토큰 없음(API 꺼짐)",
   BAD_TOKEN: "거부: 토큰 틀림",
   BAD_REQUEST: "거부: 요청 형식·크기",
+  ITEM_CHANGED: "보류: 대상 물건 정보 변경",
 };
 
 /** 남겨 두는 줄 수. 넘으면 오래된 것부터 지운다(거부된 요청이 쏟아져도 DB가 계속 커지지 않게). */
@@ -42,7 +43,8 @@ export function recordImportEvent(db: Db, e: ImportEventInput): void {
     // 한 줄로 묶는 것: 거부된 요청, 그리고 물건 목록 읽기(확장이 팝업을 열 때마다 부른다). 가격 저장은 건마다 남긴다.
     if (e.outcome !== "OK" || e.endpoint === "items") {
       const last = tx.select().from(importEvents).orderBy(desc(importEvents.id)).limit(1).get();
-      if (last && last.endpoint === e.endpoint && last.outcome === e.outcome && last.status === e.status && (last.origin ?? null) === origin) {
+      if (last && last.endpoint === e.endpoint && last.outcome === e.outcome && last.status === e.status
+        && last.itemId === (e.itemId ?? null) && (last.origin ?? null) === origin) {
         tx.update(importEvents)
           .set({ count: sql`${importEvents.count} + 1`, at: sql`(datetime('now'))` })
           .where(eq(importEvents.id, last.id))

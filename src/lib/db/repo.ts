@@ -141,19 +141,17 @@ export function listItems(db: Db, isDemo: boolean, f: ItemFilter = {}) {
 /** 가져오기 대상 선택에 필요한 실제 물건 정보만 최근 수정 순으로 반환한다. */
 export function listImportTargets(db: Db, q: string | number) {
   return db
-    .select({
-      id: items.id,
-      name: items.name,
-      identifier: items.identifier,
-      category: items.category,
-      condition: items.condition,
-      status: items.status,
-    })
+    .select()
     .from(items)
     .where(and(live(false), typeof q === "number" ? eq(items.id, q) : itemSearch(q, basicItemSearchColumns)))
     .orderBy(desc(items.updatedAt), desc(items.id))
     .limit(50)
-    .all();
+    .all()
+    .map(item => ({
+      id: item.id, name: item.name, identifier: item.identifier,
+      category: item.category, condition: item.condition, status: item.status,
+      targetRevision: priceTargetRevision(item),
+    }));
 }
 
 export function getItem(db: Db, isDemo: boolean, id: number): Item | undefined {
@@ -346,6 +344,15 @@ export function listAllItems(db: Db, isDemo: boolean): Item[] {
 
 // ---- 가격 자료 ----
 
+/** 매물과 대조할 물건의 특성만 확인한다. 메모·구입가·판매 진행 상황은 가격 자료 입력과 무관하다. */
+export function priceTargetRevision(item: Item): string {
+  const target = editFields(item, [
+    "category", "name", "identifier", "condition", "components", "defects",
+    "author", "publisher", "edition", "hasWriting", "hasUnderline", "hasDamage", "hasSupplement",
+  ]);
+  return createHash("sha256").update(JSON.stringify(["price-target", item.isDemo, item.id, target])).digest("hex");
+}
+
 /** 휴지통에 없는 가격 자료. 비교·점검·내보내기 등 자료를 읽는 곳은 모두 이 조건을 쓴다. */
 const livePrice = isNull(priceRecords.deletedAt);
 
@@ -403,6 +410,21 @@ export function insertPrice(db: Db, item: Item, v: ValidPriceInput, route: Input
 export type UpdatePriceResult = SaveResult
   | { readonly ok: false; readonly reason: "NOT_FOUND" }
   | { readonly ok: false; readonly reason: "CHANGED" };
+
+type ManualPriceTarget = { itemId: number; isDemo: boolean; targetRevision: string; priceId: number | null; editRevision: string };
+type ManualPriceResult = UpdatePriceResult | { ok: false; reason: "ITEM_MISSING" | "ITEM_CHANGED" };
+
+/** 물건을 확인한 시점부터 가격 및 이력 저장까지 하나의 쓰기 트랜잭션으로 처리한다. */
+export function saveManualPrice(db: Db, target: ManualPriceTarget, value: ValidPriceInput): ManualPriceResult {
+  return db.transaction((tx): ManualPriceResult => {
+    const item = getItem(tx, target.isDemo, target.itemId);
+    if (!item) return { ok: false, reason: "ITEM_MISSING" };
+    if (priceTargetRevision(item) !== target.targetRevision) return { ok: false, reason: "ITEM_CHANGED" };
+    return target.priceId === null
+      ? insertPrice(tx, item, value, "MANUAL")
+      : updatePrice(tx, item, target.priceId, value, target.editRevision);
+  }, { behavior: "immediate" });
+}
 
 const priceEditFields = PRICE_FIELDS.map((field) => {
   if (field === "amount") return "amountMinor";

@@ -283,6 +283,9 @@ describe("앱 화면 링크", () => {
 describe("지난번에 고른 물건", () => {
   it("번호와 이름이 올바를 때만 쓰고, 이름은 다듬어 200자까지", () => {
     expect(parseLastItem({ id: 3, label: " 전공책 " })).toEqual({ id: 3, label: "전공책" });
+    const targetRevision = "a".repeat(64);
+    expect(parseLastItem({ id: 3, label: "전공책", targetRevision })).toEqual({ id: 3, label: "전공책", targetRevision });
+    expect(parseLastItem({ id: 3, label: "전공책", targetRevision: "손상됨" })).toBeNull();
     expect(parseLastItem({ id: 3, label: "가".repeat(300) })!.label).toHaveLength(200);
     for (const bad of [null, undefined, "3", { id: "3", label: "a" }, { id: 0, label: "a" }, { id: 1.5, label: "a" }, { id: 3, label: "  " }, { id: 3 }])
       expect(parseLastItem(bad)).toBeNull();

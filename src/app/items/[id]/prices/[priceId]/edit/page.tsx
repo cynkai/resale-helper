@@ -2,13 +2,14 @@ import { notFound } from "next/navigation";
 import { PriceForm } from "@/components/PriceForm";
 import { getDb } from "@/lib/db/client";
 import { inventoryListContext } from "@/lib/db/inventory";
-import { getItem, getPrice, listSourceNames, priceEditRevision } from "@/lib/db/repo";
+import { getItem, getPrice, listSourceNames, priceEditRevision, priceTargetRevision } from "@/lib/db/repo";
 import { fxRateToPlain } from "@/lib/domain/fx";
 import { minorToPlain } from "@/lib/domain/money";
 import { readPriceView, withPriceView } from "@/lib/domain/price-view";
 import { itemDetailHref } from "@/lib/domain/next-step";
 import { isDemoMode } from "@/lib/mode";
 import { itemTitle } from "../../../meta";
+import { PriceTarget } from "../../PriceTarget";
 
 export function generateMetadata({ params }: { params: Promise<{ id: string; priceId: string }> }) {
   return itemTitle(params, "가격 자료 수정");
@@ -42,8 +43,13 @@ export default async function EditPricePage({
       {price.priceType === "VERIFIED_SALE" ? (
         <p className="warn">검증된 체결가는 직접 수정할 수 없습니다. 저장하려면 다른 유형을 골라야 합니다.</p>
       ) : null}
+      <PriceTarget item={item} />
       <div className="card">
-        <PriceForm key={price.id} itemId={item.id} priceId={price.id} listQuery={listQuery} view={view} editRevision={priceEditRevision(price)} initial={initial} sourceNames={listSourceNames(db, demo)} />
+        <PriceForm
+          key={price.id} itemId={item.id} priceId={price.id} listQuery={listQuery} view={view}
+          targetRevision={priceTargetRevision(item)} editRevision={priceEditRevision(price)}
+          initial={initial} sourceNames={listSourceNames(db, demo)}
+        />
       </div>
     </div>
   );

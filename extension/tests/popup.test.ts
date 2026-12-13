@@ -556,6 +556,50 @@ it.each(["rejected", "unknown"])("저장이 %s 상태면 수정한 초안을 계
   expect(sourceField("memo").value).toBe("저장할 메모");
 });
 
+it("지난번에 골랐던 물건이 바뀌면 초안을 지키고 최신 물건으로 구성품을 다시 확인한다", async () => {
+  const first = "1".repeat(64);
+  const latest = "2".repeat(64);
+  const lookup = async (targetRevision: string) => {
+    request.mockResolvedValueOnce(Response.json({ items: [{ id: 8, name: "기기", targetRevision }] }));
+    button("findItems")?.click();
+    await vi.waitFor(() => expect(radio()?.value).toBe("8"));
+    radio()?.click();
+  };
+  const saved = () => Response.json({ imported: 1, rejected: 0, results: [{ index: 0, ok: true, id: 12 }] });
+  await lookup(first);
+  prepareSave();
+  request.mockResolvedValueOnce(saved());
+  button("save")?.click();
+  await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 8, label: "기기", targetRevision: first }));
+  expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body)).targetRevision).toBe(first);
+
+  await readSourceFixture();
+  changeField("componentsMatch", "YES");
+  changeField("memo", "남길 내용");
+  document.querySelector<HTMLInputElement>("#confirm")!.checked = true;
+  request.mockResolvedValueOnce(Response.json({ code: "ITEM_CHANGED" }, { status: 409 }));
+  button("save")?.click();
+  await vi.waitFor(() => expect(document.getElementById("message")?.textContent).toContain("물건 정보가 바뀌어"));
+  expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toMatchObject({ itemId: 8, targetRevision: first });
+  expect(radio()).toBeNull();
+  expect(sourceField("componentsMatch").value).toBe("");
+  expect(sourceField("memo").value).toBe("남길 내용");
+  expect(sourceField("amount").value).toBe("30000");
+  expect(document.querySelector<HTMLInputElement>("#confirm")?.checked).toBe(false);
+  await lookup(latest);
+  button("save")?.click();
+  await setImmediate();
+  expect(request).toHaveBeenCalledTimes(4);
+  changeField("componentsMatch", "NO");
+  document.querySelector<HTMLInputElement>("#confirm")!.click();
+  request.mockResolvedValueOnce(saved());
+  button("save")?.click();
+  await vi.waitFor(() => expect(storage.lastItem).toEqual({ id: 8, label: "기기", targetRevision: latest }));
+  expect(JSON.parse(String(request.mock.calls[4]?.[1]?.body))).toMatchObject({
+    itemId: 8, targetRevision: latest, records: [{ amount: "30000", components_match: "NO", memo: "남길 내용" }],
+  });
+});
+
 it("저장 대상이 없어졌다면 가격 초안을 보존하고 새 물건과 구성을 다시 확인한다", async () => {
   await readSourceFixture();
   changeField("bundleType", "BUNDLE");

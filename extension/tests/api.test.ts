@@ -74,6 +74,16 @@ it.each([
 });
 
 
+it.each(["", 42, "z".repeat(64), null])("잘못된 대상 확인값 %j을 확인값 없는 검색으로 처리하지 않는다", async targetRevision => {
+  request.mockResolvedValueOnce(Response.json({ items: [{ id: 7, name: "기기", targetRevision }] }));
+  await expect(searchItems("fixture", "#7")).rejects.toThrow("목록 응답");
+});
+
+it("물건 변경과 저장 성공이 함께 보고되면 자동으로 재선택을 유도하지 않는다", async () => {
+  request.mockResolvedValueOnce(Response.json({ code: "ITEM_CHANGED", imported: 1 }, { status: 409 }));
+  await expect(importOne("fixture", 7, {})).rejects.toMatchObject({ name: "SaveOutcomeUnknown" });
+});
+
 it("번호 검색은 전용 조회로 보내며 일치하는 한 물건만 반환한다", async () => {
   request.mockResolvedValueOnce(Response.json({ items: [{ id: 7, name: "같은 게임기", identifier: null }] }));
   await expect(searchItems("fixture", " #007 ")).resolves.toEqual([{ id: 7, name: "같은 게임기", identifier: null }]);

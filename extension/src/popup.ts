@@ -1,5 +1,5 @@
 // 팝업. 모든 동작은 사용자의 클릭에서만 시작한다(백그라운드 스크립트·콘텐츠 스크립트 없음).
-import { APP_ORIGIN, AppError, MissingImportTarget, SaveOutcomeUnknown, editUrl, importOne, searchItems } from "./api";
+import { APP_ORIGIN, AppError, ChangedImportTarget, MissingImportTarget, SaveOutcomeUnknown, editUrl, importOne, searchItems } from "./api";
 import { suggestFromUrl } from "../../src/lib/domain/url-suggest";
 import { parseAmount } from "../../src/lib/domain/money";
 import { CONDITION_LABEL, ITEM_STATUS_LABEL } from "../../src/lib/domain/types";
@@ -131,13 +131,14 @@ function updatePreviewSource(): void {
   say("원문 URL이 바뀌었습니다. 새 매물의 가격·유형과 직접 입력한 값을 다시 확인해 주세요.");
 }
 
-function itemRadio(id: number, name: string, detail: string): HTMLLabelElement {
+function itemRadio(id: number, name: string, detail: string, targetRevision?: string): HTMLLabelElement {
   const label = document.createElement("label");
   const radio = document.createElement("input");
   radio.type = "radio";
   radio.name = "item";
   radio.value = String(id);
   radio.dataset.label = name;
+  if (targetRevision) radio.dataset.targetRevision = targetRevision;
   label.append(radio, document.createTextNode(`#${id} · ${name}${detail}`));
   return label;
 }
@@ -146,7 +147,7 @@ function itemRadio(id: number, name: string, detail: string): HTMLLabelElement {
 async function showLastItem(revision: number): Promise<void> {
   const last = parseLastItem((await chrome.storage.local.get(LAST_ITEM_KEY))[LAST_ITEM_KEY]);
   if (!last || revision !== itemRevision || missingItems.has(last.id)) return;
-  $("items").replaceChildren(itemRadio(last.id, last.label, " — 지난번에 고른 물건"));
+  $("items").replaceChildren(itemRadio(last.id, last.label, " — 지난번에 고른 물건", last.targetRevision));
 }
 
 async function findItems(): Promise<void> {
@@ -165,7 +166,7 @@ async function findItems(): Promise<void> {
         const name = it.identifier ? `${it.name} (${it.identifier})` : it.name;
         const status = it.status ? ` · ${ITEM_STATUS_LABEL[it.status]}` : "";
         const condition = it.condition ? ` · ${CONDITION_LABEL[it.condition]}` : "";
-        return itemRadio(it.id, name, status + condition);
+        return itemRadio(it.id, name, status + condition, it.targetRevision);
       }),
     );
     if (items.length === 0) {
@@ -205,6 +206,7 @@ async function save(ev: Event): Promise<void> {
     if (!($("confirm") as HTMLInputElement).checked) return say("내용을 페이지와 대조해 확인했다고 표시해 주세요.", "error");
 
     say("저장 중입니다. 결과가 나올 때까지 기다려 주세요.");
+    const { targetRevision } = picked.dataset;
     const row = await importOne(
       token,
       Number(picked.value),
@@ -221,6 +223,7 @@ async function save(ev: Event): Promise<void> {
         componentsMatch: v("componentsMatch"),
         checkedDate: v("checkedDate"),
       }),
+      targetRevision,
     );
     if (revision !== itemRevision) return;
     if (row.ok) {
@@ -228,9 +231,9 @@ async function save(ev: Event): Promise<void> {
       $<HTMLInputElement>("confirm").checked = false;
       const link = { href: `${APP_ORIGIN}/items/${picked.value}#price-${row.id}`, label: "앱에서 저장한 가격 자료 열기" };
       say("저장했습니다.", "ok", link);
-      // 같은 물건에 매물을 이어 담을 때 다시 찾지 않도록, 고른 물건의 번호와 이름만 기억한다.
+      // 지난번 물건을 다시 골라도 당시 확인한 대상과 비교한다.
       const label = picked.dataset.label ?? "";
-      const last: LastItem = { id: Number(picked.value), label };
+      const last: LastItem = { id: Number(picked.value), label, ...(targetRevision && { targetRevision }) };
       const [remembered] = await Promise.allSettled([chrome.storage.local.set({ [LAST_ITEM_KEY]: last })]);
       if (remembered.status === "rejected" && revision === itemRevision) {
         say("저장했습니다. 다만 지난번 물건을 기억하지 못했습니다. 다음에는 물건을 다시 찾아 주세요.", "ok", link);
@@ -242,7 +245,7 @@ async function save(ev: Event): Promise<void> {
     }
   } catch (e) {
     if (revision !== itemRevision) return;
-    if (e instanceof MissingImportTarget && picked) {
+    if ((e instanceof MissingImportTarget || e instanceof ChangedImportTarget) && picked) {
       missingItems.add(Number(picked.value));
       clearItemChoices();
       say(e.message, "error");

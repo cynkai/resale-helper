@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "@/lib/db/client";
 import {
   createItem, deletePrice, deleteSaleResult, getItem, getPrice, insertPrice, itemEditRevision,
-  listPriceHistory, priceEditRevision, recheckPrice, restoreItem, restorePrice, setPriceIncluded, trashItem,
+  listPriceHistory, listPrices, priceEditRevision, priceTargetRevision, recheckPrice, restoreItem, restorePrice,
+  saveManualPrice, setPriceIncluded, trashItem,
   updateItem, updatePrice, upsertSaleResult,
 } from "@/lib/db/repo";
 import { items, priceRecords, type Item } from "@/lib/db/schema";
@@ -34,16 +35,72 @@ function newItem() {
   return getItem(first.db, false, createItem(first.db, false, input.value))!;
 }
 
-function newPrice(item: Item) {
+function priceInput() {
   const input = validatePriceInput({ priceType: "ASKING", amount: "10000", sourceName: "장터", checkedDate: "2026-11-01" },
     { route: "MANUAL", today: "2026-11-29" });
   if (!input.ok) throw new Error("가격 테스트 입력 오류");
-  const saved = insertPrice(first.db, item, input.value, "MANUAL");
+  return input.value;
+}
+
+function newPrice(item: Item) {
+  const saved = insertPrice(first.db, item, priceInput(), "MANUAL");
   if (!saved.ok) throw new Error("가격 테스트 자료 생성 실패");
   return getPrice(first.db, item.id, saved.id)!;
 }
 
 describe("수정 폼의 원본 확인", () => {
+  it("가격 비교 대상은 번호·모드와 상품 식별정보, 구성·하자와 도서 세부 상태까지 구분한다", () => {
+    const item = newItem();
+    const original = priceTargetRevision(item);
+    const changes: Partial<Item>[] = [
+      { id: item.id + 1 }, { isDemo: true }, { category: "CONSOLE" }, { name: "새 이름" },
+      { identifier: "9780306406157" }, { condition: "FAIR" }, { components: "해설집" }, { defects: "표지 손상" },
+      { author: "저자" }, { publisher: "출판사" }, { edition: "2판" }, { hasWriting: "NO" },
+      { hasUnderline: "YES" }, { hasDamage: "NO" }, { hasSupplement: "YES" },
+    ];
+    for (const change of changes) {
+      expect(priceTargetRevision({ ...item, ...change }), JSON.stringify(change)).not.toBe(original);
+    }
+  });
+
+  it("물건의 판본이 바뀌면 같은 초에도 가격을 추가하거나 수정하지 않고 이전 금액 이력도 보존한다", () => {
+    const item = newItem();
+    const price = newPrice(item);
+    const target = { itemId: item.id, isDemo: false, targetRevision: priceTargetRevision(item), priceId: null, editRevision: "" };
+    const edit = { ...target, priceId: price.id, editRevision: priceEditRevision(price) };
+    const next = { ...priceInput(), amountMinor: 15000 };
+    second.db.update(items).set({ edition: "개정 2판" }).where(eq(items.id, item.id)).run();
+    const latest = getItem(first.db, false, item.id)!;
+    expect(latest.updatedAt).toBe(item.updatedAt);
+    for (const form of [target, edit]) {
+      expect(saveManualPrice(first.db, form, next)).toEqual({ ok: false, reason: "ITEM_CHANGED" });
+    }
+    expect(listPrices(second.db, item.id)).toEqual([price]);
+    expect(listPriceHistory(second.db, item.id).size).toBe(0);
+
+    const reviewed = { ...edit, targetRevision: priceTargetRevision(latest) };
+    expect(saveManualPrice(first.db, reviewed, next)).toEqual({ ok: true, id: price.id });
+    expect(saveManualPrice(first.db, reviewed, priceInput())).toEqual({ ok: false, reason: "CHANGED" });
+    expect(listPriceHistory(second.db, item.id).get(price.id)?.map(row => row.amountMinor)).toEqual([10000]);
+    expect(getPrice(second.db, item.id, price.id)?.amountMinor).toBe(15000);
+  });
+
+  it("대상 확인값이 없거나 다른 물건·모드·휴지통이면 저장하지 않고, 복원 후 판매 상태나 구입가만 바뀌면 허용한다", () => {
+    const item = newItem();
+    const target = { itemId: item.id, isDemo: false, targetRevision: priceTargetRevision(item), priceId: null, editRevision: "" };
+    const input = priceInput();
+    for (const change of [{ targetRevision: "" }, { itemId: newItem().id }]) {
+      expect(saveManualPrice(first.db, { ...target, ...change }, input)).toEqual({ ok: false, reason: "ITEM_CHANGED" });
+    }
+    expect(saveManualPrice(first.db, { ...target, isDemo: true }, input)).toEqual({ ok: false, reason: "ITEM_MISSING" });
+    trashItem(second.db, false, item.id);
+    expect(saveManualPrice(first.db, target, input)).toEqual({ ok: false, reason: "ITEM_MISSING" });
+    restoreItem(second.db, false, item.id);
+    updateItem(second.db, false, item.id, { ...item, memo: "보관 중", purchaseAmount: 0, purchaseDate: "2026-10-01", status: "OWNED" });
+    expect(saveManualPrice(first.db, target, input).ok).toBe(true);
+    expect(listPrices(second.db, item.id)).toMatchObject([{ amountMinor: 10000, inputRoute: "MANUAL" }]);
+  });
+
   it("다른 창에서 가격을 다시 확인하면 오래된 메모 수정이 확인일을 되돌리거나 이력을 추가하지 않는다", () => {
     const item = newItem();
     const price = newPrice(item);

@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as client from "@/lib/db/client";
 import { items } from "@/lib/db/schema";
-import { setImportTokenHash } from "@/lib/db/repo";
+import { listPrices, setImportTokenHash } from "@/lib/db/repo";
+import { listImportEvents } from "@/lib/import/events";
+import { importRecords } from "@/lib/import/records";
 import { generateImportToken } from "@/lib/import/access";
 import { GET } from "@/app/api/import/items/route";
+import { POST } from "@/app/api/import/prices/route";
 
 let connection: ReturnType<typeof client.openDb>;
 let token: string;
@@ -32,7 +35,53 @@ it("같은 이름의 최근 50건에 없는 물건도 번호로 정확히 조회
   expect(normal.items.some((row: { id: number }) => row.id === first.id)).toBe(false);
   expect(await request(`id=${first.id}`).json()).toEqual({ items: [{
     id: first.id, name: first.name, identifier: "HEG-001", category: "CONSOLE", condition: "GOOD", status: "OWNED",
+    targetRevision: expect.stringMatching(/^[a-f0-9]{64}$/),
   }] });
+});
+
+const records = ["A", "B"].map(external_id => ({
+  price_type: "ASKING", amount: 15000, source_name: "장터", external_id, checked_date: "2026-01-01", components_match: "YES",
+}));
+
+it("검색 뒤 구성품만 바뀌어도 전송한 모든 행을 보류하고 새로 확인한 자료만 저장한다", async () => {
+  const { db } = connection;
+  const { id: itemId } = db.insert(items).values({
+    category: "CONSOLE", name: "기기", condition: "GOOD", components: "충전기", memo: "보관함",
+  }).returning().get();
+  const list = await request("q=" + encodeURIComponent("기기")).json();
+  const targetRevision = list.items[0].targetRevision;
+  expect(JSON.stringify(list)).not.toMatch(/충전기|보관함/);
+  expect((await request(`id=${itemId}`).json()).items[0].targetRevision).toBe(targetRevision);
+  db.update(items).set({ components: "본체만" }).run();
+  const response = await POST(new Request("http://127.0.0.1:3000/api/import/prices", {
+    method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ itemId, targetRevision, records }),
+  }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ code: "ITEM_CHANGED", error: expect.any(String) });
+  expect(listPrices(db, itemId)).toEqual([]);
+  expect(listImportEvents(db)[0]).toMatchObject({ itemId, status: 409, outcome: "ITEM_CHANGED" });
+  const latest = (await request(`id=${itemId}`).json()).items[0].targetRevision;
+  expect(latest).not.toBe(targetRevision);
+  db.update(items).set({ memo: "서랍", status: "LISTED", purchaseAmount: 45000 }).run();
+  const reviewed = records.map(row => ({ ...row, components_match: "NO" }));
+  const out = importRecords(db, { itemId, targetRevision: latest, records: reviewed }, "EXTERNAL", "2026-01-02");
+  expect(out).toMatchObject({ ok: true, imported: 2 });
+  expect(listPrices(db, itemId).map(row => row.componentsMatch)).toEqual(["NO", "NO"]);
+});
+
+it("형식이 잘못되거나 다른 물건의 확인값인 경우 저장하지 않고, 확인값을 생략한 기존 요청은 지원한다", async () => {
+  const { db } = connection;
+  const row = { category: "CONSOLE", name: "같은 이름", condition: "GOOD" } as const;
+  const [a, b] = db.insert(items).values([row, row]).returning().all();
+  const targetRevision = (await request(`id=${a!.id}`).json()).items[0].targetRevision;
+  const save = (extra: Record<string, unknown>) => importRecords(db, { itemId: b!.id, records, ...extra }, "CLIP", "2026-01-02");
+  for (const value of ["", null, 1, {}, "a".repeat(63), "Z".repeat(64)]) {
+    expect(save({ targetRevision: value })).toMatchObject({ ok: false, status: 400 });
+  }
+  expect(save({ targetRevision })).toMatchObject({ ok: false, status: 409, code: "ITEM_CHANGED" });
+  expect(listPrices(db, b!.id)).toEqual([]);
+  expect(save({})).toMatchObject({ ok: true, imported: 2 });
 });
 
 it("번호로 조회해도 실제 모드의 살아 있는 물건만 반환하고 인증이 필요하다", async () => {

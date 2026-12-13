@@ -1,9 +1,10 @@
 // 로컬 앱(얼마에 팔까)과만 통신한다. 매물 사이트로는 어떤 요청도 보내지 않는다.
 import { CONDITIONS, ITEM_STATUSES, type Condition, type ItemStatus } from "../../src/lib/domain/types";
+import { isTargetRevision } from "./suggest";
 
 export const APP_ORIGIN = "http://127.0.0.1:3000";
 
-export type AppItem = { id: number; name: string; identifier: string | null; condition?: Condition; status?: ItemStatus };
+export type AppItem = { id: number; name: string; identifier: string | null; condition?: Condition; status?: ItemStatus; targetRevision?: string };
 export type RowResult =
   | { readonly index: 0; readonly ok: true; readonly id: number }
   | { readonly index: 0; readonly ok: false; readonly error: string; readonly duplicateOf?: number; readonly changed?: boolean };
@@ -20,6 +21,12 @@ export class MissingImportTarget extends AppError {
   readonly name = "MissingImportTarget";
   constructor() {
     super("연결할 물건을 찾을 수 없어 저장하지 않았습니다. 입력한 가격 자료는 남아 있습니다. 다른 물건을 찾거나 앱에서 물건을 복원한 뒤 다시 골라 주세요.");
+  }
+}
+
+export class ChangedImportTarget extends AppError {
+  constructor() {
+    super("물건 정보가 바뀌어 저장하지 않았습니다. 가격 자료는 남아 있습니다. 물건을 다시 찾아 고른 뒤 구성품을 확인해 주세요.");
   }
 }
 
@@ -79,11 +86,14 @@ async function call(path: string, token: string, init: RequestInit = {}): Promis
   }
   if (!res.ok) {
     if (init.method === "POST" && (res.status < 400 || res.status >= 500)) throw new SaveOutcomeUnknown();
-    if (init.method === "POST" && res.status === 404 && isObject(body)
-      && (body.code === "ITEM_NOT_FOUND" || (body.code === undefined && body.error === "물건을 찾을 수 없습니다."))) {
-      const { imported = 0, rejected = 0, results = [] } = body;
-      if (imported !== 0 || rejected !== 0 || !Array.isArray(results) || results.length > 0) throw new SaveOutcomeUnknown();
-      throw new MissingImportTarget();
+    if (init.method === "POST" && isObject(body)) {
+      const missing = res.status === 404 && (body.code === "ITEM_NOT_FOUND" || (body.code === undefined && body.error === "물건을 찾을 수 없습니다."));
+      const changed = res.status === 409 && body.code === "ITEM_CHANGED";
+      if (missing || changed) {
+        const { imported = 0, rejected = 0, results = [] } = body;
+        if (imported !== 0 || rejected !== 0 || !Array.isArray(results) || results.length > 0) throw new SaveOutcomeUnknown();
+        throw changed ? new ChangedImportTarget() : new MissingImportTarget();
+      }
     }
     const msg = typeof body === "object" && body !== null && "error" in body ? String((body as { error: unknown }).error) : `요청이 거부되었습니다(${res.status}).`;
     throw new AppError(msg);
@@ -104,23 +114,25 @@ export async function searchItems(token: string, q: string): Promise<AppItem[]> 
   return rows.map((item: unknown) => {
     if (!isObject(item) || !isId(item.id) || seen.has(item.id) || typeof item.name !== "string" || !item.name.trim()
       || (item.identifier != null && typeof item.identifier !== "string")) throw new AppError(invalid);
+    if (item.targetRevision !== undefined && !isTargetRevision(item.targetRevision)) throw new AppError(invalid);
     if (id !== null && (item.id !== id || rows.length !== 1)) {
       throw new AppError("앱의 번호 조회 응답을 확인할 수 없습니다. 앱을 최신 버전으로 업데이트한 뒤 다시 찾아 주세요.");
     }
     seen.add(item.id);
     return {
       id: item.id, name: item.name, identifier: item.identifier ?? null,
+      targetRevision: item.targetRevision,
       status: ITEM_STATUSES.find(value => value === item.status),
       condition: CONDITIONS.find(value => value === item.condition),
     };
   });
 }
 
-export async function importOne(token: string, itemId: number, record: Record<string, string>): Promise<RowResult> {
+export async function importOne(token: string, itemId: number, record: Record<string, string>, targetRevision?: string): Promise<RowResult> {
   const body = await call("/api/import/prices", token, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ itemId, records: [record] }),
+    body: JSON.stringify({ itemId, targetRevision, records: [record] }),
   });
   return parseImportResult(body);
 }
