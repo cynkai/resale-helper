@@ -135,10 +135,10 @@ body {
 }
 
 @media screen and (max-width: 639px) {
-  #bulk-items button {
+  #bulk-items :is(button, summary) {
     min-height: 2.75rem;
   }
-  .inventory:not(:has(input[name="itemIds"]:checked)) #bulk-items :is(button[name="op"], .clear-selection) {
+  .inventory:not(:has(input[name="itemIds"]:checked)) #bulk-items :is(button[name="op"], details:has(button[name="op"]), .clear-selection) {
     display: none;
   }
 }

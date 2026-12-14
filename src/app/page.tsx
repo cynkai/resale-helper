@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { scenarioLabel } from "@/lib/domain/scenario";
 import Link from "next/link";
 import { bulkItemsAction, enterDemoAction } from "@/app/actions";
-import { BulkItemsForm, SelectAllToggle } from "@/components/client-bits";
+import { BulkItemsForm, ConfirmSubmit, SelectAllToggle } from "@/components/client-bits";
 import { PhotoImage } from "@/components/PhotoImage";
 import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
@@ -215,9 +215,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
             <button type="submit" name="op" value="OWNED" className="btn px-2 py-1 text-xs">
               보유 중으로 되돌리기
             </button>
-            <button type="submit" name="op" value="TRASH" className="btn-danger px-2 py-1 text-xs">
+            <ConfirmSubmit name="op" value="TRASH" className="btn-danger px-2 py-1 text-xs" selectionName="itemIds"
+              message="고른 물건을 휴지통으로 옮깁니다. 딸린 자료는 그대로 두며 휴지통에서 되살릴 수 있습니다. 계속할까요?">
               휴지통으로
-            </button>
+            </ConfirmSubmit>
           </div>
           <ul className="space-y-2">
             {rows.map(({ item, priceCount, step, openOfferCount, coverPhotoId, revision }) => (

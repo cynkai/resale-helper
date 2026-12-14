@@ -42,3 +42,25 @@ test("다른 탭에서 재발급·폐기하면 이전 토큰의 원문과 복사
   await expect(other.getByRole("button", { name: "토큰 만들기" })).toBeVisible();
   await other.close();
 });
+
+test.describe("기본 폼의 여러 확인 버튼", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("토큰 재발급과 폐기를 모두 펼쳐도 확인한 동작 하나만 제출한다", async ({ page }) => {
+    await page.goto("/settings");
+    const token = page.locator("#import-token");
+    await token.getByRole("button", { name: "토큰 만들기" }).click();
+    await expect(page.getByTestId("token-status")).toContainText("토큰 있음");
+    const generation = token.locator('input[name="tokenGeneration"]');
+    const before = await generation.inputValue();
+    await token.locator("summary").filter({ hasText: "토큰 폐기" }).click();
+    await token.locator("summary").filter({ hasText: "토큰 재발급" }).click();
+    await expect(generation).toHaveValue(before);
+    await token.getByRole("button", { name: "확인 후 토큰 재발급" }).click();
+    await expect(generation).toHaveValue(String(Number(before) + 1));
+    await expect(page.getByTestId("token-status")).toContainText("토큰 있음");
+    await token.locator("summary").filter({ hasText: "토큰 폐기" }).click();
+    await token.getByRole("button", { name: "확인 후 토큰 폐기" }).click();
+    await expect(page.getByTestId("token-status")).toHaveText("토큰 없음");
+  });
+});

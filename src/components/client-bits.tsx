@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
@@ -71,6 +71,7 @@ export function ConfirmSubmit({
   name,
   value,
   disabled,
+  selectionName,
 }: {
   message: string;
   className?: string;
@@ -79,15 +80,41 @@ export function ConfirmSubmit({
   name?: string;
   value?: string;
   disabled?: boolean;
+  /** 일괄 작업에서 빈 선택이면 확인 창 없이 폼의 선택 안내로 보낸다. */
+  selectionName?: string;
 }) {
+  const [ready, setReady] = useState(false);
+  const messageId = useId();
+  const enhance = useCallback((details: HTMLDetailsElement | null) => {
+    // 스크립트가 준비되는 사이에 열었거나 키보드로 이동한 확인란은 그대로 둔다.
+    if (details && !details.open && !details.contains(document.activeElement)) setReady(true);
+  }, []);
+  const style = className ?? "btn-danger";
+  if (!ready && !disabled) {
+    return (
+      <details ref={enhance} suppressHydrationWarning className="min-w-0 max-w-full whitespace-normal">
+        <summary className={`${style} cursor-pointer`}>{children}<span aria-hidden="true">…</span></summary>
+        <div className="mt-2 max-w-sm space-y-2 text-sm">
+          <p id={messageId} className="wrap-anywhere">{message}</p>
+          {/* Enter로 폼을 제출해도 접어 둔 확인 버튼이 기본 동작이 되지 않게 한다. */}
+          <button type="submit" hidden disabled />
+          <button type="submit" name={name} value={value} className={style} aria-describedby={messageId}>
+            확인 후 {children}
+          </button>
+        </div>
+      </details>
+    );
+  }
   return (
     <button
       type="submit"
       name={name}
       value={value}
       disabled={disabled}
-      className={className ?? "btn-danger"}
+      className={style}
       onClick={(ev) => {
+        const form = ev.currentTarget.form;
+        if (selectionName && form && !new FormData(form).has(selectionName)) return;
         if (!window.confirm(message)) ev.preventDefault();
       }}
     >
@@ -728,21 +755,14 @@ export function ImportTokenForm({ hasToken, generation, createdAt }: { hasToken:
       </div>
       <form action={action} className="flex flex-wrap items-start gap-3">
         <input type="hidden" name="tokenGeneration" value={generation} />
-        <button
-          type="submit"
-          name="operation"
-          value="issue"
-          className={hasToken ? "btn" : "btn-primary"}
-          disabled={pending}
-          onClick={(ev) => {
-            if (hasToken && !window.confirm("재발급하면 지금 쓰는 토큰은 바로 못 쓰게 됩니다. 계속할까요?")) ev.preventDefault();
-          }}
-        >
-          {hasToken ? "토큰 재발급" : "토큰 만들기"}
-        </button>
         {hasToken ? (
-          <ConfirmSubmit name="operation" value="revoke" disabled={pending} message="토큰을 폐기하면 가져오기 API가 꺼집니다. 계속할까요?">토큰 폐기</ConfirmSubmit>
-        ) : null}
+          <>
+            <ConfirmSubmit name="operation" value="issue" className="btn" disabled={pending} message="재발급하면 지금 쓰는 토큰은 바로 못 쓰게 됩니다. 계속할까요?">토큰 재발급</ConfirmSubmit>
+            <ConfirmSubmit name="operation" value="revoke" disabled={pending} message="토큰을 폐기하면 가져오기 API가 꺼집니다. 계속할까요?">토큰 폐기</ConfirmSubmit>
+          </>
+        ) : (
+          <button type="submit" name="operation" value="issue" className="btn-primary" disabled={pending}>토큰 만들기</button>
+        )}
       </form>
       {pending ? <p role="status">토큰 설정을 변경하는 중…</p> : null}
       {currentToken ? (
@@ -817,11 +837,6 @@ export function BulkItemsForm({ action, children }: { action: (fd: FormData) => 
         if (!new FormData(event.currentTarget).has("itemIds")) {
           event.preventDefault();
           document.querySelector<HTMLInputElement>('input[form="bulk-items"][name="itemIds"]')?.focus();
-          return;
-        }
-        if (event.nativeEvent.submitter?.getAttribute("value") === "TRASH") {
-          const confirmed = window.confirm("고른 물건을 휴지통으로 옮깁니다. 딸린 자료는 그대로 두며 휴지통에서 되살릴 수 있습니다. 계속할까요?");
-          if (!confirmed) event.preventDefault();
         }
       }}
     >
