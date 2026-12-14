@@ -43,7 +43,7 @@ export function ItemForm({ initial, itemId, newItemMode, editRevision, hasSaleRe
   listQuery?: string;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveItemAction, {});
-  const [openedRevision] = useState(editRevision);
+  const [openedRevision] = useState(state.values ? state.values.editRevision ?? "" : editRevision);
   const [openedMode] = useState(state.values?.newItemMode ?? newItemMode);
   const base = state.values ?? initial;
   // 제어 입력: 카테고리에 따라 보이는 항목이 달라지고, 서지정보 조회 결과로 값을 채워야 한다.

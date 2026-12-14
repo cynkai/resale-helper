@@ -105,7 +105,25 @@ type SaleResultDraft = {
   edits: Record<string, string>;
   revision: string;
   appliedOffer?: AcceptedOffer;
+  retryOffer?: { id: string; amount: string; channel: string };
 };
+
+// 브라우저 기본 제출은 오류가 나면 새 문서를 연다. 이때 서버에서 다시 읽은 판매 결과가
+// 작성 중인 초안이나 처음 확인한 제안을 대신하지 않도록 제출값을 복원한다.
+function restoreSaleDraft(state: FormState, initial: Record<string, string>): SaleResultDraft | null {
+  if (state.ok || !state.values) return null;
+  const edits = { ...state.values };
+  const draft: SaleResultDraft = { defaults: initial, edits, revision: edits.expectedResult ?? "" };
+  if (edits.onlyOfferId) {
+    if (state.errors?.offer) {
+      if (edits.amount === edits.offerAmount) delete edits.amount;
+      if (edits.channel === edits.offerChannel) delete edits.channel;
+    } else {
+      draft.retryOffer = { id: edits.onlyOfferId, amount: edits.offerAmount ?? "", channel: edits.offerChannel ?? "" };
+    }
+  }
+  return draft;
+}
 
 export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult }: {
   itemId: number;
@@ -114,14 +132,15 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
   expectedResult: string;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveSaleResultAction, {});
-  const [draft, setDraft] = useState<SaleResultDraft | null>(null);
+  const [draft, setDraft] = useState(() => restoreSaleDraft(state, initial));
   const [seen, setSeen] = useState(state);
   const [selectedOfferId, setSelectedOfferId] = useState("");
   if (seen !== state) {
     setSeen(state);
     if (state.ok) setDraft(null);
     else if (state.errors?.offer) {
-      if (draft?.appliedOffer) setDraft({ ...draft, appliedOffer: undefined });
+      if (draft?.retryOffer) setDraft(restoreSaleDraft(state, initial));
+      else if (draft?.appliedOffer) setDraft({ ...draft, appliedOffer: undefined });
     } else if (state.values && !draft && (!state.values.onlyOfferId || state.stale)) {
       setDraft({ defaults: initial, edits: state.values, revision: state.values.expectedResult ?? expectedResult });
     }
@@ -132,7 +151,7 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
   const defaults = draft?.defaults ?? initial;
   const applied = draft?.appliedOffer;
   const source = applied ?? (acceptedOffers.length === 1 ? acceptedOffers[0] : undefined);
-  const usesOffer = source && (draft?.edits.channel === undefined || draft?.edits.amount === undefined);
+  const usedOffer = draft?.retryOffer ?? (draft?.edits.channel === undefined || draft?.edits.amount === undefined ? source : undefined);
   const v: Record<string, string> = { ...defaults, ...(applied && { channel: applied.channel, amount: String(applied.amount) }), ...draft?.edits };
   const revision = draft?.revision ?? expectedResult;
   const stale = state.stale || revision !== expectedResult;
@@ -150,6 +169,7 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
       edits: { ...current?.edits, ...changes },
       revision: current?.revision ?? expectedResult,
       appliedOffer: current?.appliedOffer,
+      retryOffer: current?.retryOffer,
     }));
   };
   const input = (name: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
@@ -169,7 +189,11 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
     <form action={action} className="space-y-3" noValidate>
       <input type="hidden" name="itemId" value={itemId} />
       <input type="hidden" name="expectedResult" value={revision} />
-      {usesOffer ? <input type="hidden" name={applied ? "appliedOfferId" : "onlyOfferId"} value={source.id} /> : null}
+      {usedOffer ? <>
+        <input type="hidden" name={applied ? "appliedOfferId" : "onlyOfferId"} value={usedOffer.id} />
+        <input type="hidden" name="offerAmount" value={usedOffer.amount} />
+        <input type="hidden" name="offerChannel" value={usedOffer.channel} />
+      </> : null}
       {acceptedOffers.length > 0 ? (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <Field label="받기로 한 제안" name="result-offer">
@@ -258,6 +282,7 @@ export function SaleResultForm({ itemId, initial, acceptedOffers, expectedResult
       {stale ? (
         <div className="space-y-1 text-sm">
           <p>입력한 내용을 보관하려면 먼저 복사해 주세요.</p>
+          <a href={`/items/${itemId}#result`} target="_blank" rel="noopener" className="btn">최신 결과를 새 탭에서 보기</a>
           <button type="button" className="btn" onClick={() => window.location.reload()}>최신 결과 불러오기</button>
         </div>
       ) : null}
@@ -525,7 +550,7 @@ function DatedAmountForm({
       <input type="hidden" name="itemId" value={itemId} />
       {openedEdit ? <>
         <input type="hidden" name="postedPriceId" value={openedEdit.id} />
-        <input type="hidden" name="editRevision" value={openedEdit.revision} />
+        <input type="hidden" name="editRevision" value={state.values ? state.values.editRevision ?? "" : openedEdit.revision} />
         <input type="hidden" name="list" value={openedEdit.listQuery} />
         {Array.from(priceViewParams(openedEdit.view), ([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
       </> : null}
