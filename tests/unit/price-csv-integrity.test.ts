@@ -25,6 +25,24 @@ function csvRow(id: string, url: string) {
 }
 
 describe("CSV 매물 식별 충돌", () => {
+  it("기존 가격을 한 번만 읽고 일반 중복과 두 행에 걸친 충돌을 구분한다", () => {
+    let reads = 0;
+    const existing = [
+      { get sourceName() { reads++; return "Market"; }, externalId: " A ", normalizedUrl: "example.com/A" },
+      { sourceName: "Market:A", externalId: "B", normalizedUrl: "example.com/B" },
+    ];
+    const csv = [
+      HEADER, csvRow("A", "https://example.com/A"), csvRow("A", "https://example.com/B"),
+      csvRow("A:B", ""), csvRow("", ""), csvRow("", ""),
+      ...Array.from({ length: 995 }, () => csvRow("A", "")),
+    ].join("\n");
+    const plan = planCsvImport(csv, TODAY, existing, itemFixture());
+    expect(plan.valid.map(row => row.line)).toEqual([4, 5, 6]);
+    expect(plan.errors[0]?.messages[0]).toContain("중복");
+    expect(plan.errors[1]?.messages[0]).toContain("충돌");
+    expect(reads).toBe(1);
+  });
+
   it("같은 파일에서 한글 출처 조합 방식만 다른 매물은 한 건만 가져온다", () => {
     const item = itemFixture();
     const source = "가상 장터";

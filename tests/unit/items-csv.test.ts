@@ -14,6 +14,17 @@ import { buildItemsCsv, isSameItem, MAX_ITEM_CSV_ROWS, planItemsCsvImport } from
 const HEAD = "category,name,identifier,condition,edition,defects";
 
 describe("물건 CSV 읽기", () => {
+  it("기존 목록은 한 번만 읽고 이름과 식별자에 구분 문자가 섞여도 다른 물건을 가려낸다", () => {
+    let reads = 0;
+    const existing = [{ category: "CONSOLE", get name() { reads++; return "기기:A"; }, identifier: "B" }];
+    const rows = Array.from({ length: 498 }, (_, i) => `CONSOLE,테스트 ${i},,GOOD,,`);
+    const csv = [HEAD, ...rows, "CONSOLE,기기,A:B,GOOD,,", "CONSOLE,기기:A,B,GOOD,,"].join("\n");
+    const plan = planItemsCsvImport(csv, existing);
+    expect(plan.valid).toHaveLength(499);
+    expect(plan.errors.map(row => row.line)).toEqual([501]);
+    expect(reads).toBe(1);
+  });
+
   it("실제 목록에는 명시적으로 데모라고 표시된 행을 가져오지 않는다", () => {
     const csv = "category,name,condition,is_demo\nBOOK,가상 책,GOOD,true\nBOOK,내 책,GOOD,false";
     const plan = planItemsCsvImport(csv, []);

@@ -13,11 +13,13 @@ const CODE_FIELDS: ItemField[] = ["category", "condition", "status", "hasWriting
 
 export type ItemIdentity = { category: string; name: string; identifier: string | null };
 
+function itemKey(item: ItemIdentity): string {
+  return JSON.stringify([item.category, item.name.normalize("NFC"), (item.identifier ?? "").normalize("NFC")]);
+}
+
 /** 같은 물건으로 보는 기준: 카테고리와 이름, 식별자(ISBN·모델명)가 모두 같다. */
 export function isSameItem(a: ItemIdentity, b: ItemIdentity): boolean {
-  return a.category === b.category
-    && a.name.normalize("NFC") === b.name.normalize("NFC")
-    && (a.identifier ?? "").normalize("NFC") === (b.identifier ?? "").normalize("NFC");
+  return itemKey(a) === itemKey(b);
 }
 
 export type ItemsCsvPlan = CsvPlan<ValidItemInput>;
@@ -28,7 +30,7 @@ export type ItemsCsvPlan = CsvPlan<ValidItemInput>;
  */
 export function planItemsCsvImport(text: string, existing: ItemIdentity[], today?: string): ItemsCsvPlan {
   const headerLabel = new Map(ITEM_CSV_COLUMNS.map((c) => [c.field, c.header]));
-  const seen = [...existing];
+  const seen = new Set(existing.map(itemKey));
   return planCsvRows<ItemField, ValidItemInput>(text, {
     ...CSV_FORMATS.items,
     isDemo: false,
@@ -41,10 +43,11 @@ export function planItemsCsvImport(text: string, existing: ItemIdentity[], today
     if (!result.ok) return {
       messages: Object.entries(result.errors).map(([f, m]) => `${headerLabel.get(f as ItemField) ?? f}: ${m}`),
     };
-    if (seen.some((s) => isSameItem(s, result.value))) {
+    const key = itemKey(result.value);
+    if (seen.has(key)) {
       return { messages: ["카테고리·이름·식별자가 같은 물건이 이미 있어 건너뜁니다. 같은 물건을 하나 더 등록하려면 물건 등록 화면을 이용해 주세요."] };
     }
-    seen.push(result.value);
+    seen.add(key);
     return { value: result.value };
   });
 }

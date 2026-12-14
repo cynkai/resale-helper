@@ -172,6 +172,11 @@ export function buildComparison<R extends ComparableRecord>(
 
 export type DedupKeyed = { sourceName: string; externalId: string | null; normalizedUrl: string | null };
 
+/** 출처와 매물 번호에 임의의 구분 문자가 들어 있어도 둘의 경계를 보존한다. */
+export function listingIdKey(row: DedupKeyed): string | null {
+  return row.externalId ? JSON.stringify([channelKey(row.sourceName), row.externalId.trim()]) : null;
+}
+
 export const LISTING_CONFLICT_MESSAGE = "출처와 매물 번호 또는 원문 URL에 일치하는 자료가 여러 건입니다(충돌, 휴지통 포함). 기존 기록에서 매물 번호와 주소를 확인해 주세요.";
 
 /**
@@ -180,8 +185,8 @@ export const LISTING_CONFLICT_MESSAGE = "출처와 매물 번호 또는 원문 U
  */
 export function isSameListing(a: DedupKeyed, b: DedupKeyed): boolean {
   if (a.normalizedUrl && a.normalizedUrl === b.normalizedUrl) return true;
-  if (!a.externalId || !b.externalId) return false;
-  return a.externalId.trim() === b.externalId.trim() && channelKey(a.sourceName) === channelKey(b.sourceName);
+  if (!a.externalId || !b.externalId || a.externalId.trim() !== b.externalId.trim()) return false;
+  return listingIdKey(a) === listingIdKey(b);
 }
 
 // ---- 목록 보기 순서 ----
