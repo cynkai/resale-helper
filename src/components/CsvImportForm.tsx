@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { importCsvAction, importItemsCsvAction, type CsvImportState } from "@/app/actions";
+import { PriceTarget } from "./PriceTarget";
 
 type Intent = "direct" | "preview" | "confirm";
 type DisplayRow = { line: number; label: string; detail: string; skipped?: boolean };
@@ -36,13 +37,18 @@ function CsvRows({ rows }: { rows: DisplayRow[] }) {
   );
 }
 
-/** itemId가 있으면 그 물건의 가격 자료 CSV, 없으면 물건 목록 CSV를 가져온다. */
-export function CsvImportForm({ itemId }: { itemId?: number }) {
-  const importFile = itemId === undefined ? importItemsCsvAction : importCsvAction;
+/** target이 있으면 그 물건의 가격 자료 CSV, 없으면 물건 목록 CSV를 가져온다. */
+export function CsvImportForm({ target, children }: {
+  target?: { itemId: number; revision: string };
+  children?: ReactNode;
+}) {
+  const importFile = target ? importCsvAction : importItemsCsvAction;
   // 자바스크립트가 준비되기 전에도 기존 가져오기 폼을 제출할 수 있다.
   const [initialState, directAction, directPending] = useActionState<CsvImportState, FormData>(importFile, {});
   const [reply, setReply] = useState<CsvImportState | null>(null);
   const [working, setWorking] = useState<Intent | null>(null);
+  // 파일을 고른 뒤 같은 화면의 다른 작업으로 물건 정보가 갱신돼도 선택 당시와 대조한다.
+  const [selectedRevision, setSelectedRevision] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
@@ -73,7 +79,6 @@ export function CsvImportForm({ itemId }: { itemId?: number }) {
     }
     const data = new FormData(field.form);
     data.set("intent", intent);
-    if (intent === "confirm" && preview) data.set("fingerprint", preview.fingerprint);
     setWorking(intent);
     try {
       // 미리보기 행은 서버에 돌려보내지 않는다. 서버가 같은 파일로 계획을 다시 계산한다.
@@ -93,16 +98,24 @@ export function CsvImportForm({ itemId }: { itemId?: number }) {
     }
   }
 
-  return (
+  const form = (
     <form action={directAction} onSubmit={(e) => {
       e.preventDefault();
-      if (!preview) void submit("direct");
+      const intent = e.nativeEvent.submitter?.getAttribute("value");
+      if (intent === "preview" || intent === "confirm") void submit(intent);
+      else if (!preview) void submit("direct");
     }} className="space-y-2">
-      {itemId !== undefined ? <input type="hidden" name="itemId" value={itemId} /> : null}
+      {target && (
+        <>
+          <input type="hidden" name="itemId" value={target.itemId} />
+          <input type="hidden" name="targetRevision" value={preview?.priceTarget?.revision ?? selectedRevision ?? target.revision} />
+        </>
+      )}
       <label htmlFor="csv-file" className="block text-sm font-medium">CSV 파일</label>
       <div className="flex flex-wrap items-center gap-2">
         <input ref={input} id="csv-file" type="file" name="file" accept=".csv,text/csv" className="max-w-full text-sm" required disabled={pending} onChange={() => {
           previewedFile.current = null;
+          setSelectedRevision(target?.revision);
           setReply({});
         }} />
         {!preview ? (
@@ -110,7 +123,7 @@ export function CsvImportForm({ itemId }: { itemId?: number }) {
             <button type="submit" className="btn" disabled={pending}>
               {working === "direct" || directPending ? "가져오는 중…" : "가져오기"}
             </button>
-            <button type="button" className="btn" disabled={pending} onClick={() => void submit("preview")}>
+            <button type="submit" name="intent" value="preview" className="btn" disabled={pending}>
               {working === "preview" ? "미리보는 중…" : "미리보기"}
             </button>
           </>
@@ -125,19 +138,33 @@ export function CsvImportForm({ itemId }: { itemId?: number }) {
       {preview ? (
         <section aria-label="CSV 미리보기" className="space-y-2 rounded-md border border-stone-200 p-3">
           <h3 ref={heading} tabIndex={-1} className="font-medium">CSV 미리보기</h3>
+          {preview.priceTarget && <PriceTarget key={preview.priceTarget.revision} item={preview.priceTarget} expanded />}
+          <input type="hidden" name="fingerprint" value={preview.fingerprint} />
+          <noscript>파일을 다시 선택한 뒤 아래에서 가져올 내용을 확인해 주세요.</noscript>
           <p role="status" className="text-sm">가져올 행 {preview.count}개 · 건너뛸 행 {skipped.length}개</p>
           <CsvRows rows={[...preview.rows, ...skipped].sort((a, b) => a.line - b.line)} />
           {preview.count > 0 ? (
-            <button type="button" className="btn-primary" disabled={pending} onClick={() => void submit("confirm")}>
+            <button type="submit" name="intent" value="confirm" className="btn-primary" disabled={pending}>
               {working === "confirm" ? "가져오는 중…" : "확인 후 가져오기"}
             </button>
           ) : (
-            <button type="button" className="btn" disabled={pending} onClick={() => void submit("preview")}>
+            <button type="submit" name="intent" value="preview" className="btn" disabled={pending}>
               {working === "preview" ? "미리보는 중…" : "미리보기"}
             </button>
           )}
         </section>
       ) : <CsvRows rows={skipped} />}
     </form>
+  );
+
+  if (!target) return form;
+  return (
+    <details open={Boolean(initialState.message || initialState.headerError || initialState.preview)} className="mt-5 rounded-md border border-stone-200 p-3 text-sm">
+      <summary className="cursor-pointer font-medium">CSV로 한꺼번에 가져오기</summary>
+      <div className="mt-3 space-y-3">
+        {children}
+        {form}
+      </div>
+    </details>
   );
 }

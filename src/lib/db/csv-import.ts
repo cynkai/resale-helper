@@ -4,7 +4,7 @@ import { planItemsCsvImport } from "@/lib/domain/items-csv";
 import { formatMoney } from "@/lib/domain/money";
 import { CATEGORY_LABEL, CONDITION_LABEL, ITEM_STATUS_LABEL, PRICE_TYPE_INFO } from "@/lib/domain/types";
 import type { Db } from "./client";
-import { createItems, getItem, importPrices, listAllItems, listPricesForDedup } from "./repo";
+import { createItems, getItem, importPrices, listAllItems, listPricesForDedup, priceTargetFields, priceTargetRevision } from "./repo";
 
 type CsvPreviewRow = { line: number; label: string; detail: string };
 
@@ -13,7 +13,12 @@ export type CsvImportState = {
   imported?: number;
   headerError?: string;
   rowErrors?: CsvRowError[];
-  preview?: { fingerprint: string; count: number; rows: CsvPreviewRow[] };
+  preview?: {
+    fingerprint: string;
+    count: number;
+    rows: CsvPreviewRow[];
+    priceTarget?: ReturnType<typeof priceTargetFields> & { id: number; revision: string };
+  };
 };
 
 type CsvUpload = {
@@ -23,8 +28,7 @@ type CsvUpload = {
   fingerprint: string | null;
 };
 
-type CsvTarget = { kind: "items"; isDemo: boolean } | { kind: "prices"; isDemo: boolean; itemId: number };
-type CsvScope = CsvTarget & { name?: string };
+type CsvTarget = { kind: "items"; isDemo: boolean } | { kind: "prices"; isDemo: boolean; itemId: number; targetRevision: string };
 
 const FILE_CHANGED = "파일이나 등록된 자료가 바뀌었습니다. 새로 검사한 내용을 확인해 주세요.";
 const SAVE_FAILED = "CSV를 저장하지 못했습니다. 새로 등록된 행은 없습니다. 선택한 파일로 다시 시도해 주세요.";
@@ -60,7 +64,7 @@ export async function readCsvUpload(fd: FormData): Promise<CsvUpload | { headerE
 
 function finishImport<Value>(
   upload: CsvUpload,
-  scope: CsvScope,
+  scope: CsvTarget,
   plan: CsvPlan<Value>,
   summarize: (value: Value) => Omit<CsvPreviewRow, "line">,
   save: (values: Value[]) => number,
@@ -118,16 +122,28 @@ export function processCsvImport(db: Db, target: CsvTarget, upload: CsvUpload, t
       if (!item) return { headerError: "가격 자료를 넣을 물건을 찾을 수 없습니다. 휴지통이나 현재 사용 모드를 확인해 주세요." };
       // 가격 자료는 휴지통에 있는 행도 중복 검사에 포함한다.
       const plan = planCsvImport(upload.text, today, listPricesForDedup(tx, item.id), item);
-      return finishImport(upload, { ...target, name: item.name }, plan, (value) => ({
+      const revision = priceTargetRevision(item);
+      const changed = revision !== target.targetRevision;
+      // 파일 선택 후 물건이 바뀌면 바로 가져오기도 현재 물건을 기준으로 다시 검토한다.
+      const result = finishImport(changed ? { ...upload, intent: "preview" } : upload, { ...target, targetRevision: revision }, plan, (value) => ({
         label: value.sourceName,
         detail: [
           PRICE_TYPE_INFO[value.priceType].label,
           formatMoney(value.amountMinor, value.currency),
           `${value.checkedDate} 확인`,
           value.externalId,
+          value.productIdentifier,
+          value.condition && CONDITION_LABEL[value.condition],
+          value.components && `구성품 ${value.components}`,
+          value.componentsMatch === "YES" ? "구성 같음" : value.componentsMatch === "NO" ? "구성 다름" : null,
           value.includedInComparison ? null : "비교에서 제외",
         ].filter(Boolean).join(" · "),
       }), (values) => importPrices(tx, item, values));
+      if (result.preview) {
+        result.preview.priceTarget = { id: item.id, revision, ...priceTargetFields(item) };
+        if (changed) result.message = "비교할 물건 정보가 바뀌어 저장하지 않았습니다. 현재 물건과 각 행의 모델·상태·구성품을 다시 대조해 주세요.";
+      }
+      return result;
     }, { behavior: upload.intent === "preview" ? "deferred" : "immediate" });
   } catch {
     return { headerError: upload.intent === "preview" ? "CSV를 검사하지 못했습니다. 다시 시도해 주세요." : SAVE_FAILED };

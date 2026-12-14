@@ -1,12 +1,13 @@
-import type { Item } from "@/lib/db/schema";
-import { CATEGORY_LABEL, CONDITION_LABEL } from "@/lib/domain/types";
-import { TRI_TEXT } from "../_sections/shared";
+import type { priceTargetFields } from "@/lib/db/repo";
+import { CATEGORY_LABEL, CONDITION_LABEL, TRI_TEXT } from "@/lib/domain/types";
 
-export function PriceTarget({ item }: { item: Item }) {
+type Target = ReturnType<typeof priceTargetFields> & { id: number };
+
+export function PriceTarget({ item, expanded = false }: { item: Target; expanded?: boolean }) {
   return (
-    <details className="wrap-anywhere rounded-md border border-stone-200 p-3 text-sm" data-testid="price-target">
+    <details open={expanded} className="wrap-anywhere rounded-md border border-stone-200 p-3 text-sm" data-testid="price-target">
       <summary className="cursor-pointer">
-        비교할 내 물건 #{item.id} · {CATEGORY_LABEL[item.category]} · {item.identifier ?? "식별정보 없음"} · {CONDITION_LABEL[item.condition]}
+        비교할 내 물건 #{item.id} · {expanded && `${item.name} · `}{CATEGORY_LABEL[item.category]} · {item.identifier ?? "식별정보 없음"} · {CONDITION_LABEL[item.condition]}
       </summary>
       <div className="mt-2 space-y-1 whitespace-pre-wrap text-stone-700">
         {item.category === "BOOK" ? (

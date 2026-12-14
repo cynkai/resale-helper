@@ -6,9 +6,7 @@ import type { CostScenario } from "@/lib/db/schema";
 import { bpToPercentString, formatMoney } from "@/lib/domain/money";
 import { COST_LABEL, type NetResult } from "@/lib/domain/net";
 import { BASIS_ISSUE_LABEL, UNAVAILABLE_BASIS, basisRevision, type BasisIssue } from "@/lib/domain/scenario";
-import { PRICE_TYPE_INFO, type TriState } from "@/lib/domain/types";
-
-export const TRI_TEXT: Record<TriState, string> = { YES: "있음", NO: "없음", UNKNOWN: "모름" };
+import { PRICE_TYPE_INFO } from "@/lib/domain/types";
 
 export function signed(n: number): string {
   return `${n > 0 ? "+" : ""}${formatMoney(n)}`;

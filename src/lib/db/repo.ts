@@ -345,11 +345,15 @@ export function listAllItems(db: Db, isDemo: boolean): Item[] {
 // ---- 가격 자료 ----
 
 /** 매물과 대조할 물건의 특성만 확인한다. 메모·구입가·판매 진행 상황은 가격 자료 입력과 무관하다. */
-export function priceTargetRevision(item: Item): string {
-  const target = editFields(item, [
+export function priceTargetFields(item: Item) {
+  return editFields(item, [
     "category", "name", "identifier", "condition", "components", "defects",
     "author", "publisher", "edition", "hasWriting", "hasUnderline", "hasDamage", "hasSupplement",
   ]);
+}
+
+export function priceTargetRevision(item: Item): string {
+  const target = priceTargetFields(item);
   return createHash("sha256").update(JSON.stringify(["price-target", item.isDemo, item.id, target])).digest("hex");
 }
 

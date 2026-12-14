@@ -81,6 +81,7 @@ export const CONDITION_LABEL: Record<Condition, string> = {
 
 export const TRI_STATES = ["UNKNOWN", "YES", "NO"] as const;
 export type TriState = (typeof TRI_STATES)[number];
+export const TRI_TEXT: Record<TriState, string> = { YES: "있음", NO: "없음", UNKNOWN: "모름" };
 
 export const BUNDLE_TYPES = ["SINGLE", "BUNDLE"] as const;
 export type BundleType = (typeof BUNDLE_TYPES)[number];

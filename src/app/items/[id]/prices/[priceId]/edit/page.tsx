@@ -9,7 +9,7 @@ import { readPriceView, withPriceView } from "@/lib/domain/price-view";
 import { itemDetailHref } from "@/lib/domain/next-step";
 import { isDemoMode } from "@/lib/mode";
 import { itemTitle } from "../../../meta";
-import { PriceTarget } from "../../PriceTarget";
+import { PriceTarget } from "@/components/PriceTarget";
 
 export function generateMetadata({ params }: { params: Promise<{ id: string; priceId: string }> }) {
   return itemTitle(params, "가격 자료 수정");

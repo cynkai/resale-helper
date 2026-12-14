@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { priceDeleteRevision, priceEditRevision } from "@/lib/db/repo";
+import { priceDeleteRevision, priceEditRevision, priceTargetRevision } from "@/lib/db/repo";
 import { BulkPriceCheckbox, BulkPriceForm, PriceActionFeedbackProvider, PriceActionForm } from "./price-action-form";
 import { deletePriceAction, recheckPriceAction, togglePriceAction } from "@/app/actions";
 import { ConfirmSubmit, CsvImportForm, SelectAllToggle } from "@/components/client-bits";
@@ -299,24 +299,20 @@ export function PricesSection({ v }: { v: ItemView }) {
         </>
       )}
 
-      <details className="mt-5 rounded-md border border-stone-200 p-3 text-sm">
-        <summary className="cursor-pointer font-medium">CSV로 한꺼번에 가져오기</summary>
-        <div className="mt-3 space-y-3">
-          <p className="text-stone-700">
-            첫 줄은 열 이름입니다. 필수 열: <code>price_type, amount, source_name, checked_date</code>. 사용할 수 있는 열:{" "}
-            <code>{CSV_COLUMNS.map((c) => c.header).join(", ")}</code>
-          </p>
-          <pre className="overflow-x-auto rounded bg-stone-100 p-2 text-xs">
-            {`price_type,amount,currency,source_name,source_url,checked_date,condition,memo
+      <CsvImportForm key={item.id} target={{ itemId: item.id, revision: priceTargetRevision(item) }}>
+        <p className="text-stone-700">
+          첫 줄은 열 이름입니다. 필수 열: <code>price_type, amount, source_name, checked_date</code>. 사용할 수 있는 열:{" "}
+          <code>{CSV_COLUMNS.map((c) => c.header).join(", ")}</code>
+        </p>
+        <pre className="overflow-x-auto rounded bg-stone-100 p-2 text-xs">
+          {`price_type,amount,currency,source_name,source_url,checked_date,condition,memo
 ASKING,15000,KRW,○○마켓,https://example.com/item/1,${today},GOOD,
 BUYBACK_QUOTE,6000,KRW,○○서점,,${today},GOOD,매장 방문 견적`}
-          </pre>
-          <p className="text-stone-700">
-            price_type은 ASKING, SOLD_LISTING, BUYBACK_QUOTE, USER_REPORTED 중 하나입니다(VERIFIED_SALE은 가져올 수 없음). 오류가 있는 행은 건너뛰고 행 번호와 이유를 알려 드립니다.
-          </p>
-          <CsvImportForm key={item.id} itemId={item.id} />
-        </div>
-      </details>
+        </pre>
+        <p className="text-stone-700">
+          price_type은 ASKING, SOLD_LISTING, BUYBACK_QUOTE, USER_REPORTED 중 하나입니다(VERIFIED_SALE은 가져올 수 없음). 오류가 있는 행은 건너뛰고 행 번호와 이유를 알려 드립니다.
+        </p>
+      </CsvImportForm>
       </PriceActionFeedbackProvider>
     </Section>
   );

@@ -10,7 +10,7 @@ import { CURRENCIES } from "@/lib/domain/types";
 import { isDemoMode } from "@/lib/mode";
 import { todayYmd } from "@/lib/today";
 import { itemTitle } from "../../meta";
-import { PriceTarget } from "../PriceTarget";
+import { PriceTarget } from "@/components/PriceTarget";
 
 const MANUAL_TYPES = ["ASKING", "SOLD_LISTING", "BUYBACK_QUOTE", "USER_REPORTED"];
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "@/lib/db/client";
 import { processCsvImport, readCsvUpload, type CsvImportState } from "@/lib/db/csv-import";
-import { createItem, deletePrice, listAllItems, listPrices, trashItem } from "@/lib/db/repo";
+import { createItem, deletePrice, getItem, listAllItems, listPrices, priceTargetRevision, trashItem } from "@/lib/db/repo";
 import { validateItemInput } from "@/lib/domain/item-input";
 
 const TODAY = "2026-11-29";
@@ -17,6 +17,11 @@ function item(name: string, isDemo = false) {
   const input = validateItemInput({ category: "CONSOLE", name, condition: "GOOD" });
   if (!input.ok) throw new Error("Invalid item fixture");
   return createItem(connection.db, isDemo, input.value);
+}
+
+function priceTarget(itemId: number, isDemo = false) {
+  const current = getItem(connection.db, isDemo, itemId)!;
+  return { kind: "prices", isDemo, itemId, targetRevision: priceTargetRevision(current) } as const;
 }
 
 async function run(
@@ -87,7 +92,7 @@ describe("CSV 미리보기 후 가져오기", () => {
 
   it("잘린 UTF-8 문자가 있는 가격 자료는 미리보기 또는 가져오기에 포함하지 않는다", async () => {
     const itemId = item("인코딩 확인용");
-    const target = { kind: "prices", isDemo: false, itemId } as const;
+    const target = priceTarget(itemId);
     const csv = new Blob([`${PRICE_HEADER}\nASKING,12000,장터,${TODAY},ID-`, Uint8Array.of(0xe3, 0x81)]);
     for (const intent of ["preview", "confirm", undefined] as const) {
       const result = await run(target, csv, intent);
@@ -146,9 +151,45 @@ describe("CSV 미리보기 후 가져오기", () => {
     expect(await run(ITEMS, csv)).toMatchObject({ imported: 1 });
   });
 
+  it.each(["direct", "preview", "confirm"] as const)("구성품이 바뀌면 %s도 새 가격 미리보기만 돌려주고 다시 확인할 때까지 쓰지 않는다", async intent => {
+    const id = item("휴대용 기기");
+    const original = priceTarget(id);
+    const csv = [
+      `${PRICE_HEADER},components_match,product_identifier,condition,components`,
+      `ASKING,19000,장터,${TODAY},A,YES,H-3,GOOD,본체와 충전기`,
+      `ASKING,23500,장터,${TODAY},B,NO,H-2,FAIR,본체`,
+    ].join("\n");
+    const first = await run(original, csv, "preview");
+    connection.sqlite.prepare("UPDATE items SET components = '본체만', memo = '비공개 메모' WHERE id = ?").run(id);
+    const changed = await run(original, csv, intent === "direct" ? undefined : intent, first.preview!.fingerprint);
+    expect(listPrices(connection.db, id)).toEqual([]);
+    expect(changed.message).toContain("물건 정보가 바뀌어");
+    expect(changed.preview?.priceTarget).toMatchObject({ name: "휴대용 기기", components: "본체만" });
+    expect(JSON.stringify(changed)).not.toContain("비공개 메모");
+    expect(changed.preview?.rows[0]?.detail).toContain("구성 같음");
+    expect(changed.preview?.rows[1]?.detail).toContain("구성 다름");
+    expect(changed.preview?.fingerprint).not.toBe(first.preview!.fingerprint);
+
+    const refreshed = priceTarget(id);
+    // 화면이 다시 그려져 물건 확인값만 최신으로 바뀌어도, 이전 미리보기로 저장할 수 없다.
+    const replay = await run(refreshed, csv, "confirm", first.preview!.fingerprint);
+    expect(replay.preview).toEqual(changed.preview);
+    expect(listPrices(connection.db, id)).toEqual([]);
+    connection.sqlite.prepare("UPDATE items SET memo = '수정', status = 'LISTED', purchase_amount = 1234 WHERE id = ?").run(id);
+    expect(await run(refreshed, csv, "confirm", changed.preview!.fingerprint)).toMatchObject({ imported: 2 });
+    expect(listPrices(connection.db, id).map(p => p.componentsMatch).sort()).toEqual(["NO", "YES"]);
+  });
+
+  it("확인값이 없는 이전 화면에서 바로 가져오기를 눌러도 가격 자료를 먼저 보여 준다", async () => {
+    const itemId = item("기기");
+    const result = await run({ ...priceTarget(itemId), targetRevision: "" }, `${PRICE_HEADER}\nASKING,10000,장터,${TODAY},A`);
+    expect(listPrices(connection.db, itemId)).toEqual([]);
+    expect(result.preview?.count).toBe(1);
+  });
+
   it("가격 자료에 새 중복이 생기면 휴지통으로 이동해도 건너뛴다", async () => {
     const itemId = item("기기");
-    const target = { kind: "prices", itemId, isDemo: false } as const;
+    const target = priceTarget(itemId);
     const first = `ASKING,10000,먼저 저장할 장터,${TODAY},A`;
     const second = `SOLD_LISTING,14000,나중에 저장할 장터,${TODAY},B`;
     const csv = [PRICE_HEADER, first, second].join("\n");
@@ -168,7 +209,7 @@ describe("CSV 미리보기 후 가져오기", () => {
 
   it("가격 미리보기는 대상 물건과 모드에 묶이며 휴지통 대상에 쓰지 않는다", async () => {
     const itemId = item("기기");
-    const target = { kind: "prices", itemId, isDemo: false } as const;
+    const target = priceTarget(itemId);
     const demoId = item("기기", true);
     const csv = `${PRICE_HEADER}\nASKING,10000,장터,${TODAY},A`;
     const preview = await run(target, csv, "preview");

@@ -390,7 +390,8 @@ export async function importCsvAction(_prev: CsvImportState, fd: FormData): Prom
   const itemId = intId(s(fd, "itemId"));
   if (itemId === null) return { headerError: "가격 자료를 넣을 물건을 찾을 수 없습니다." };
   const isDemo = await isDemoMode();
-  const result = processCsvImport(getDb(), { kind: "prices", itemId, isDemo }, upload, todayYmd());
+  const targetRevision = s(fd, "targetRevision");
+  const result = processCsvImport(getDb(), { kind: "prices", itemId, isDemo, targetRevision }, upload, todayYmd());
   if (result.imported) revalidatePath(`/items/${itemId}`);
   return result;
 }
