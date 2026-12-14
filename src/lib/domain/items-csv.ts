@@ -2,6 +2,7 @@
 // 가져오기는 물건 등록 폼과 같은 검증(validateItemInput)을 거친다.
 
 import { buildImportableCsv, planCsvRows, type CsvPlan } from "./csv";
+import { ITEM_CSV_REQUIRED_HEADERS, MAX_ITEM_CSV_ROWS } from "./csv-records";
 import { validateItemInput, type ItemField, type ValidItemInput } from "./item-input";
 
 export const ITEM_CSV_COLUMNS: { header: string; field: ItemField }[] = [
@@ -23,12 +24,10 @@ export const ITEM_CSV_COLUMNS: { header: string; field: ItemField }[] = [
   { header: "purchase_amount", field: "purchaseAmount" },
   { header: "purchase_date", field: "purchaseDate" },
 ];
-export const ITEM_CSV_REQUIRED_HEADERS = ["category", "name", "condition"];
+export { ITEM_CSV_REQUIRED_HEADERS, MAX_ITEM_CSV_ROWS } from "./csv-records";
 const ITEM_CSV_METADATA = ["is_demo"];
 /** 코드값으로 적는 열. 대소문자를 가리지 않는다. */
 const CODE_FIELDS: ItemField[] = ["category", "condition", "status", "hasWriting", "hasUnderline", "hasDamage", "hasSupplement"];
-
-export const MAX_ITEM_CSV_ROWS = 500;
 
 export type ItemIdentity = { category: string; name: string; identifier: string | null };
 

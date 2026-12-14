@@ -2,10 +2,13 @@
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { importCsvAction, importItemsCsvAction, type CsvImportState } from "@/app/actions";
+import { MAX_CSV_BYTES, MAX_CSV_ROWS, MAX_ITEM_CSV_ROWS } from "@/lib/domain/csv-records";
+import { MAX_SPLIT_BYTES, splitCsvForImport } from "@/lib/domain/csv-split";
 import { PriceTarget } from "./PriceTarget";
 
 type Intent = "direct" | "preview" | "confirm";
 type DisplayRow = { line: number; label: string; detail: string; skipped?: boolean };
+type Download = { url: string; name: string; count: number };
 
 function CsvRows({ rows }: { rows: DisplayRow[] }) {
   if (rows.length === 0) return null;
@@ -46,7 +49,10 @@ export function CsvImportForm({ target, children }: {
   // 자바스크립트가 준비되기 전에도 기존 가져오기 폼을 제출할 수 있다.
   const [initialState, directAction, directPending] = useActionState<CsvImportState, FormData>(importFile, {});
   const [reply, setReply] = useState<CsvImportState | null>(null);
-  const [working, setWorking] = useState<Intent | null>(null);
+  const [working, setWorking] = useState<Intent | "split" | null>(null);
+  const [fileSize, setFileSize] = useState(0);
+  const [downloads, setDownloads] = useState<Download[]>([]);
+  const tooLarge = fileSize > MAX_CSV_BYTES;
   // 파일을 고른 뒤 같은 화면의 다른 작업으로 물건 정보가 갱신돼도 선택 당시와 대조한다.
   const [selectedRevision, setSelectedRevision] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
@@ -60,6 +66,37 @@ export function CsvImportForm({ target, children }: {
   }));
   const preview = result.preview;
 
+  useEffect(() => () => {
+    for (const { url } of downloads) URL.revokeObjectURL(url);
+  }, [downloads]);
+
+  async function splitFile() {
+    const file = input.current?.files?.[0];
+    if (pending || !file || file.size > MAX_SPLIT_BYTES) return;
+    setWorking("split");
+    const links: Download[] = [];
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (input.current?.files?.[0] !== file) return;
+      const split = splitCsvForImport(bytes, target ? "prices" : "items");
+      if ("error" in split) return setReply({ headerError: split.error });
+      if (split.parts.length === 1) return setReply({ message: "한 번에 가져올 수 있는 크기입니다. 미리보기로 내용을 확인해 주세요." });
+      const stem = file.name.replace(/\.csv$/i, "");
+      for (const { bytes, count } of split.parts) {
+        const name = `${stem}-part-${String(links.length + 1).padStart(3, "0")}.csv`;
+        const url = URL.createObjectURL(new Blob([bytes], { type: "text/csv;charset=utf-8" }));
+        links.push({ url, name, count });
+      }
+      setDownloads(links);
+      setReply({ message: `브라우저에서 CSV를 ${links.length}개로 나눴습니다. 아직 등록된 행은 없습니다.` });
+    } catch {
+      for (const { url } of links) URL.revokeObjectURL(url);
+      setReply({ headerError: "파일을 나누지 못했습니다. CSV 파일을 다시 선택해 주세요." });
+    } finally {
+      setWorking(null);
+    }
+  }
+
   useEffect(() => {
     // 사라진 제출 버튼에서 결과로 초점을 옮긴다. 다른 영역으로 이동한 사용자의 초점은 유지한다.
     if (document.activeElement !== document.body && !input.current?.form?.contains(document.activeElement)) return;
@@ -69,7 +106,7 @@ export function CsvImportForm({ target, children }: {
 
   async function submit(intent: Intent) {
     const field = input.current;
-    if (pending || !field?.form || !field.form.reportValidity()) return;
+    if (pending || tooLarge || downloads.length || !field?.form || !field.form.reportValidity()) return;
     const file = field.files?.[0];
     if (!file) return;
     if (intent === "confirm" && (!preview || previewedFile.current !== file)) {
@@ -86,7 +123,10 @@ export function CsvImportForm({ target, children }: {
       if (field.files?.[0] !== file) return;
       previewedFile.current = next.preview ? file : null;
       setReply(next);
-      if (next.imported !== undefined && !next.preview) field.value = "";
+      if (next.imported !== undefined && !next.preview) {
+        field.value = "";
+        setFileSize(0);
+      }
     } catch {
       if (field.files?.[0] !== file) return;
       previewedFile.current = null;
@@ -113,12 +153,14 @@ export function CsvImportForm({ target, children }: {
       )}
       <label htmlFor="csv-file" className="block text-sm font-medium">CSV 파일</label>
       <div className="flex flex-wrap items-center gap-2">
-        <input ref={input} id="csv-file" type="file" name="file" accept=".csv,text/csv" className="max-w-full text-sm" required disabled={pending} onChange={() => {
+        <input ref={input} id="csv-file" type="file" name="file" accept=".csv,text/csv" className="max-w-full text-sm" required disabled={pending} onChange={(event) => {
           previewedFile.current = null;
+          setDownloads([]);
+          setFileSize(event.target.files?.[0]?.size ?? 0);
           setSelectedRevision(target?.revision);
           setReply({});
         }} />
-        {!preview ? (
+        {!preview && !tooLarge && !downloads.length ? (
           <>
             <button type="submit" className="btn" disabled={pending}>
               {working === "direct" || directPending ? "가져오는 중…" : "가져오기"}
@@ -128,13 +170,37 @@ export function CsvImportForm({ target, children }: {
             </button>
           </>
         ) : null}
+        {fileSize > 0 && fileSize <= MAX_SPLIT_BYTES && !downloads.length && !preview ? (
+          <button type="button" className="btn" disabled={pending} onClick={splitFile}>
+            {working === "split" ? "나누는 중…" : "CSV 나누기"}
+          </button>
+        ) : null}
       </div>
+      {tooLarge && !downloads.length && (
+        <p className="warn" role="alert">
+          한 번에 1MB까지 가져올 수 있습니다. {fileSize > MAX_SPLIT_BYTES
+            ? "10MB를 넘는 파일은 먼저 더 작게 나눠 주세요."
+            : "‘CSV 나누기’를 누르면 이 브라우저에서 가져올 수 있는 크기로 나눕니다."}
+        </p>
+      )}
       <div ref={feedback} tabIndex={-1}>
         {result.headerError ? <p role="alert" className="warn">{result.headerError}</p> : null}
         <div role="status" className="text-sm">
           {result.message ? <p className="notice">{result.message}</p> : null}
         </div>
       </div>
+      {downloads.length > 0 && (
+        <section aria-label="나눈 CSV" className="space-y-2 rounded-md border border-stone-200 p-3 text-sm">
+          <p>각 파일은 {target ? MAX_CSV_ROWS : MAX_ITEM_CSV_ROWS}행, 1MB 이하입니다. 모두 내려받고 번호순으로 하나씩 선택해 미리보기 후 가져오세요. 새 파일을 선택하면 이 목록은 사라집니다.</p>
+          <ol className="space-y-1">
+            {downloads.map(part => (
+              <li key={part.url} className="wrap-anywhere">
+                <a href={part.url} download={part.name} className="underline">{part.name}</a> · {part.count}행
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       {preview ? (
         <section aria-label="CSV 미리보기" className="space-y-2 rounded-md border border-stone-200 p-3">
           <h3 ref={heading} tabIndex={-1} className="font-medium">CSV 미리보기</h3>

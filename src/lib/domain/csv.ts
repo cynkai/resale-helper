@@ -1,6 +1,7 @@
 // 가격 자료 CSV 가져오기/내보내기. 외부 라이브러리 없이 RFC 4180 방식으로 처리한다.
 
 import { isSameListing, LISTING_CONFLICT_MESSAGE } from "./compare";
+import { CSV_REQUIRED_HEADERS, CsvSyntaxError, MAX_CSV_ROWS, readCsvRecords, type CsvRecord } from "./csv-records";
 import { fxRateToPlain } from "./fx";
 import { minorToPlain } from "./money";
 import {
@@ -33,69 +34,8 @@ export const CSV_COLUMNS: { header: string; field: PriceField }[] = [
   { header: "deduction_terms", field: "deductionTerms" },
   { header: "memo", field: "memo" },
 ];
-export const CSV_REQUIRED_HEADERS = ["price_type", "amount", "source_name", "checked_date"];
+export { CSV_REQUIRED_HEADERS, MAX_CSV_BYTES, MAX_CSV_ROWS } from "./csv-records";
 const PRICE_RECORD_HEADERS = ["input_route", "is_demo", "item_name", "item_id", "included_in_comparison"];
-
-export const MAX_CSV_ROWS = 1000;
-export const MAX_CSV_BYTES = 1_000_000;
-
-type CsvRecord = { readonly line: number; readonly cells: string[] };
-
-class CsvSyntaxError extends Error {
-  constructor(line: number, message: string) {
-    super(`${line}행: ${message}`);
-  }
-}
-
-function readCsvRecords(text: string): CsvRecord[] {
-  const rows: CsvRecord[] = [];
-  let cells: string[] = [];
-  let cell = "";
-  let state: "plain" | "quoted" | "closed" = "plain";
-  let line = 1;
-  let start = 1;
-  const finishRow = () => {
-    if (cells.length > 0 || cell.trim() !== "" || state === "closed") {
-      cells.push(cell);
-      rows.push({ line: start, cells });
-    }
-    cells = [];
-    cell = "";
-    state = "plain";
-  };
-  const src = text.replace(/^\uFEFF/, "");
-  for (let i = 0; i < src.length; i++) {
-    const ch = src.charAt(i);
-    if (ch === "\n" || ch === "\r") {
-      const newline = ch === "\r" && src[i + 1] === "\n" ? "\r\n" : ch;
-      i += newline.length - 1;
-      line++;
-      if (state === "quoted") cell += newline;
-      else {
-        finishRow();
-        start = line;
-      }
-    } else if (state === "quoted") {
-      if (ch !== '"') cell += ch;
-      else if (src[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else state = "closed";
-    } else if (ch === ",") {
-      cells.push(cell);
-      cell = "";
-      state = "plain";
-    } else if (state === "closed") {
-      throw new CsvSyntaxError(start, "닫는 따옴표 뒤에는 쉼표나 줄바꿈이 와야 합니다.");
-    } else if (ch === '"') {
-      if (cell !== "") throw new CsvSyntaxError(start, "따옴표가 있는 값은 칸 전체를 큰따옴표로 감싸 주세요.");
-      state = "quoted";
-    } else cell += ch;
-  }
-  if (state === "quoted") throw new CsvSyntaxError(start, "닫는 따옴표가 없습니다.");
-  finishRow();
-  return rows;
-}
 
 /** RFC 4180 파서. 따옴표 안의 쉼표·줄바꿈·"" 이스케이프를 처리한다. */
 export function parseCsv(text: string): string[][] {
