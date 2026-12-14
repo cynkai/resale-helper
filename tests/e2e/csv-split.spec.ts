@@ -17,6 +17,17 @@ function trackSubmissions(page: Page) {
   return posts;
 }
 
+test("가져올 수 없는 열이 있으면 분할 전에 열 이름을 알려 준다", async ({ page }) => {
+  await page.goto("/items/import");
+  const posts = trackSubmissions(page);
+  const csv = "category,name,condition,puchase_amount\n" + "BOOK,도서,GOOD,5000\n".repeat(501);
+  await page.getByLabel("CSV 파일").setInputFiles({ name: "열 확인.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.getByRole("button", { name: "CSV 나누기" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "puchase_amount" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "나눈 CSV" })).toHaveCount(0);
+  expect(posts).toEqual([]);
+});
+
 test("물건 501개를 서버 전송 없이 나누고, 내려받은 마지막 파일만 확인해 등록한다", async ({ page }) => {
   await page.goto("/items/import");
   const posts = trackSubmissions(page);

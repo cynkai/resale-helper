@@ -72,10 +72,34 @@ it("1MB보다 큰 파일도 각 조각이 물건 수와 용량 한도를 모두 
 });
 
 it.each([
+  ["items", "category,name,condition,puchase_amount", "puchase_amount"],
+  ["prices", "price_type,amount,source_name,checked_date,shipping_include", "shipping_include"],
+  ["items", "category,name,condition,item_id", "item_id"],
+  ["prices", "price_type,amount,source_name,checked_date,purchase_date", "purchase_date"],
+  ["items", 'category,name,condition,"  NAME  "', "두 번 이상"],
+  ["prices", "price_type,amount,source_name,checked_date, ", "비어 있는"],
+  ["items", "name,condition", "필수 열"],
+] as const)("나누기 전에 가져오기와 같은 머리글 오류를 알린다 (%s, %s)", (kind, columns, reason) => {
+  const rows = kind === "items"
+    ? "BOOK,도서,GOOD,12000\r\n".repeat(501)
+    : "ASKING,3000,장터,2026-12-01,YES\r\n".repeat(1001);
+  const csv = `\uFEFF\r\n${columns}\r\n${rows}`;
+  const plan = kind === "items" ? planItemsCsvImport(csv, [])
+    : planCsvImport(csv, "2026-12-01", [], { id: 1, name: "도서", isDemo: false });
+  expect(plan.headerError).toContain(reason);
+  const result = splitCsvForImport(encoder.encode(csv), kind);
+  expect("error" in result ? result.error : result.parts.map(part => part.count)).toBe(`2행: ${plan.headerError}`);
+});
+
+it("대소문자와 공백을 무시해 열을 확인하고 원래 표기와 수식 보호 정보는 그대로 둔다", () => {
+  const csv = '\uFEFF" Category ",NAME,Condition, IS_DEMO ," Escaped_Columns "\r\nBOOK,\'=도서,GOOD,false,name';
+  expect(split(csv)).toEqual([{ csv, count: 1 }]);
+  expect(planItemsCsvImport(csv, []).valid[0]?.value.name).toBe("=도서");
+});
+
+it.each([
   ["", "자료가 없습니다"],
   [header + "\r\n     \n", "자료가 없습니다"],
-  [header + ",NAME\nBOOK,도서,GOOD,,도서", "중복"],
-  ["name,condition\n책,GOOD", "필수 열"],
   [header + '\nBOOK,이름,GOOD,"메모"오류', "2행"],
   [header + '\r\nBOOK,제목,GOOD,"윗줄\n아랫줄"\r\nBOOK,책,GOOD,"열림', "4행"],
   [header + " ".repeat(MAX_CSV_BYTES) + "\nBOOK,제목,GOOD,", "머리글"],

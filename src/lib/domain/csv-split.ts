@@ -1,7 +1,5 @@
-import {
-  CSV_REQUIRED_HEADERS, CsvSyntaxError, ITEM_CSV_REQUIRED_HEADERS, MAX_CSV_BYTES,
-  MAX_CSV_ROWS, MAX_ITEM_CSV_ROWS, readCsvRecords, scanCsv,
-} from "./csv-records";
+import { CSV_FORMATS, parseCsvHeaders } from "./csv-columns";
+import { CsvSyntaxError, MAX_CSV_BYTES, readCsvRecords, scanCsv } from "./csv-records";
 
 export const MAX_SPLIT_BYTES = 10_000_000;
 
@@ -18,8 +16,7 @@ export function splitCsvForImport(bytes: Uint8Array, kind: "items" | "prices"): 
     return { error: "CSV 파일을 UTF-8로 읽을 수 없습니다. CSV UTF-8 형식으로 다시 저장해 주세요." };
   }
 
-  const limit = kind === "items" ? MAX_ITEM_CSV_ROWS : MAX_CSV_ROWS;
-  const required = kind === "items" ? ITEM_CSV_REQUIRED_HEADERS : CSV_REQUIRED_HEADERS;
+  const format = CSV_FORMATS[kind];
   const parts: CsvPart[] = [];
   const encoder = new TextEncoder();
   let headerBytes = 0;
@@ -43,17 +40,13 @@ export function splitCsvForImport(bytes: Uint8Array, kind: "items" | "prices"): 
     pos = end;
     if (!headerBytes) {
       if (size >= MAX_CSV_BYTES) throw new CsvSyntaxError(line, "머리글만으로 1MB 이상입니다.");
-      const headers = readCsvRecords(raw)[0]!.cells.map(name => name.trim().toLowerCase());
-      if (headers.includes("") || new Set(headers).size !== headers.length) {
-        throw new CsvSyntaxError(line, "머리글에 이름이 비어 있거나 중복된 열이 있습니다.");
-      }
-      const missing = required.filter(name => !headers.includes(name));
-      if (missing.length) throw new CsvSyntaxError(line, `필수 열이 없습니다: ${missing.join(", ")}`);
+      const parsed = parseCsvHeaders(readCsvRecords(raw)[0]!.cells, format);
+      if ("error" in parsed) throw new CsvSyntaxError(line, parsed.error);
       headerBytes = start = offset = size;
       return;
     }
     if (size + headerBytes > MAX_CSV_BYTES) throw new CsvSyntaxError(line, "이 행과 머리글을 합치면 1MB를 넘습니다.");
-    if (count === limit || headerBytes + offset - start + size > MAX_CSV_BYTES) {
+    if (count === format.maxRows || headerBytes + offset - start + size > MAX_CSV_BYTES) {
       // 비정상적으로 긴 머리글을 여러 번 복제해 메모리가 급증하지 않도록 한다.
       if ((parts.length + 1) * headerBytes > MAX_SPLIT_BYTES) {
         throw new CsvSyntaxError(line, "머리글이 너무 깁니다. 첫 줄의 불필요한 공백을 줄여 주세요.");
