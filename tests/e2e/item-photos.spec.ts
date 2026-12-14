@@ -34,6 +34,93 @@ async function upload(page: Page, files: string | string[]) {
   await expect(page.getByRole("button", { name: "사진 올리기" })).toBeEnabled();
 }
 
+async function smallPhoto(index: number) {
+  return {
+    name: `photo-${index}.png`,
+    mimeType: "image/png",
+    buffer: await sharp({ create: { width: 30 + index, height: 16, channels: 3, background: "#7799bb" } }).png().toBuffer(),
+  };
+}
+
+test("통신이 끊긴 사진부터 이어 올려 선택 순서와 앞선 검증 결과를 유지한다", async ({ page }) => {
+  await registerItem(page, "사진 전송 재시도");
+  const files = await Promise.all([1, 2, 3].map(smallPhoto));
+  const field = page.locator("#photo-files");
+  await field.setInputFiles([files[0]!, { name: "오류.jpg", mimeType: "image/jpeg", buffer: Buffer.from("x") }, ...files.slice(1)]);
+  let posts = 0;
+  await page.route(page.url(), route => {
+    if (route.request().method() === "POST" && ++posts === 3) return route.abort();
+    return route.continue();
+  });
+  await page.getByRole("button", { name: "사진 올리기" }).click();
+  const status = page.getByTestId("photo-upload-status");
+  await expect(status).toContainText("3번째 사진(photo-2.png)의 저장 여부를 확인할 수 없어");
+  await expect(status).toContainText("그 뒤의 사진 1장은 올리지 않았습니다.");
+  await expect(page.getByTestId("photo-count")).toHaveText("1/20장");
+  expect(posts).toBe(3);
+  expect(await field.evaluate((el: HTMLInputElement) => el.files?.length)).toBe(4);
+  await page.getByRole("button", { name: "이어서 올리기" }).click();
+  await expect(status).toContainText("사진 3장을 저장했습니다.");
+  await expect(status).toContainText("저장하지 못한 사진 1장");
+  await expect(status).toContainText("오류.jpg");
+  await expect(status).not.toContainText("이미 있는 사진");
+  expect(posts).toBe(5);
+  await expect(page.getByTestId("photo-list").getByRole("listitem")).toContainText(["31×16", "32×16", "33×16"]);
+  await expect(field).toHaveValue("");
+});
+
+for (const initial of [0, 19]) {
+  test(`사진 ${initial + 1}번째 저장 후 응답만 끊겨도 중복 재시도로 목록과 장수를 갱신한다`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await registerItem(page, `사진 ${initial + 1}번째 응답 확인`);
+    const field = page.locator("#photo-files");
+    const submit = page.getByRole("button", { name: "사진 올리기" });
+    const status = page.getByTestId("photo-upload-status");
+    if (initial) {
+      await field.setInputFiles(await Promise.all(Array.from({ length: initial }, (_, i) => smallPhoto(i))));
+      await submit.click();
+      await expect(status).toContainText(`사진 ${initial}장을 저장했습니다.`, { timeout: 30_000 });
+    }
+    await field.setInputFiles(await smallPhoto(initial));
+    let responseStatus: number | undefined;
+    await page.route(page.url(), async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      responseStatus = (await route.fetch()).status();
+      await route.abort();
+    }, { times: 1 });
+    await submit.click();
+    await expect(status).toContainText("저장 여부를 확인할 수 없어");
+    await expect(status).not.toContainText("저장하지 못한 사진");
+    expect(responseStatus).toBe(200);
+    await page.getByRole("button", { name: "이어서 올리기" }).click();
+    await expect(status).toContainText("이미 있는 사진 1장");
+    await expect(page.getByTestId("photo-count")).toHaveText(`${initial + 1}/20장`);
+    await expect(page.getByTestId("photo-list").getByRole("listitem")).toHaveCount(initial + 1);
+    if (initial === 19) await expect(field).toHaveCount(0);
+    else await expect(field).toHaveValue("");
+  });
+}
+
+test("사진을 다시 고르면 중단 전 위치와 저장 건수를 새 선택에 적용하지 않는다", async ({ page }) => {
+  await registerItem(page, "다른 사진 선택");
+  const field = page.locator("#photo-files");
+  await field.setInputFiles(await Promise.all([1, 2].map(smallPhoto)));
+  let posts = 0;
+  await page.route(page.url(), route => {
+    if (route.request().method() === "POST" && ++posts === 2) return route.abort();
+    return route.continue();
+  });
+  const submit = page.getByRole("button", { name: "사진 올리기" });
+  const status = page.getByTestId("photo-upload-status");
+  await submit.click();
+  await expect(status).toContainText("2번째 사진");
+  await field.setInputFiles(await smallPhoto(3));
+  await expect(status).toBeEmpty();
+  await submit.click();
+  await expect(status).toContainText("사진 1장을 저장했습니다.");
+  await expect(page.getByTestId("photo-list").getByRole("listitem")).toContainText(["31×16", "33×16"]);
+});
+
 test("올린 사진은 위치 정보를 지운 JPEG로 저장하고, 대표 사진·내려받기·삭제를 한다", async ({ page }, testInfo) => {
   const dir = testInfo.outputPath("photos");
   fs.mkdirSync(dir, { recursive: true });

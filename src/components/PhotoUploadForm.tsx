@@ -9,6 +9,8 @@ type Report = PhotoUploadResult & {
   overLimit: number;
   /** 서버가 멈춘 뒤 보내지 않은 수 */
   afterStop: number;
+  /** 저장 응답을 받지 못해 다시 확인할 파일과 선택 목록에서의 위치 */
+  interrupted?: { file: File; index: number };
 };
 
 /**
@@ -28,11 +30,19 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
     const files = Array.from(input.current?.files ?? []);
     setEmpty(files.length === 0);
     if (files.length === 0) return;
-    const result: Report = { saved: 0, duplicates: 0, failures: [], overLimit: 0, afterStop: 0 };
+    const previous = report?.interrupted && files[report.interrupted.index] === report.interrupted.file ? report : null;
+    const result: Report = {
+      saved: previous?.saved ?? 0,
+      duplicates: previous?.duplicates ?? 0,
+      failures: [...(previous?.failures ?? [])],
+      overLimit: 0,
+      afterStop: 0,
+    };
     setBusy(true);
     setReport(null);
     try {
       for (const [i, file] of files.entries()) {
+        if (i < (previous?.interrupted?.index ?? 0)) continue;
         if (file.size > PHOTO_MAX_BYTES) {
           result.failures.push({ name: file.name, message: PHOTO_ERROR_MESSAGE.TOO_LARGE });
           continue;
@@ -45,8 +55,10 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
         try {
           r = await uploadPhotosAction(fd);
         } catch {
-          result.failures.push({ name: file.name, message: "올리지 못했습니다. 앱이 실행 중인지 확인한 뒤 다시 올려 주세요." });
-          continue;
+          // 응답만 유실됐을 수 있다. 다음 사진을 먼저 저장하면 대표 사진과 선택 순서가 바뀐다.
+          result.interrupted = { file, index: i };
+          result.afterStop = files.length - i - 1;
+          break;
         }
         result.saved += r.saved;
         result.duplicates += r.duplicates;
@@ -66,7 +78,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
       setBusy(false);
       setProgress("");
       setReport(result);
-      if (input.current) input.current.value = "";
+      if (!result.interrupted && input.current) input.current.value = "";
     }
   }
 
@@ -77,7 +89,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
       {report ? <UploadReport report={report} /> : null}
     </div>
   );
-  if (remaining === 0) {
+  if (remaining === 0 && !busy && !report?.interrupted) {
     return (
       <div className="mt-3 space-y-2">
         <p className="notice">사진은 물건마다 {PHOTOS_PER_ITEM}장까지 둘 수 있습니다. 더 올리려면 다른 사진을 지워 주세요.</p>
@@ -100,6 +112,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
           accept={PHOTO_ACCEPT}
           multiple
           disabled={busy}
+          onChange={() => { setEmpty(false); setReport(null); }}
           aria-describedby="photo-files-hint"
           className="block w-full text-sm text-stone-800 file:mr-3 file:rounded-md file:border file:border-stone-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-stone-800"
         />
@@ -108,7 +121,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
         </p>
       </div>
       <button type="submit" className="btn-primary" disabled={busy}>
-        {busy ? "올리는 중…" : "사진 올리기"}
+        {busy ? "올리는 중…" : report?.interrupted ? "이어서 올리기" : "사진 올리기"}
       </button>
       {status}
     </form>
@@ -116,7 +129,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
 }
 
 function UploadReport({ report }: { report: Report }) {
-  const { saved, duplicates, failures, stopped, overLimit, afterStop } = report;
+  const { saved, duplicates, failures, stopped, overLimit, afterStop, interrupted } = report;
   return (
     <div className="space-y-1">
       {saved > 0 ? <p className="text-teal-900">사진 {saved}장을 저장했습니다.</p> : null}
@@ -133,10 +146,13 @@ function UploadReport({ report }: { report: Report }) {
           </ul>
         </div>
       ) : null}
-      {stopped ? (
-        <p className="warn">
-          {stopped}
+      {interrupted || stopped ? (
+        <p className="warn wrap-anywhere">
+          {interrupted
+            ? `${interrupted.index + 1}번째 사진(${interrupted.file.name})의 저장 여부를 확인할 수 없어 업로드를 멈췄습니다.`
+            : stopped}
           {afterStop > 0 ? ` 그 뒤의 사진 ${afterStop}장은 올리지 않았습니다.` : ""}
+          {interrupted && " ‘이어서 올리기’를 누르면 이 사진부터 재시도합니다. 이미 저장된 사진은 건너뜁니다."}
         </p>
       ) : null}
       {overLimit > 0 ? (
@@ -144,7 +160,7 @@ function UploadReport({ report }: { report: Report }) {
           사진은 물건마다 {PHOTOS_PER_ITEM}장까지라 고른 사진 중 {overLimit}장은 올리지 않았습니다.
         </p>
       ) : null}
-      {saved === 0 && duplicates === 0 && failures.length === 0 && !stopped && overLimit === 0 ? <p className="text-stone-700">저장한 사진이 없습니다.</p> : null}
+      {saved === 0 && duplicates === 0 && failures.length === 0 && !stopped && !interrupted && overLimit === 0 ? <p className="text-stone-700">저장한 사진이 없습니다.</p> : null}
     </div>
   );
 }

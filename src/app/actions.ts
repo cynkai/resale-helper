@@ -869,7 +869,8 @@ export async function uploadPhotosAction(fd: FormData): Promise<PhotoUploadResul
     }
     if (result.full || result.stopped) break;
   }
-  if (result.saved > 0 || result.full) revalidatePhotoPages(itemId);
+  // 저장 직후 응답만 끊겼다면 재시도가 중복이어도 화면의 사진 목록은 아직 이전 상태다.
+  if (result.saved > 0 || result.duplicates > 0 || result.full) revalidatePhotoPages(itemId);
   return result;
 }
 
