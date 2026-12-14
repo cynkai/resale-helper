@@ -696,7 +696,7 @@ export function emptyTrash(db: Db, isDemo: boolean, revision: string): number | 
   }, { behavior: "immediate" });
 }
 
-export function importPrices(db: Db, item: Item, values: readonly CsvPrice[]): number {
+export function importPrices(db: Db, item: Item, values: readonly (CsvPrice & { csvRowKey?: string | null })[]): number {
   return db.transaction((tx) => {
     for (const v of values) {
       tx.insert(priceRecords)

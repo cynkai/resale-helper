@@ -1,0 +1,1 @@
+ALTER TABLE `price_records` ADD `csv_row_key` text;

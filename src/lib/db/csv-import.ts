@@ -6,7 +6,11 @@ import { CATEGORY_LABEL, CONDITION_LABEL, ITEM_STATUS_LABEL, PRICE_TYPE_INFO } f
 import type { Db } from "./client";
 import { createItems, getItem, importPrices, listAllItems, listPricesForDedup, priceTargetFields, priceTargetRevision } from "./repo";
 
-type CsvPreviewRow = { line: number; label: string; detail: string };
+type CsvPreviewRow = { line: number; label: string; detail: string; previous?: { count: number; trashed: number } };
+type PreviousPrice = { id: number; trashed: boolean };
+type ReviewPlan<Value> = Omit<CsvPlan<Value>, "valid"> & {
+  valid: { line: number; value: Value; previous?: PreviousPrice[] }[];
+};
 
 export type CsvImportState = {
   message?: string;
@@ -79,29 +83,34 @@ export async function readCsvUpload(fd: FormData): Promise<CsvUpload | { headerE
 function finishImport<Value>(
   upload: CsvUpload,
   scope: CsvTarget,
-  plan: CsvPlan<Value>,
-  summarize: (value: Value) => Omit<CsvPreviewRow, "line">,
+  plan: ReviewPlan<Value>,
+  summarize: (value: Value) => Pick<CsvPreviewRow, "label" | "detail">,
   save: (values: Value[]) => number,
 ): CsvImportState {
   if (plan.headerError) return { headerError: plan.headerError };
   const rowErrors = plan.errors;
   // 같은 파일의 재검사에서만 체크한 줄을 유지한다. 실제 저장은 전체 계획까지 일치해야 한다.
   const filePrefix = upload.fileHash + ".";
-  const fingerprint = upload.intent === "direct" ? null
+  const directReview = upload.intent === "direct" && plan.valid.some(row => row.previous);
+  const fingerprint = upload.intent === "direct" && !directReview ? null
     : filePrefix + createHash("sha256").update(JSON.stringify({ file: upload.fileHash, scope, plan })).digest("hex");
   const requested = upload.selectedLines;
   const selected = !requested ? plan.valid : upload.fingerprint?.startsWith(filePrefix)
     ? plan.valid.filter(row => requested.has(row.line)) : [];
-  const review = (): CsvImportState => ({
+  const review = (keepSelection = false): CsvImportState => ({
     rowErrors,
     preview: {
       fingerprint: fingerprint!,
       count: plan.valid.length,
-      rows: plan.valid.map(({ line, value }) => ({ line, ...summarize(value) })),
-      selectedLines: selected.map(row => row.line),
+      rows: plan.valid.map(({ line, value, previous }) => ({
+        line, ...summarize(value),
+        ...(previous && { previous: { count: previous.length, trashed: previous.filter(p => p.trashed).length } }),
+      })),
+      selectedLines: selected.filter(row => keepSelection || !row.previous).map(row => row.line),
     },
   });
   if (upload.intent === "preview") return review();
+  if (directReview) return { ...review(), message: "이미 가져온 행이 있어 저장하지 않았습니다. 추가할 행을 확인해 주세요." };
   if (upload.intent === "confirm" && fingerprint !== upload.fingerprint) return { ...review(), message: FILE_CHANGED };
   if (upload.intent === "confirm" && (!selected.length || selected.length !== requested?.size)) {
     return { ...review(), headerError: CHECK_SELECTION };
@@ -112,7 +121,7 @@ function finishImport<Value>(
     // 각 저장 함수는 같은 연결의 저장점으로 보호된다. 한 행이라도 쓰지 못하면 전체를 되돌린다.
     imported = selected.length > 0 ? save(selected.map(({ value }) => value)) : 0;
   } catch {
-    return { ...(upload.intent === "confirm" ? review() : {}), headerError: SAVE_FAILED };
+    return { ...(upload.intent === "confirm" ? review(true) : {}), headerError: SAVE_FAILED };
   }
   const message = scope.kind === "items"
     ? rowErrors.length === 0
@@ -144,11 +153,27 @@ export function processCsvImport(db: Db, target: CsvTarget, upload: CsvUpload, t
       const item = getItem(tx, target.isDemo, target.itemId);
       if (!item) return { headerError: "가격 자료를 넣을 물건을 찾을 수 없습니다. 휴지통이나 현재 사용 모드를 확인해 주세요." };
       // 가격 자료는 휴지통에 있는 행도 중복 검사에 포함한다.
-      const plan = planCsvImport(upload.text, today, listPricesForDedup(tx, item.id), item);
+      const existing = listPricesForDedup(tx, item.id);
+      const plan = planCsvImport(upload.text, today, existing, item);
+      // 같은 금액도 별개 관측일 수 있다. 매물 식별자가 없을 때만 같은 파일의 원본 줄을 대조한다.
+      const byRow = new Map<string, PreviousPrice[]>();
+      for (const price of existing) {
+        if (!price.csvRowKey) continue;
+        const matches = byRow.get(price.csvRowKey) ?? [];
+        matches.push({ id: price.id, trashed: price.deletedAt !== null });
+        byRow.set(price.csvRowKey, matches);
+      }
+      const valid = plan.valid.map(({ line, value }) => {
+        const csvRowKey = value.externalId || value.normalizedUrl ? null
+          : createHash("sha256").update(upload.fileHash + ":" + line).digest("hex");
+        // 기존 가격 ID까지 확인값에 넣어 사용자가 다시 체크한 추가 등록도 한 번만 처리한다.
+        const previous = csvRowKey ? byRow.get(csvRowKey)?.sort((a, b) => a.id - b.id) : undefined;
+        return { line, value: { ...value, csvRowKey }, previous };
+      });
       const revision = priceTargetRevision(item);
       const changed = revision !== target.targetRevision;
       // 파일 선택 후 물건이 바뀌면 바로 가져오기도 현재 물건을 기준으로 다시 검토한다.
-      const result = finishImport(changed ? { ...upload, intent: "preview" } : upload, { ...target, targetRevision: revision }, plan, (value) => ({
+      const result = finishImport(changed ? { ...upload, intent: "preview" } : upload, { ...target, targetRevision: revision }, { ...plan, valid }, (value) => ({
         label: value.sourceName,
         detail: [
           PRICE_TYPE_INFO[value.priceType].label,

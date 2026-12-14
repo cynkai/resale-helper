@@ -7,7 +7,7 @@ import { MAX_SPLIT_BYTES, splitCsvForImport } from "@/lib/domain/csv-split";
 import { PriceTarget } from "./PriceTarget";
 
 type Intent = "direct" | "preview" | "confirm";
-type DisplayRow = { line: number; label: string; detail: string; skipped?: boolean };
+type DisplayRow = NonNullable<CsvImportState["preview"]>["rows"][number] & { skipped?: boolean };
 type Download = { url: string; name: string; count: number };
 
 type Selection = { lines: ReadonlySet<number>; toggle: (line: number) => void; pending: boolean };
@@ -22,6 +22,7 @@ function CsvRows({ rows, selection }: { rows: DisplayRow[]; selection?: Selectio
             {selection && !row.skipped ? (
               <label className="flex cursor-pointer items-start gap-1 text-stone-700">
                 <input type="checkbox" name="selectedLine" value={row.line} aria-label={`${row.line}행 가져오기`}
+                  aria-describedby={row.previous ? `csv-previous-${row.line}` : undefined}
                   checked={selection.lines.has(row.line)} onChange={() => selection.toggle(row.line)}
                   disabled={selection.pending} className="mt-0.5 size-4 shrink-0 accent-teal-800" />
                 {row.line}행
@@ -29,6 +30,12 @@ function CsvRows({ rows, selection }: { rows: DisplayRow[]; selection?: Selectio
             ) : <span className="text-stone-600">{row.line}행</span>}
             <div className="wrap-anywhere">
               <strong className={row.skipped ? "text-amber-900" : undefined}>{row.label}</strong>
+              {row.previous && (
+                <p id={`csv-previous-${row.line}`} className="font-medium text-amber-900">
+                  이미 가져온 행 · 등록 {row.previous.count}건
+                  {row.previous.trashed > 0 && ` (휴지통 ${row.previous.trashed}건 포함)`}
+                </p>
+              )}
               {row.detail ? <p className="text-stone-700">{row.detail}</p> : null}
             </div>
           </li>
@@ -56,6 +63,8 @@ function CsvSelection({ preview, skipped, pending, interactive }: {
   interactive: boolean;
 }) {
   const [lines, setLines] = useState(() => new Set(preview.selectedLines));
+  const fresh = preview.rows.filter(row => !row.previous);
+  const repeated = preview.count - fresh.length;
   function toggle(line: number) {
     setLines(current => {
       const next = new Set(current);
@@ -73,8 +82,13 @@ function CsvSelection({ preview, skipped, pending, interactive }: {
             {lines.size < preview.count && ` · 선택 해제 ${preview.count - lines.size}개`}
           </p>
           {preview.count > 0 && <>
-            <button type="button" className="btn" disabled={pending || lines.size === preview.count}
-              onClick={() => setLines(new Set(preview.rows.map(row => row.line)))}>전체 선택</button>
+            {fresh.length > 0 && (
+              <button type="button" className="btn"
+                disabled={pending || (lines.size === fresh.length && fresh.every(row => lines.has(row.line)))}
+                onClick={() => setLines(new Set(fresh.map(row => row.line)))}>
+                {repeated ? "새 행만 선택" : "전체 선택"}
+              </button>
+            )}
             <button type="button" className="btn" disabled={pending || !lines.size}
               onClick={() => setLines(new Set())}>전체 해제</button>
           </>}
@@ -83,7 +97,16 @@ function CsvSelection({ preview, skipped, pending, interactive }: {
         <p className="text-sm">선택 가능한 행 {preview.count}개 · 건너뛸 행 {skipped.length}개</p>
       )}
       {preview.count > 0 && <p className="text-sm">체크한 행만 가져옵니다. 접힌 목록의 행도 포함됩니다.</p>}
+      {repeated > 0 && (
+        <p className="warn">이 파일에서 이미 가져온 행이 {repeated}개 있습니다. 같은 가격 자료를 한 번 더 등록하려면 해당 행을 직접 체크하세요.</p>
+      )}
       <CsvRows rows={[...preview.rows, ...skipped].sort((a, b) => a.line - b.line)} selection={{ lines, toggle, pending }} />
+      {interactive && preview.count > 0 && (repeated > 0 || preview.count + skipped.length > 20) && (
+        <p className="text-sm font-medium">
+          선택한 행 {lines.size}개
+          {repeated > 0 && ` · 이 중 재등록 ${preview.rows.filter(row => row.previous && lines.has(row.line)).length}개`}
+        </p>
+      )}
       {preview.count > 0 ? (
         <button type="submit" name="intent" value="confirm" className="btn-primary" disabled={pending || (interactive && !lines.size)}>
           {pending ? "가져오는 중…" : "확인 후 가져오기"}

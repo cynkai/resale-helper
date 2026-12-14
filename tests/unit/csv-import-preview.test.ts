@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "@/lib/db/client";
 import { processCsvImport, readCsvUpload, type CsvImportState } from "@/lib/db/csv-import";
-import { createItem, deletePrice, getItem, listAllItems, listPrices, priceTargetRevision, trashItem } from "@/lib/db/repo";
+import { createItem, deletePrice, getItem, listAllItems, listPrices, listTrashedPrices, priceTargetRevision, purgePrice, trashItem } from "@/lib/db/repo";
 import { validateItemInput } from "@/lib/domain/item-input";
 
 const TODAY = "2026-11-29";
@@ -30,7 +30,7 @@ async function run(
   intent?: "preview" | "confirm",
   review?: CsvImportState["preview"],
   today = TODAY,
-  lines: (string | Blob)[] = review?.rows.map(row => String(row.line)) ?? [],
+  lines: (string | Blob)[] = review?.selectedLines.map(String) ?? [],
 ): Promise<CsvImportState> {
   const form = new FormData();
   form.set("file", new File([content], "records.csv"));
@@ -45,6 +45,83 @@ async function run(
 }
 
 describe("CSV 미리보기 후 가져오기", () => {
+  it("같은 파일에서 이미 저장한 가격만 다시 묻고 명시적인 추가 등록도 재전송으로 중복되지 않는다", async () => {
+    const target = priceTarget(item("게임기"));
+    const row = 'ASKING,12000,장터,2026-11-01,,"기기\n본체"';
+    const csv = [PRICE_HEADER + ",memo", row, row].join("\n");
+    const { preview } = await run(target, csv, "preview");
+    expect(preview?.selectedLines).toEqual([2, 4]);
+    expect(await run(target, csv, "confirm", preview, TODAY, ["2"])).toMatchObject({ imported: 1 });
+
+    const retry = await run(target, csv, "confirm", preview, TODAY, ["2"]);
+    expect(retry.imported).toBeUndefined();
+    expect(retry.preview?.selectedLines).toEqual([]);
+    const direct = await run(target, csv);
+    expect(direct.imported).toBeUndefined();
+    expect(direct.preview?.selectedLines).toEqual([4]);
+    expect(direct.preview?.rows[0]).toMatchObject({ line: 2, previous: { count: 1, trashed: 0 } });
+    expect(listPrices(connection.db, target.itemId)).toHaveLength(1);
+
+    expect(await run(target, csv, "confirm", direct.preview, TODAY, ["2"])).toMatchObject({ imported: 1 });
+    const repeat = await run(target, csv, "confirm", direct.preview, TODAY, ["2"]);
+    expect(repeat.preview?.selectedLines).toEqual([]);
+    expect(repeat.preview?.rows[0]?.previous?.count).toBe(2);
+    expect(listPrices(connection.db, target.itemId)).toHaveLength(2);
+    expect(await run(target, csv, "confirm", (await run(target, csv, "preview")).preview)).toMatchObject({ imported: 1 });
+  });
+
+  it("재등록이 실패하면 직접 체크한 행을 유지하고 같은 요청으로 한 번만 다시 저장한다", async () => {
+    const target = priceTarget(item("게임기"));
+    const csv = PRICE_HEADER + "\nASKING,12000,장터,2026-11-01,\nASKING,13500,장터,2026-11-01,";
+    expect(await run(target, csv)).toMatchObject({ imported: 2 });
+    const { preview } = await run(target, csv, "preview");
+    expect(preview?.selectedLines).toEqual([]);
+    connection.sqlite.exec("create trigger fail_csv_repeat before insert on price_records begin select raise(abort, 'test'); end;");
+    const failed = await run(target, csv, "confirm", preview, TODAY, ["3"]);
+    expect(failed.preview).toEqual({ ...preview, selectedLines: [3] });
+    expect(listPrices(connection.db, target.itemId)).toHaveLength(2);
+    connection.sqlite.exec("drop trigger fail_csv_repeat");
+    expect(await run(target, csv, "confirm", failed.preview)).toMatchObject({ imported: 1 });
+    expect((await run(target, csv, "confirm", failed.preview)).preview?.selectedLines).toEqual([]);
+    expect(listPrices(connection.db, target.itemId).map(p => p.amountMinor).sort((a, b) => a - b)).toEqual([12000, 13500, 13500]);
+  });
+
+  it("가격을 수정하거나 휴지통에 넣어도 이력을 유지하고 영구 삭제 후에는 다시 등록할 수 있다", async () => {
+    const target = priceTarget(item("게임기"));
+    const csv = PRICE_HEADER + "\nASKING,12500,장터,2026-11-01,";
+    expect(await run(target, csv)).toMatchObject({ imported: 1 });
+    const id = listPrices(connection.db, target.itemId)[0]!.id;
+    connection.sqlite.prepare("update price_records set amount_minor = 13500 where id = ?").run(id);
+    const live = await run(target, csv, "preview");
+    expect(live.preview?.selectedLines).toEqual([]);
+    deletePrice(connection.db, target.itemId, id);
+    const stale = await run(target, csv, "confirm", live.preview, TODAY, ["2"]);
+    expect(stale.preview?.rows[0]?.previous).toEqual({ count: 1, trashed: 1 });
+    expect(listPrices(connection.db, target.itemId)).toHaveLength(0);
+    const [trashed] = listTrashedPrices(connection.db, false);
+    expect(purgePrice(connection.db, false, id, trashed!.revision)).toBe(true);
+    expect(await run(target, csv)).toMatchObject({ imported: 1 });
+    expect(await run(priceTarget(item("다른 기기")), csv)).toMatchObject({ imported: 1 });
+    expect(await run(priceTarget(item("데모", true), true), csv)).toMatchObject({ imported: 1 });
+    expect(await run(target, csv + "\n")).toMatchObject({ imported: 1 });
+  });
+
+  it("가격 저장 실패 시 행 이력까지 되돌리고 기존 매물 번호의 중복 검사를 유지한다", async () => {
+    const target = priceTarget(item("게임기"));
+    const csv = [PRICE_HEADER, "ASKING,12000,장터,2026-11-01,", "ASKING,15000,장터,2026-11-01,A"].join("\n");
+    const { preview } = await run(target, csv, "preview");
+    connection.sqlite.exec(`create trigger fail_price before insert on price_records
+      when new.external_id = 'A' begin select raise(abort, 'test'); end;`);
+    expect((await run(target, csv, "confirm", preview)).headerError).toContain("저장하지 못했습니다");
+    expect(listPrices(connection.db, target.itemId)).toHaveLength(0);
+    connection.sqlite.exec("drop trigger fail_price");
+    expect(await run(target, csv, "confirm", preview)).toMatchObject({ imported: 2 });
+    expect(await run(target, csv)).toMatchObject({
+      rowErrors: [{ line: 3 }], preview: { selectedLines: [], rows: [{ line: 2, previous: { count: 1 } }] },
+    });
+    expect(listPrices(connection.db, target.itemId)).toHaveLength(2);
+  });
+
   it("여러 줄 메모와 오류 행이 섞여도 선택한 물건만 파일 순서로 저장한다", async () => {
     const csv = [ITEM_HEADER + ",memo", 'BOOK,첫째,GOOD,"첫 줄\n둘째 줄"', "BOOK,오류,BAD,", "BOOK,보류,GOOD,", "BOOK,끝,GOOD,"].join("\n");
     const { preview } = await run(ITEMS, csv, "preview");

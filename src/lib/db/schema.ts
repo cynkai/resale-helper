@@ -95,6 +95,8 @@ export const priceRecords = sqliteTable(
     quoteValidUntil: text("quote_valid_until"),
     deductionTerms: text("deduction_terms"),
     inputRoute: text("input_route").$type<InputRoute>().notNull(),
+    // 매물 번호·URL이 없는 CSV 가격의 원본 파일과 시작 행을 구분한다.
+    csvRowKey: text("csv_row_key"),
     memo: text("memo"),
     includedInComparison: integer("included_in_comparison", { mode: "boolean" }).notNull().default(true),
     // 휴지통에 넣은 시각(UTC). null = 살아 있음. 휴지통의 자료는 비교·점검·내보내기에 쓰지 않지만,

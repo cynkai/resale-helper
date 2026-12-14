@@ -35,6 +35,39 @@ function oldMigrationsFolder(n: number): string {
 }
 
 describe("예전 DB에 새 마이그레이션 올리기", () => {
+  it("0023 백업의 같은 값인 CSV 가격도 그대로 복원하고 과거 파일의 행은 추정하지 않는다", async () => {
+    const file = path.join(tmpDir, "old-csv.db");
+    const old = new Database(file);
+    let previous: unknown[];
+    try {
+      old.function("restore_url_port_0019", (_source: unknown, normalized: unknown) => normalized);
+      migrate(drizzle(old), { migrationsFolder: oldMigrationsFolder(24) });
+      old.exec(`
+        insert into items (id, category, name, condition) values (1, 'CONSOLE', '게임기', 'GOOD');
+        insert into price_records (id, item_id, price_type, amount_minor, source_name, checked_date, input_route, memo)
+          values (11, 1, 'ASKING', 12000, '장터', '2026-11-15', 'CSV', null),
+                 (12, 1, 'ASKING', 12000, '장터', '2026-11-15', 'CSV', '별도 관측');
+      `);
+      previous = old.prepare("select * from price_records order by id").all();
+    } finally {
+      old.close();
+    }
+    const restoredFile = path.join(tmpDir, "restored-csv.db");
+    expect(validateBackup(file)).toEqual({ ok: true, items: 1, prices: 2 });
+    expect(await restoreBackup(file, restoredFile)).toMatchObject({ ok: true, items: 1, prices: 2 });
+    const upgraded = openDb(restoredFile);
+    try {
+      expect(upgraded.sqlite.prepare("select * from price_records order by id").all()).toEqual(
+        previous.map(row => ({ ...(row as object), csv_row_key: null })),
+      );
+      expect(upgraded.sqlite.pragma("integrity_check", { simple: true })).toBe("ok");
+      expect(upgraded.sqlite.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      upgraded.close();
+    }
+    expect(validateBackup(restoredFile)).toEqual({ ok: true, items: 1, prices: 2 });
+  });
+
   it("0022 백업의 토큰을 보존하고 오래된 재발급·폐기 요청으로 다음 토큰을 변경하지 않는다", async () => {
     const file = path.join(tmpDir, "old-token.db");
     const old = new Database(file);
