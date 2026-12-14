@@ -10,14 +10,23 @@ type Intent = "direct" | "preview" | "confirm";
 type DisplayRow = { line: number; label: string; detail: string; skipped?: boolean };
 type Download = { url: string; name: string; count: number };
 
-function CsvRows({ rows }: { rows: DisplayRow[] }) {
+type Selection = { lines: ReadonlySet<number>; toggle: (line: number) => void; pending: boolean };
+
+function CsvRows({ rows, selection }: { rows: DisplayRow[]; selection?: Selection }) {
   if (rows.length === 0) return null;
   function list(group: DisplayRow[]) {
     return (
       <ul className="divide-y divide-stone-200 text-sm">
         {group.map((row) => (
-          <li key={row.line} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 py-1.5">
-            <span className="text-stone-600">{row.line}행</span>
+          <li key={row.line} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2 py-1.5">
+            {selection && !row.skipped ? (
+              <label className="flex cursor-pointer items-start gap-1 text-stone-700">
+                <input type="checkbox" name="selectedLine" value={row.line} aria-label={`${row.line}행 가져오기`}
+                  checked={selection.lines.has(row.line)} onChange={() => selection.toggle(row.line)}
+                  disabled={selection.pending} className="mt-0.5 size-4 shrink-0 accent-teal-800" />
+                {row.line}행
+              </label>
+            ) : <span className="text-stone-600">{row.line}행</span>}
             <div className="wrap-anywhere">
               <strong className={row.skipped ? "text-amber-900" : undefined}>{row.label}</strong>
               {row.detail ? <p className="text-stone-700">{row.detail}</p> : null}
@@ -36,6 +45,54 @@ function CsvRows({ rows }: { rows: DisplayRow[] }) {
           {list(rows.slice(20))}
         </details>
       ) : null}
+    </>
+  );
+}
+
+function CsvSelection({ preview, skipped, pending, interactive }: {
+  preview: NonNullable<CsvImportState["preview"]>;
+  skipped: DisplayRow[];
+  pending: boolean;
+  interactive: boolean;
+}) {
+  const [lines, setLines] = useState(() => new Set(preview.selectedLines));
+  function toggle(line: number) {
+    setLines(current => {
+      const next = new Set(current);
+      if (next.has(line)) next.delete(line);
+      else next.add(line);
+      return next;
+    });
+  }
+  return (
+    <>
+      {interactive ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <p role="status">
+            가져올 행 {lines.size}개 · 건너뛸 행 {skipped.length}개
+            {lines.size < preview.count && ` · 선택 해제 ${preview.count - lines.size}개`}
+          </p>
+          {preview.count > 0 && <>
+            <button type="button" className="btn" disabled={pending || lines.size === preview.count}
+              onClick={() => setLines(new Set(preview.rows.map(row => row.line)))}>전체 선택</button>
+            <button type="button" className="btn" disabled={pending || !lines.size}
+              onClick={() => setLines(new Set())}>전체 해제</button>
+          </>}
+        </div>
+      ) : (
+        <p className="text-sm">선택 가능한 행 {preview.count}개 · 건너뛸 행 {skipped.length}개</p>
+      )}
+      {preview.count > 0 && <p className="text-sm">체크한 행만 가져옵니다. 접힌 목록의 행도 포함됩니다.</p>}
+      <CsvRows rows={[...preview.rows, ...skipped].sort((a, b) => a.line - b.line)} selection={{ lines, toggle, pending }} />
+      {preview.count > 0 ? (
+        <button type="submit" name="intent" value="confirm" className="btn-primary" disabled={pending || (interactive && !lines.size)}>
+          {pending ? "가져오는 중…" : "확인 후 가져오기"}
+        </button>
+      ) : (
+        <button type="submit" name="intent" value="preview" className="btn" disabled={pending}>
+          {pending ? "미리보는 중…" : "미리보기"}
+        </button>
+      )}
     </>
   );
 }
@@ -118,9 +175,13 @@ export function CsvImportForm({ target, children }: {
     data.set("intent", intent);
     setWorking(intent);
     try {
-      // 미리보기 행은 서버에 돌려보내지 않는다. 서버가 같은 파일로 계획을 다시 계산한다.
+      // 체크한 줄 번호만 보내고, 저장할 값과 중복 여부는 서버가 원본에서 다시 확인한다.
       const next = await importFile({}, data);
       if (field.files?.[0] !== file) return;
+      if (intent === "confirm" && next.headerError && !next.preview) {
+        setReply({ ...result, message: undefined, headerError: next.headerError });
+        return;
+      }
       previewedFile.current = next.preview ? file : null;
       setReply(next);
       if (next.imported !== undefined && !next.preview) {
@@ -129,8 +190,7 @@ export function CsvImportForm({ target, children }: {
       }
     } catch {
       if (field.files?.[0] !== file) return;
-      previewedFile.current = null;
-      setReply({ headerError: intent === "preview"
+      setReply({ ...(intent === "confirm" && { preview, rowErrors: result.rowErrors }), headerError: intent === "preview"
         ? "미리보기를 불러올 수 없습니다. 다시 시도해 주세요."
         : "가져오기 결과를 확인할 수 없습니다. 목록을 확인한 뒤 다시 시도해 주세요." });
     } finally {
@@ -207,17 +267,7 @@ export function CsvImportForm({ target, children }: {
           {preview.priceTarget && <PriceTarget key={preview.priceTarget.revision} item={preview.priceTarget} expanded />}
           <input type="hidden" name="fingerprint" value={preview.fingerprint} />
           <noscript>파일을 다시 선택한 뒤 아래에서 가져올 내용을 확인해 주세요.</noscript>
-          <p role="status" className="text-sm">가져올 행 {preview.count}개 · 건너뛸 행 {skipped.length}개</p>
-          <CsvRows rows={[...preview.rows, ...skipped].sort((a, b) => a.line - b.line)} />
-          {preview.count > 0 ? (
-            <button type="submit" name="intent" value="confirm" className="btn-primary" disabled={pending}>
-              {working === "confirm" ? "가져오는 중…" : "확인 후 가져오기"}
-            </button>
-          ) : (
-            <button type="submit" name="intent" value="preview" className="btn" disabled={pending}>
-              {working === "preview" ? "미리보는 중…" : "미리보기"}
-            </button>
-          )}
+          <CsvSelection key={preview.fingerprint} preview={preview} skipped={skipped} pending={pending} interactive={reply !== null} />
         </section>
       ) : <CsvRows rows={skipped} />}
     </form>

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { MAX_CSV_BYTES, planCsvImport, type CsvPlan, type CsvRowError } from "@/lib/domain/csv";
+import { MAX_CSV_BYTES, MAX_CSV_ROWS, planCsvImport, type CsvPlan, type CsvRowError } from "@/lib/domain/csv";
 import { planItemsCsvImport } from "@/lib/domain/items-csv";
 import { formatMoney } from "@/lib/domain/money";
 import { CATEGORY_LABEL, CONDITION_LABEL, ITEM_STATUS_LABEL, PRICE_TYPE_INFO } from "@/lib/domain/types";
@@ -17,6 +17,7 @@ export type CsvImportState = {
     fingerprint: string;
     count: number;
     rows: CsvPreviewRow[];
+    selectedLines: number[];
     priceTarget?: ReturnType<typeof priceTargetFields> & { id: number; revision: string };
   };
 };
@@ -26,17 +27,29 @@ type CsvUpload = {
   fileHash: string;
   intent: "direct" | "preview" | "confirm";
   fingerprint: string | null;
+  selectedLines?: Set<number>;
 };
 
 type CsvTarget = { kind: "items"; isDemo: boolean } | { kind: "prices"; isDemo: boolean; itemId: number; targetRevision: string };
 
 const FILE_CHANGED = "파일이나 등록된 자료가 바뀌었습니다. 새로 검사한 내용을 확인해 주세요.";
+const CHECK_SELECTION = "가져올 행을 다시 선택해 주세요. 저장한 행은 없습니다.";
 const SAVE_FAILED = "CSV를 저장하지 못했습니다. 새로 등록된 행은 없습니다. 선택한 파일로 다시 시도해 주세요.";
 
 export async function readCsvUpload(fd: FormData): Promise<CsvUpload | { headerError: string }> {
   const intent = fd.get("intent") ?? "direct";
-  if (intent !== "direct" && intent !== "preview" && intent !== "confirm") {
+  if (fd.getAll("intent").length > 1 || (intent !== "direct" && intent !== "preview" && intent !== "confirm")) {
     return { headerError: "CSV 파일을 다시 확인해 주세요." };
+  }
+  if (intent === "direct" && (fd.has("fingerprint") || fd.has("selectedLine"))) return { headerError: CHECK_SELECTION };
+  const selectedLines = intent === "confirm" ? new Set<number>() : undefined;
+  if (selectedLines) {
+    for (const value of fd.getAll("selectedLine")) {
+      if (typeof value !== "string" || !/^[1-9]\d{0,6}$/.test(value) || selectedLines.has(Number(value)) || selectedLines.size >= MAX_CSV_ROWS) {
+        return { headerError: CHECK_SELECTION };
+      }
+      selectedLines.add(Number(value));
+    }
   }
   const file = fd.get("file");
   if (!(file instanceof File) || file.size === 0) return { headerError: "CSV 파일을 선택해 주세요." };
@@ -59,6 +72,7 @@ export async function readCsvUpload(fd: FormData): Promise<CsvUpload | { headerE
     fileHash: createHash("sha256").update(bytes).digest("hex"),
     intent,
     fingerprint: typeof fingerprint === "string" ? fingerprint : null,
+    selectedLines,
   };
 }
 
@@ -71,24 +85,32 @@ function finishImport<Value>(
 ): CsvImportState {
   if (plan.headerError) return { headerError: plan.headerError };
   const rowErrors = plan.errors;
-  const fingerprint = upload.intent === "direct"
-    ? null
-    : createHash("sha256").update(JSON.stringify({ file: upload.fileHash, scope, plan })).digest("hex");
+  // 같은 파일의 재검사에서만 체크한 줄을 유지한다. 실제 저장은 전체 계획까지 일치해야 한다.
+  const filePrefix = upload.fileHash + ".";
+  const fingerprint = upload.intent === "direct" ? null
+    : filePrefix + createHash("sha256").update(JSON.stringify({ file: upload.fileHash, scope, plan })).digest("hex");
+  const requested = upload.selectedLines;
+  const selected = !requested ? plan.valid : upload.fingerprint?.startsWith(filePrefix)
+    ? plan.valid.filter(row => requested.has(row.line)) : [];
   const review = (): CsvImportState => ({
     rowErrors,
     preview: {
       fingerprint: fingerprint!,
       count: plan.valid.length,
       rows: plan.valid.map(({ line, value }) => ({ line, ...summarize(value) })),
+      selectedLines: selected.map(row => row.line),
     },
   });
   if (upload.intent === "preview") return review();
   if (upload.intent === "confirm" && fingerprint !== upload.fingerprint) return { ...review(), message: FILE_CHANGED };
+  if (upload.intent === "confirm" && (!selected.length || selected.length !== requested?.size)) {
+    return { ...review(), headerError: CHECK_SELECTION };
+  }
 
   let imported: number;
   try {
     // 각 저장 함수는 같은 연결의 저장점으로 보호된다. 한 행이라도 쓰지 못하면 전체를 되돌린다.
-    imported = plan.valid.length > 0 ? save(plan.valid.map(({ value }) => value)) : 0;
+    imported = selected.length > 0 ? save(selected.map(({ value }) => value)) : 0;
   } catch {
     return { ...(upload.intent === "confirm" ? review() : {}), headerError: SAVE_FAILED };
   }
@@ -99,7 +121,8 @@ function finishImport<Value>(
     : rowErrors.length === 0
       ? `${imported}건을 가져왔습니다.`
       : `${imported}건을 가져왔고, ${rowErrors.length}건은 오류로 건너뛰었습니다.`;
-  return { imported, rowErrors, message };
+  const omitted = plan.valid.length - selected.length;
+  return { imported, rowErrors, message: omitted ? message + ` 선택하지 않은 ${omitted}행은 등록하지 않았습니다.` : message };
 }
 
 /** 검토는 읽기만 한다. 가져오기는 대상·중복 검사를 쓰기와 한 트랜잭션에 둔다. */

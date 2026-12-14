@@ -28,19 +28,79 @@ async function run(
   target: Parameters<typeof processCsvImport>[1],
   content: BlobPart,
   intent?: "preview" | "confirm",
-  fingerprint?: string,
+  review?: CsvImportState["preview"],
   today = TODAY,
+  lines: (string | Blob)[] = review?.rows.map(row => String(row.line)) ?? [],
 ): Promise<CsvImportState> {
   const form = new FormData();
   form.set("file", new File([content], "records.csv"));
   if (intent) form.set("intent", intent);
-  if (fingerprint) form.set("fingerprint", fingerprint);
+  if (intent === "confirm") {
+    if (review) form.set("fingerprint", review.fingerprint);
+    for (const line of lines) form.append("selectedLine", line);
+  }
   const upload = await readCsvUpload(form);
   if ("headerError" in upload) return upload;
   return processCsvImport(connection.db, target, upload, today);
 }
 
 describe("CSV 미리보기 후 가져오기", () => {
+  it("여러 줄 메모와 오류 행이 섞여도 선택한 물건만 파일 순서로 저장한다", async () => {
+    const csv = [ITEM_HEADER + ",memo", 'BOOK,첫째,GOOD,"첫 줄\n둘째 줄"', "BOOK,오류,BAD,", "BOOK,보류,GOOD,", "BOOK,끝,GOOD,"].join("\n");
+    const { preview } = await run(ITEMS, csv, "preview");
+    expect(preview?.rows.map(row => row.line)).toEqual([2, 5, 6]);
+    const saved = await run(ITEMS, csv, "confirm", preview, TODAY, ["6", "2"]);
+    expect(saved).toMatchObject({ imported: 2, rowErrors: [{ line: 4 }] });
+    expect(saved.message).toContain("선택하지 않은 1행");
+    expect(listAllItems(connection.db, false).map(row => [row.name, row.memo])).toEqual([
+      ["첫째", "첫 줄\n둘째 줄"], ["끝", null],
+    ]);
+  });
+
+  it("빈 선택, 중복, 잘못된 줄 번호가 섞인 확인 요청은 일부도 저장하지 않는다", async () => {
+    const csv = [ITEM_HEADER, "BOOK,첫째,GOOD", "BOOK,오류,BAD", "BOOK,마지막,FAIR"].join("\n");
+    const { preview } = await run(ITEMS, csv, "preview");
+    for (const invalid of [[], ["2", "2"], ["2", "3"], ["2", "1"], ["2", "5"], ["2", "04"], ["2", "4.0"], ["2", new Blob(["4"])]]) {
+      const result = await run(ITEMS, csv, "confirm", preview, TODAY, invalid);
+      expect(result.imported).toBeUndefined();
+      expect(result.headerError).toContain("선택");
+      expect(listAllItems(connection.db, false)).toHaveLength(0);
+    }
+    const data = new FormData();
+    data.set("file", new File([csv], "items.csv"));
+    data.set("selectedLine", "2");
+    expect(await readCsvUpload(data)).toHaveProperty("headerError");
+  });
+
+  it("같은 파일을 다시 검사하면 선택했던 유효한 행만 체크하고 바뀐 파일에는 선택을 옮기지 않는다", async () => {
+    const csv = [ITEM_HEADER + ",purchase_date", "BOOK,보류,GOOD,", "BOOK,중복,GOOD,", "BOOK,유지,GOOD,", "BOOK,새로 가능,GOOD,2026-11-30"].join("\n");
+    const { preview } = await run(ITEMS, csv, "preview");
+    const other = await run(ITEMS, ITEM_HEADER + "\nBOOK,중복,GOOD");
+    expect(other.imported).toBe(1);
+    const stale = await run(ITEMS, csv, "confirm", preview, "2026-11-30", ["3", "4"]);
+    expect(stale.imported).toBeUndefined();
+    expect(stale.preview?.selectedLines).toEqual([4]);
+    expect(stale.preview?.rows.map(row => row.line)).toEqual([2, 4, 5]);
+    const replaced = await run(ITEMS, csv.replace("유지", "다른 책"), "confirm", stale.preview, "2026-11-30", ["4"]);
+    expect(replaced.preview?.selectedLines).toEqual([]);
+    expect(replaced.imported).toBeUndefined();
+    expect(listAllItems(connection.db, false).map(row => row.name)).toEqual(["중복"]);
+  });
+
+  it("비교 대상이 바뀌면 가격 선택을 보존하고 확인 후 선택한 출처만 저장한다", async () => {
+    const id = item("가격 선택");
+    const csv = [PRICE_HEADER, "ASKING,10000,장터,2026-10-03,A", "ASKING,20000,장터,2026-10-03,B"].join("\n");
+    const original = priceTarget(id);
+    const { preview } = await run(original, csv, "preview");
+    connection.sqlite.prepare("UPDATE items SET components = '본체만' WHERE id = ?").run(id);
+    const change = await run(original, csv, "confirm", preview, TODAY, ["3"]);
+    expect(change.preview?.selectedLines).toEqual([3]);
+    expect(listPrices(connection.db, id)).toHaveLength(0);
+    const result = await run(priceTarget(id), csv, "confirm", change.preview, TODAY, ["3"]);
+    expect(result.imported).toBe(1);
+    expect(listPrices(connection.db, id).map(row => row.externalId)).toEqual(["B"]);
+  });
+
   it("직접 등록한 같은 물건 두 개는 유지하고 같은 CSV의 추가 등록만 막는다", async () => {
     // Given: 같은 모델을 두 개 소유해 직접 각각 등록했다.
     const first = item("소유한 게임기".normalize("NFD"));
@@ -86,7 +146,7 @@ describe("CSV 미리보기 후 가져오기", () => {
     const valid = `\uFEFF${ITEM_HEADER}\nBOOK,한글�,GOOD`;
     const preview = await run(ITEMS, valid, "preview");
     expect(preview.preview?.rows.map(row => row.label)).toEqual(["한글�"]);
-    expect(await run(ITEMS, valid, "confirm", preview.preview?.fingerprint)).toMatchObject({ imported: 1 });
+    expect(await run(ITEMS, valid, "confirm", preview.preview)).toMatchObject({ imported: 1 });
     expect(listAllItems(connection.db, false).map(({ name }) => name)).toEqual(["한글�"]);
   });
 
@@ -110,20 +170,20 @@ describe("CSV 미리보기 후 가져오기", () => {
     expect(listAllItems(connection.db, false)).toHaveLength(0);
 
     item("기기 1");
-    const changed = await run(ITEMS, csv, "confirm", preview.preview!.fingerprint);
+    const changed = await run(ITEMS, csv, "confirm", preview.preview);
     expect(changed.preview).toMatchObject({ count: 1, rows: [{ line: 3, label: "기기 2" }] });
     expect(changed.rowErrors).toMatchObject([{ line: 2 }, { line: 4 }]);
     expect(changed.imported).toBeUndefined();
     expect(listAllItems(connection.db, false).map(({ name }) => name)).toEqual(["기기 1"]);
 
-    expect(await run(ITEMS, csv, "confirm", changed.preview!.fingerprint)).toMatchObject({ imported: 1 });
+    expect(await run(ITEMS, csv, "confirm", changed.preview)).toMatchObject({ imported: 1 });
     expect(listAllItems(connection.db, false).map(({ name }) => name)).toEqual(["기기 1", "기기 2"]);
   });
 
   it("정규화한 계획이 같아도 파일 바이트가 바뀌면 다시 검사한다", async () => {
     const csv = `${ITEM_HEADER}\nCONSOLE,기기,GOOD`;
     const preview = await run(ITEMS, csv, "preview");
-    const changed = await run(ITEMS, `\uFEFF${csv}`, "confirm", preview.preview!.fingerprint);
+    const changed = await run(ITEMS, `\uFEFF${csv}`, "confirm", preview.preview);
     expect(changed.preview?.rows).toEqual(preview.preview?.rows);
     expect(changed.preview?.fingerprint).not.toBe(preview.preview?.fingerprint);
     expect(listAllItems(connection.db, false)).toHaveLength(0);
@@ -133,7 +193,7 @@ describe("CSV 미리보기 후 가져오기", () => {
     const csv = `${ITEM_HEADER},purchase_date\nCONSOLE,기기,GOOD,${TODAY}`;
     const preview = await run(ITEMS, csv, "preview", undefined, "2026-11-28");
     expect(preview.preview?.count).toBe(0);
-    const changed = await run(ITEMS, csv, "confirm", preview.preview!.fingerprint);
+    const changed = await run(ITEMS, csv, "confirm", preview.preview);
     expect(changed.preview?.count).toBe(1);
     expect(listAllItems(connection.db, false)).toHaveLength(0);
   });
@@ -144,9 +204,9 @@ describe("CSV 미리보기 후 가져오기", () => {
     const preview = await run(ITEMS, csv, "preview");
     expect(preview.preview?.count).toBe(0);
     trashItem(connection.db, false, id);
-    const changed = await run(ITEMS, csv, "confirm", preview.preview!.fingerprint);
+    const changed = await run(ITEMS, csv, "confirm", preview.preview);
     expect(changed.preview?.count).toBe(1);
-    expect(await run({ ...ITEMS, isDemo: true }, csv, "confirm", changed.preview!.fingerprint)).toMatchObject({ headerError: expect.stringContaining("데모") });
+    expect(await run({ ...ITEMS, isDemo: true }, csv, "confirm", changed.preview)).toMatchObject({ headerError: expect.stringContaining("데모") });
     expect(listAllItems(connection.db, false)).toHaveLength(0);
     expect(await run(ITEMS, csv)).toMatchObject({ imported: 1 });
   });
@@ -161,7 +221,7 @@ describe("CSV 미리보기 후 가져오기", () => {
     ].join("\n");
     const first = await run(original, csv, "preview");
     connection.sqlite.prepare("UPDATE items SET components = '본체만', memo = '비공개 메모' WHERE id = ?").run(id);
-    const changed = await run(original, csv, intent === "direct" ? undefined : intent, first.preview!.fingerprint);
+    const changed = await run(original, csv, intent === "direct" ? undefined : intent, first.preview);
     expect(listPrices(connection.db, id)).toEqual([]);
     expect(changed.message).toContain("물건 정보가 바뀌어");
     expect(changed.preview?.priceTarget).toMatchObject({ name: "휴대용 기기", components: "본체만" });
@@ -172,11 +232,11 @@ describe("CSV 미리보기 후 가져오기", () => {
 
     const refreshed = priceTarget(id);
     // 화면이 다시 그려져 물건 확인값만 최신으로 바뀌어도, 이전 미리보기로 저장할 수 없다.
-    const replay = await run(refreshed, csv, "confirm", first.preview!.fingerprint);
+    const replay = await run(refreshed, csv, "confirm", first.preview);
     expect(replay.preview).toEqual(changed.preview);
     expect(listPrices(connection.db, id)).toEqual([]);
     connection.sqlite.prepare("UPDATE items SET memo = '수정', status = 'LISTED', purchase_amount = 1234 WHERE id = ?").run(id);
-    expect(await run(refreshed, csv, "confirm", changed.preview!.fingerprint)).toMatchObject({ imported: 2 });
+    expect(await run(refreshed, csv, "confirm", changed.preview)).toMatchObject({ imported: 2 });
     expect(listPrices(connection.db, id).map(p => p.componentsMatch).sort()).toEqual(["NO", "YES"]);
   });
 
@@ -199,11 +259,11 @@ describe("CSV 미리보기 후 가져오기", () => {
     expect(await run(target, `${PRICE_HEADER}\n${first}`)).toMatchObject({ imported: 1 });
     deletePrice(connection.db, itemId, listPrices(connection.db, itemId)[0]!.id);
 
-    const changed = await run(target, csv, "confirm", preview.preview!.fingerprint);
+    const changed = await run(target, csv, "confirm", preview.preview);
     expect(changed.rowErrors).toMatchObject([{ line: 2, messages: [expect.stringContaining("휴지통 포함")] }]);
     expect(changed.preview).toMatchObject({ count: 1, rows: [{ line: 3, label: "나중에 저장할 장터" }] });
     expect(listPrices(connection.db, itemId)).toHaveLength(0);
-    expect(await run(target, csv, "confirm", changed.preview!.fingerprint)).toMatchObject({ imported: 1 });
+    expect(await run(target, csv, "confirm", changed.preview)).toMatchObject({ imported: 1 });
     expect(listPrices(connection.db, itemId)).toMatchObject([{ externalId: "B", inputRoute: "CSV" }]);
   });
 
@@ -214,14 +274,14 @@ describe("CSV 미리보기 후 가져오기", () => {
     const csv = `${PRICE_HEADER}\nASKING,10000,장터,${TODAY},A`;
     const preview = await run(target, csv, "preview");
 
-    const other = await run({ ...target, itemId: demoId, isDemo: true }, csv, "confirm", preview.preview!.fingerprint);
+    const other = await run({ ...target, itemId: demoId, isDemo: true }, csv, "confirm", preview.preview);
     expect(other.preview?.count).toBe(1);
     expect(other.preview?.fingerprint).not.toBe(preview.preview?.fingerprint);
     expect(listPrices(connection.db, demoId)).toHaveLength(0);
-    expect(await run({ ...target, isDemo: true }, csv, "confirm", preview.preview!.fingerprint)).toMatchObject({ headerError: expect.stringContaining("모드") });
+    expect(await run({ ...target, isDemo: true }, csv, "confirm", preview.preview)).toMatchObject({ headerError: expect.stringContaining("모드") });
 
     trashItem(connection.db, false, itemId);
-    expect(await run(target, csv, "confirm", preview.preview!.fingerprint)).toMatchObject({ headerError: expect.stringContaining("휴지통") });
+    expect(await run(target, csv, "confirm", preview.preview)).toMatchObject({ headerError: expect.stringContaining("휴지통") });
     expect(listPrices(connection.db, itemId)).toHaveLength(0);
   });
 
@@ -232,7 +292,7 @@ describe("CSV 미리보기 후 가져오기", () => {
       create trigger fail_csv_insert before insert on items
       when new.name = '실패' begin select raise(abort, 'test'); end;
     `);
-    const failed = await run(ITEMS, csv, "confirm", preview.preview!.fingerprint);
+    const failed = await run(ITEMS, csv, "confirm", preview.preview);
     expect(failed.headerError).toContain("새로 등록된 행은 없습니다");
     expect(failed.preview).toEqual(preview.preview);
     expect(listAllItems(connection.db, false)).toHaveLength(0);
@@ -240,6 +300,6 @@ describe("CSV 미리보기 후 가져오기", () => {
     expect(listAllItems(connection.db, false)).toHaveLength(0);
 
     connection.sqlite.exec("drop trigger fail_csv_insert");
-    expect(await run(ITEMS, csv, "confirm", failed.preview!.fingerprint)).toMatchObject({ imported: 2 });
+    expect(await run(ITEMS, csv, "confirm", failed.preview)).toMatchObject({ imported: 2 });
   });
 });
