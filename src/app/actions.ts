@@ -988,7 +988,12 @@ export async function deleteSnapshotAction(fd: FormData): Promise<void> {
 }
 
 export async function saveExtensionIdAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const raw = s(fd, "extensionId").trim();
+  const submitted = fd.get("extensionId");
+  const expected = fd.get("expectedExtensionId");
+  if (typeof submitted !== "string" || typeof expected !== "string" || (expected !== "" && !isValidExtensionId(expected))) {
+    return { values: values(fd), message: "작성할 때의 확장 ID를 확인할 수 없습니다. 입력값을 복사한 뒤 화면을 다시 열어 주세요." };
+  }
+  const raw = submitted.trim();
   if (raw !== "" && !isValidExtensionId(raw)) {
     return {
       errors: { extensionId: "확장 ID는 영문 소문자 a~p 32자입니다. chrome://extensions 또는 확장 팝업에서 복사해 주세요." },
@@ -996,9 +1001,18 @@ export async function saveExtensionIdAction(_prev: FormState, fd: FormData): Pro
       message: "입력 내용을 확인해 주세요.",
     };
   }
-  repo.setImportExtensionId(getDb(), raw === "" ? null : raw);
+  const result = repo.setImportExtensionId(getDb(), raw || null, expected || null);
+  const nextValues = { extensionId: submitted, expectedExtensionId: result.current ?? "" };
   revalidatePath("/settings");
-  return { ok: true, message: raw === "" ? "확장 ID를 지웠습니다. 확장에서 보내는 요청은 거부됩니다." : "저장했습니다.", values: values(fd) };
+  if (!result.saved) {
+    const latest = result.current === null ? "현재 허용한 확장이 없습니다." : `현재 허용한 확장 ID는 ${result.current}입니다.`;
+    return { stale: true, values: nextValues, message: `다른 탭에서 확장 ID를 바꿔 저장하지 않았습니다. ${latest} 입력값은 남겨 두었습니다.` };
+  }
+  return {
+    ok: true,
+    message: raw === "" ? "확장 ID를 지웠습니다. 확장에서 보내는 요청은 거부됩니다." : "저장했습니다.",
+    values: { ...nextValues, extensionId: raw },
+  };
 }
 
 // ---- 모드 전환 ----

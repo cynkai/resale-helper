@@ -1278,11 +1278,17 @@ export function setImportTokenHash(db: Db, hash: string | null, expectedGenerati
   }, { behavior: "immediate" });
 }
 
-export function setImportExtensionId(db: Db, extensionId: string | null): void {
-  db.insert(userSettings)
-    .values({ isDemo: false, importExtensionId: extensionId })
-    .onConflictDoUpdate({ target: userSettings.isDemo, set: { importExtensionId: extensionId, updatedAt: now } })
-    .run();
+export function setImportExtensionId(db: Db, extensionId: string | null, expected: string | null) {
+  return db.transaction(tx => {
+    const current = getImportSettings(tx).extensionId;
+    if (current === extensionId) return { saved: true, current };
+    if (current !== expected) return { saved: false, current };
+    tx.insert(userSettings)
+      .values({ isDemo: false, importExtensionId: extensionId })
+      .onConflictDoUpdate({ target: userSettings.isDemo, set: { importExtensionId: extensionId, updatedAt: now } })
+      .run();
+    return { saved: true, current: extensionId };
+  }, { behavior: "immediate" });
 }
 
 // ---- 배분 ----

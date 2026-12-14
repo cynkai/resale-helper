@@ -106,6 +106,17 @@ for (const library of [
   });
 }
 
+test("확장 ID 저장 중에는 입력을 보호하고 오류 뒤 다시 수정할 수 있다", async ({ page }) => {
+  await page.goto("/settings");
+  const input = page.locator("#extensionId");
+  const form = page.locator("#import-extension form");
+  await input.fill("미완성 ID");
+  await checkPendingSave(page, form, "확장 ID 저장");
+  await expect(page.locator("#extensionId-error")).toContainText("32자");
+  await expect(input).toHaveValue("미완성 ID");
+  await expect(input).toBeEditable();
+});
+
 test("시간당 가치 저장 중에는 새 값을 받지 않고 오류가 돌아오면 입력을 다시 고칠 수 있다", async ({ page }) => {
   await page.goto("/triage");
   const input = page.getByLabel("내 시간은 시간당 (원)");

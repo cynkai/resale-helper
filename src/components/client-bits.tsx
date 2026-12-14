@@ -760,10 +760,13 @@ export function ImportTokenForm({ hasToken, generation, createdAt }: { hasToken:
 
 export function ExtensionIdForm({ initial }: { initial: string | null }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveExtensionIdAction, {});
-  const value = state.values?.extensionId ?? initial ?? "";
+  const [openedValue] = useState(initial ?? "");
+  const value = state.values?.extensionId ?? openedValue;
+  const expected = state.values ? state.values.expectedExtensionId : openedValue;
   const error = state.errors?.extensionId;
   return (
     <form action={action} className="space-y-3" noValidate key={JSON.stringify(state.values ?? {})}>
+      {expected !== undefined && <input type="hidden" name="expectedExtensionId" value={expected} />}
       <Field
         label="허용할 확장 ID"
         name="extensionId"
@@ -773,6 +776,7 @@ export function ExtensionIdForm({ initial }: { initial: string | null }) {
         <input
           id="extensionId"
           name="extensionId"
+          readOnly={pending}
           className="input font-mono"
           defaultValue={value}
           autoComplete="off"
@@ -781,11 +785,11 @@ export function ExtensionIdForm({ initial }: { initial: string | null }) {
           aria-describedby={error ? "extensionId-error" : "extensionId-hint"}
         />
       </Field>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className="btn" disabled={pending}>
-          {pending ? "저장 중…" : "확장 ID 저장"}
+          {pending ? "저장 중…" : state.stale ? "현재 값 확인 후 다시 저장" : "확장 ID 저장"}
         </button>
-        <span role="status" className={state.ok ? "text-sm text-teal-900" : "text-sm text-red-800"}>
+        <span role="status" className={state.ok ? "text-sm text-teal-900" : "min-w-0 break-all text-sm text-red-800"}>
           {state.message}
         </span>
       </div>
