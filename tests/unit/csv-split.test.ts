@@ -33,6 +33,50 @@ it("내보낸 물건 501개를 두 파일로 나눠 수식 보호 정보와 여�
   expect(imported).toEqual(rows);
 });
 
+it("같은 가격 3,000행을 나눠도 각 조각을 구분하고 원래 값과 행 순서를 보존한다", () => {
+  const prefix = "\uFEFF\r\nprice_type,amount,source_name,checked_date,memo,escaped_columns\r\n";
+  const row = '\r\nASKING,3000,\'=장터,2026-11-01,"첫 줄, ""확인""\r\n둘째",source_name\r\n';
+  const input = prefix + row.repeat(3000);
+  const parts = split(input, "prices");
+  expect(parts.map(p => p.count)).toEqual([1000, 1000, 1000]);
+  expect(new Set(parts.map(p => p.csv)).size).toBe(3);
+  expect(parts[0]?.csv).toBe(prefix + row.repeat(1000));
+  expect(split(input, "prices")).toEqual(parts);
+  for (const [index, part] of parts.entries()) {
+    const plan = planCsvImport(part.csv, "2026-11-02", [], { id: 1, name: "기기", isDemo: false });
+    expect(plan.headerError).toBeNull();
+    expect(plan.errors).toEqual([]);
+    expect(plan.valid).toHaveLength(1000);
+    expect(plan.valid.every(r => r.value.sourceName === "=장터" && r.value.memo === '첫 줄, "확인"\r\n둘째')).toBe(true);
+    if (index) {
+      const [columns, ...records] = parseCsv(part.csv);
+      const key = columns!.indexOf("source_record");
+      expect(records.map(cells => Number(cells[key]))).toEqual(Array.from({ length: 1000 }, (_, i) => index * 1000 + i + 1));
+    }
+    expect(split(part.csv, "prices")).toEqual([part]);
+  }
+});
+
+it("순번을 가진 조각을 복사해 합쳤다면 중복 순번을 덮어쓰지 않고 원본을 안내한다", () => {
+  const header = "source_record,price_type,amount,source_name,checked_date\n";
+  const block = Array.from({ length: 1000 }, (_, i) => `${1001 + i},ASKING,12000,장터,2026-11-01\n`).join("");
+  const result = splitCsvForImport(encoder.encode(header + block + block), "prices");
+  expect(result).toEqual({ error: expect.stringContaining("원본 CSV") });
+});
+
+it("가격 조각에 원본 순번을 추가하면서 1MB를 넘으면 행을 온전히 유지하며 한 번 더 나눈다", () => {
+  const prefix = "price_type,amount,source_name,checked_date,memo\n";
+  const base = "ASKING,1,A,2026-11-01,";
+  const row = base + "a".repeat(999 - base.length) + "\n";
+  const block = row.repeat(999) + row.slice(0, -1 - prefix.length) + "\n";
+  expect(prefix.length + block.length).toBe(MAX_CSV_BYTES);
+  const parts = split(prefix + block + block, "prices");
+  expect(parts.length).toBeGreaterThan(2);
+  expect(parts[0]?.csv).toBe(prefix + block);
+  const values = parts.slice(1).flatMap(part => parseCsv(part.csv).slice(1).map(cells => cells.slice(1)));
+  expect(values).toEqual(parseCsv(prefix + block).slice(1));
+});
+
 it("가격 자료 1,001건의 원래 매물 번호와 비교 포함 여부를 보존한다", () => {
   const target = { id: 23, name: "테스트", isDemo: false };
   const today = "2026-12-01";

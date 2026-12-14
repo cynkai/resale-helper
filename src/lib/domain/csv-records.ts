@@ -11,10 +11,10 @@ export class CsvSyntaxError extends Error {
   }
 }
 
-/** end는 행 끝의 줄바꿈까지 포함한 다음 위치다. 경계만 필요하면 셀 문자열을 만들지 않는다. */
+/** start는 행의 첫 문자, end는 줄바꿈까지 포함한 다음 위치다. 경계만 필요하면 셀 문자열을 만들지 않는다. */
 export function scanCsv(
   text: string,
-  onRow: (line: number, end: number) => void,
+  onRow: (line: number, end: number, start: number) => void,
   onCell?: (value: string) => void,
 ): void {
   let state: "plain" | "quoted" | "closed" = "plain";
@@ -39,7 +39,7 @@ export function scanCsv(
       const next = ch === undefined ? end : i + 1;
       if (cell !== row || text.slice(row, end).trim() !== "") {
         finishCell(end);
-        onRow(start, next);
+        onRow(start, next, row);
       }
       start = line;
       cell = row = next;

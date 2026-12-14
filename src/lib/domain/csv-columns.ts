@@ -48,11 +48,13 @@ export const ITEM_CSV_COLUMNS: { header: string; field: ItemField }[] = [
 ];
 
 export const escapedColumnsHeader = "escaped_columns";
+export const sourceRecordHeader = "source_record";
 
 export type CsvFormat<Field extends string> = {
   readonly columns: readonly { readonly header: string; readonly field: Field }[];
   readonly required: readonly string[];
   readonly metadata: readonly string[];
+  readonly importOnly?: readonly string[];
   readonly maxRows: number;
 };
 
@@ -67,6 +69,7 @@ export const CSV_FORMATS = {
     columns: CSV_COLUMNS,
     required: CSV_REQUIRED_HEADERS,
     metadata: ["input_route", "is_demo", "item_name", "item_id", "included_in_comparison"],
+    importOnly: [sourceRecordHeader],
     maxRows: MAX_CSV_ROWS,
   },
 };
@@ -81,7 +84,7 @@ export function parseCsvHeaders(cells: readonly string[], format: CsvFormat<stri
   }
   const missing = format.required.filter((h) => !names.has(h));
   if (missing.length) return { error: `필수 열이 없습니다: ${missing.join(", ")}` };
-  const known = new Set([...format.columns.map((c) => c.header), ...format.metadata, escapedColumnsHeader]);
+  const known = new Set([...format.columns.map((c) => c.header), ...format.metadata, ...(format.importOnly ?? []), escapedColumnsHeader]);
   const unknown = headers.filter((h) => !known.has(h));
   if (unknown.length) return { error: `알 수 없는 열이 있습니다: ${unknown.join(", ")}` };
   return { headers };

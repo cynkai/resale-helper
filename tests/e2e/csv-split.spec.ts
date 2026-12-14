@@ -94,3 +94,43 @@ test("1MB 넘는 가격 파일은 나눈 뒤에만 가져오고, 파일 교체 �
   await expect(links).toHaveCount(0);
   expect(posts).toEqual([]);
 });
+
+test("같은 가격 2,000행을 나눠 같은 줄을 각각 저장하고 이름을 바꿔도 두 파일의 등록 이력을 구분한다", async ({ page }) => {
+  await page.goto("/items/new");
+  await page.locator("#category").selectOption("CONSOLE");
+  await page.locator("#name").fill("같은 가격 분할 확인");
+  await page.locator("#condition").selectOption("GOOD");
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(page).toHaveURL(/\/items\/\d+$/);
+  const id = Number(new URL(page.url()).pathname.split("/").pop());
+  await page.getByText("CSV로 한꺼번에 가져오기").click();
+  const file = page.getByLabel("CSV 파일");
+  const csv = "price_type,amount,source_name,checked_date,memo\n" + 'ASKING,12100,분할 장터,2024-01-04,"첫째 줄\n둘째 줄"\n'.repeat(2000);
+  await file.setInputFiles({ name: "가격.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.getByRole("button", { name: "CSV 나누기" }).click();
+  const links = page.getByRole("region", { name: "나눈 CSV" }).getByRole("link");
+  await expect(links).toHaveCount(2);
+  const parts = [await downloadPart(page, links.first()), await downloadPart(page, links.last())];
+  const preview = page.getByRole("region", { name: "CSV 미리보기" });
+  const line = preview.getByRole("checkbox", { name: "4행 가져오기", exact: true });
+  // 접힌 목록의 체크 상태까지 확인한다.
+  const selected = preview.locator('input[name="selectedLine"]:checked');
+  for (const part of parts) {
+    await file.setInputFiles(part);
+    await page.getByRole("button", { name: "미리보기", exact: true }).click();
+    await expect(selected).toHaveCount(1000);
+    await preview.getByRole("button", { name: "전체 해제" }).click();
+    await line.check();
+    await preview.getByRole("button", { name: "확인 후 가져오기" }).click();
+    await expect(page.getByText("1건을 가져왔습니다. 선택하지 않은 999행은 등록하지 않았습니다.")).toBeVisible();
+  }
+  for (const part of parts) {
+    await file.setInputFiles({ ...part, name: "이름 변경-" + part.name });
+    await page.getByRole("button", { name: "가져오기", exact: true }).click();
+    await expect(preview.locator("li").filter({ hasText: "이미 가져온 행" })).toHaveCount(1);
+    await expect(line).not.toBeChecked();
+    await expect(selected).toHaveCount(999);
+  }
+  const data: import("../../src/lib/domain/full-export").FullExport = await (await page.request.get("/api/export/all")).json();
+  expect(data.items.find(item => item.id === id)?.prices.map(price => price.amount)).toEqual([12100, 12100]);
+});
