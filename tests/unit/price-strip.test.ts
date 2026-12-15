@@ -3,7 +3,7 @@ import { buildComparison, type ComparableRecord } from "@/lib/domain/compare";
 import { buildPriceStrip, niceStep, shortWon } from "@/lib/domain/price-strip";
 
 const TODAY = "2026-11-27";
-const item = { identifier: null, condition: "GOOD" as const };
+const item = { category: "CONSOLE", identifier: null, condition: "GOOD" } as const;
 let nextId = 1;
 const rec = (o: Partial<ComparableRecord>): ComparableRecord => ({
   id: nextId++,
@@ -30,6 +30,29 @@ describe("가격 자료 분포 그림", () => {
 
   it("눈금 금액은 짧게 쓴다", () => {
     expect([0, 500, 2000, 2500, 10000, 15000, 120000, 1000000].map(shortWon)).toEqual(["0", "500", "2천", "2.5천", "1만", "1.5만", "12만", "100만"]);
+  });
+
+  it.each([
+    { low: 20000, high: 20100, labels: ["2만", "20,020", "20,040", "20,060", "20,080", "20,100"] },
+    { low: 1000, high: 1001, labels: ["1천", "1,001"] },
+    { low: 999, high: 1001, labels: ["999", "1천", "1,001"] },
+    { low: 9999, high: 10001, labels: ["9,999", "1만", "10,001"] },
+    { low: 999999999810, high: 999999999815, labels: ["999,999,999,810", "999,999,999,811", "999,999,999,812", "999,999,999,813", "999,999,999,814", "999,999,999,815"] },
+    { low: 999999999900, high: 1000000000000, labels: ["999,999,999,900", "999,999,999,920", "999,999,999,940", "999,999,999,960", "999,999,999,980", "1조"] },
+  ])("$low~$high원처럼 좁은 범위도 정수 원 눈금과 서로 다른 정확한 금액을 표시한다", ({ low, high, labels: expected }) => {
+    // Given
+    const comparison = buildComparison(item, [rec({ amountMinor: low }), rec({ amountMinor: high })], TODAY, null);
+
+    // When
+    const strip = buildPriceStrip(comparison);
+    const ticks = strip?.ticks ?? [];
+    const labels = ticks.map(tick => shortWon(tick.amount));
+
+    // Then
+    expect(ticks.length).toBeGreaterThanOrEqual(2);
+    expect(ticks.every(tick => Number.isInteger(tick.amount))).toBe(true);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels).toEqual(expected);
   });
 
   it("원화 자료가 2건 미만이면 그리지 않는다", () => {

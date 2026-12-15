@@ -30,7 +30,7 @@
       <fieldset>
         <legend>연결할 물건</legend>
         <div class="row">
-          <input id="itemQuery" type="search" placeholder="물건 이름·ISBN·모델명" aria-label="물건 검색" />
+          <input id="itemQuery" type="search" placeholder="물건 이름·ISBN·모델명·#번호" aria-label="물건 검색" />
           <button id="findItems" type="button">찾기</button>
         </div>
         <div id="items" role="radiogroup" aria-label="물건 선택"></div>
@@ -59,6 +59,12 @@
         <option value="FAIR">사용감 있음</option>
         <option value="POOR">사용감 많음</option>
         <option value="BROKEN">고장·부품용</option>
+      </select>
+
+      <label for="bundleType">단품/묶음</label>
+      <select id="bundleType">
+        <option value="SINGLE">단품</option>
+        <option value="BUNDLE">묶음 (단품 가격 비교에서 제외)</option>
       </select>
 
       <label for="componentsMatch">구성이 내 물건과 같은가 (박스·충전기 등)</label>

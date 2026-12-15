@@ -4,7 +4,7 @@
 
 import { daysFromFirstPost } from "./posted-price";
 import { escapeCsvCell } from "./csv";
-import { reviewRow, type ReviewInput } from "./review";
+import { reviewRow, type CostItems, type ReviewInput } from "./review";
 import { reasonText, VERDICT_LABEL, type TriageResult } from "./triage";
 import { CATEGORY_LABEL, ITEM_STATUS_LABEL, type Category, type ItemStatus } from "./types";
 
@@ -29,14 +29,15 @@ export const TRIAGE_CSV_HEADERS = [
   "extra_per_hour",
   "reasons",
   "is_demo",
+  "item_id",
 ];
 
-export type TriageCsvRow = { name: string; category: Category; status: ItemStatus; isDemo: boolean; result: TriageResult };
+export type TriageCsvRow = { itemId: number; name: string; category: Category; status: ItemStatus; isDemo: boolean; result: TriageResult };
 
 export function buildTriageCsv(rows: TriageCsvRow[]): string {
   return toCsv(
     TRIAGE_CSV_HEADERS,
-    rows.map(({ name, category, status, isDemo, result: r }) => [
+    rows.map(({ itemId, name, category, status, isDemo, result: r }) => [
       name,
       CATEGORY_LABEL[category],
       ITEM_STATUS_LABEL[status],
@@ -48,6 +49,7 @@ export function buildTriageCsv(rows: TriageCsvRow[]): string {
       r.extraPerHour,
       r.reasons.map(reasonText).join(" "),
       isDemo ? "true" : "false",
+      itemId,
     ]),
   );
 }
@@ -71,9 +73,22 @@ export const RESULTS_CSV_HEADERS = [
   "days_first_posted_to_sold",
   "purchase_amount",
   "is_demo",
+  "fee_actual",
+  "shipping_actual",
+  "packing_actual",
+  "transport_actual",
+  "sold_channel_first_posted_price",
+  "sold_channel_first_posted_date",
+  "sold_vs_channel_first_posted",
+  "sold_channel_last_posted_price",
+  "sold_channel_last_posted_date",
+  "sold_vs_channel_last_posted",
+  "item_id",
 ];
 
 export type ResultsCsvRow = ReviewInput & {
+  itemId: number;
+  actualCosts: CostItems;
   name: string;
   category: Category;
   soldDate: string;
@@ -82,6 +97,10 @@ export type ResultsCsvRow = ReviewInput & {
   chosen: string;
   firstPostedPrice: number | null;
   firstPostedDate?: string | null;
+  soldChannelFirstPostedPrice?: number | null;
+  soldChannelFirstPostedDate?: string | null;
+  soldChannelLastPostedPrice?: number | null;
+  soldChannelLastPostedDate?: string | null;
   purchaseAmount?: number | null;
   isDemo: boolean;
 };
@@ -110,6 +129,17 @@ export function buildResultsCsv(rows: ResultsCsvRow[]): string {
         r.firstPostedDate ? daysFromFirstPost(r.firstPostedDate, r.soldDate) : null,
         r.purchaseAmount ?? null,
         r.isDemo ? "true" : "false",
+        r.actualCosts.fee,
+        r.actualCosts.shipping,
+        r.actualCosts.packing,
+        r.actualCosts.transport,
+        r.soldChannelFirstPostedPrice ?? null,
+        r.soldChannelFirstPostedDate ?? null,
+        r.soldChannelFirstPostedPrice == null ? null : r.amount - r.soldChannelFirstPostedPrice,
+        r.soldChannelLastPostedPrice ?? null,
+        r.soldChannelLastPostedDate ?? null,
+        r.soldChannelLastPostedPrice == null ? null : r.amount - r.soldChannelLastPostedPrice,
+        r.itemId,
       ];
     }),
   );

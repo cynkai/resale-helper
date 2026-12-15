@@ -1,8 +1,7 @@
 import { Section } from "@/components/ui";
 import { formatMoney } from "@/lib/domain/money";
 import Link from "next/link";
-import { CONDITION_LABEL, ITEM_STATUS_LABEL } from "@/lib/domain/types";
-import { TRI_TEXT } from "./shared";
+import { CONDITION_LABEL, ITEM_STATUS_LABEL, TRI_TEXT } from "@/lib/domain/types";
 import type { ItemView } from "../view";
 
 export function InfoSection({ v }: { v: ItemView }) {

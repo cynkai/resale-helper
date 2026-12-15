@@ -7,7 +7,7 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { restoreBackup, validateBackup } from "@/lib/db/backup";
 import { openDb } from "@/lib/db/client";
-import { deleteSaleResult, getItem, getSaleResult, listFullExportSources, listItems, listPriceHistory, listPrices, listSaleReviews, listScenarios, listTriageCandidates, saleResultRevision, upsertSaleResult } from "@/lib/db/repo";
+import { clearDemo, deleteSaleResult, getImportSettings, getItem, getSaleResult, listFullExportSources, listItems, listPriceHistory, listPrices, listSaleReviews, listScenarios, listTrashedItems, listTrashedPrices, listTriageCandidates, restoreItem, restorePrice, saleResultRevision, setImportTokenHash, upsertSaleResult } from "@/lib/db/repo";
 import { buildFullExport } from "@/lib/domain/full-export";
 import { chosenScenario, isChoiceOutdated, primaryScenario } from "@/lib/domain/scenario";
 
@@ -35,6 +35,160 @@ function oldMigrationsFolder(n: number): string {
 }
 
 describe("예전 DB에 새 마이그레이션 올리기", () => {
+  it("0024 선택은 당시 존재한 계산에만 연결하고, 다시 복원해도 끊어진 선택은 되살리지 않는다", async () => {
+    const file = path.join(tmpDir, "old-choice.db");
+    const old = new Database(file);
+    try {
+      old.function("restore_url_port_0019", (_source: unknown, normalized: unknown) => normalized);
+      migrate(drizzle(old), { migrationsFolder: oldMigrationsFolder(25) });
+      old.exec(`
+        insert into items (id, category, name, condition, is_demo)
+          values (1, 'CONSOLE', '같은 계산을 고침', 'GOOD', 0),
+                 (2, 'CONSOLE', '계산 삭제', 'GOOD', 0),
+                 (3, 'CONSOLE', '선택 후 새 계산', 'GOOD', 0),
+                 (4, 'CONSOLE', '선택과 같은 초에 다른 금액', 'GOOD', 0),
+                 (5, 'CONSOLE', '데모', 'GOOD', 1);
+        update items set chosen_method = 'DIRECT', chosen_channel = '장터',
+          chosen_sale_amount = 12000, chosen_at = '2026-12-11 01:00:00';
+        update items set deleted_at = '2026-12-12 02:00:00' where id = 1;
+        insert into cost_scenarios (id, item_id, method, channel, sale_amount, created_at)
+          values (11, 1, 'DIRECT', '장터', 24000, '2026-12-11 00:59:59'),
+                 (12, 2, 'BUYBACK', '장터', 12000, '2026-12-11 00:59:59'),
+                 (13, 3, 'DIRECT', '장터', 12000, '2026-12-11 01:00:01'),
+                 (14, 4, 'DIRECT', '장터', 24000, '2026-12-11 01:00:00'),
+                 (15, 5, 'DIRECT', '장터', 12000, '2026-12-11 01:00:00');
+      `);
+    } finally {
+      old.close();
+    }
+
+    const upgradedFile = path.join(tmpDir, "upgraded-choice.db");
+    expect(await restoreBackup(file, upgradedFile)).toMatchObject({ ok: true, items: 4 });
+    const upgraded = openDb(upgradedFile);
+    try {
+      expect(restoreItem(upgraded.db, false, 1)).toBe(true);
+      expect(getItem(upgraded.db, false, 1)).toMatchObject({ chosenScenarioId: 11, chosenSaleAmount: 12000 });
+      expect(getItem(upgraded.db, true, 5)?.chosenScenarioId).toBe(15);
+      clearDemo(upgraded.db);
+      upgraded.sqlite.exec(`
+        insert into cost_scenarios (item_id, method, channel, sale_amount)
+          values (2, 'DIRECT', '장터', 24000);
+      `);
+    } finally {
+      upgraded.close();
+    }
+
+    expect(await restoreBackup(upgradedFile, file)).toMatchObject({ ok: true, items: 4 });
+    const restored = openDb(file);
+    try {
+      expect(restored.sqlite.pragma("foreign_key_check")).toEqual([]);
+      expect(getItem(restored.db, true, 5)).toBeUndefined();
+      expect(chosenScenario(getItem(restored.db, false, 1)!, listScenarios(restored.db, 1))?.saleAmount).toBe(24000);
+      for (const id of [2, 3, 4]) {
+        const item = getItem(restored.db, false, id)!;
+        expect(item).toMatchObject({ chosenScenarioId: null, chosenMethod: "DIRECT", chosenSaleAmount: 12000 });
+        expect(chosenScenario(item, listScenarios(restored.db, id))).toBeUndefined();
+      }
+    } finally {
+      restored.close();
+    }
+  });
+
+  it("0023 백업의 같은 값인 CSV 가격도 그대로 복원하고 과거 파일의 행은 추정하지 않는다", async () => {
+    const file = path.join(tmpDir, "old-csv.db");
+    const old = new Database(file);
+    let previous: unknown[];
+    try {
+      old.function("restore_url_port_0019", (_source: unknown, normalized: unknown) => normalized);
+      migrate(drizzle(old), { migrationsFolder: oldMigrationsFolder(24) });
+      old.exec(`
+        insert into items (id, category, name, condition) values (1, 'CONSOLE', '게임기', 'GOOD');
+        insert into price_records (id, item_id, price_type, amount_minor, source_name, checked_date, input_route, memo)
+          values (11, 1, 'ASKING', 12000, '장터', '2026-11-15', 'CSV', null),
+                 (12, 1, 'ASKING', 12000, '장터', '2026-11-15', 'CSV', '별도 관측');
+      `);
+      previous = old.prepare("select * from price_records order by id").all();
+    } finally {
+      old.close();
+    }
+    const restoredFile = path.join(tmpDir, "restored-csv.db");
+    expect(validateBackup(file)).toEqual({ ok: true, items: 1, prices: 2 });
+    expect(await restoreBackup(file, restoredFile)).toMatchObject({ ok: true, items: 1, prices: 2 });
+    const upgraded = openDb(restoredFile);
+    try {
+      expect(upgraded.sqlite.prepare("select * from price_records order by id").all()).toEqual(
+        previous.map(row => ({ ...(row as object), csv_row_key: null })),
+      );
+      expect(upgraded.sqlite.pragma("integrity_check", { simple: true })).toBe("ok");
+      expect(upgraded.sqlite.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      upgraded.close();
+    }
+    expect(validateBackup(restoredFile)).toEqual({ ok: true, items: 1, prices: 2 });
+  });
+
+  it("0022 백업의 토큰을 보존하고 오래된 재발급·폐기 요청으로 다음 토큰을 변경하지 않는다", async () => {
+    const file = path.join(tmpDir, "old-token.db");
+    const old = new Database(file);
+    const first = "a".repeat(64), second = "b".repeat(64);
+    const issued = "2026-12-01 03:00:00";
+    try {
+      old.function("restore_url_port_0019", (_source: unknown, normalized: unknown) => normalized);
+      migrate(drizzle(old), { migrationsFolder: oldMigrationsFolder(23) });
+      old.prepare("insert into user_settings (is_demo, import_token_hash, import_token_created_at, time_value_per_hour) values (0, ?, ?, 19000)").run(first, issued);
+    } finally {
+      old.close();
+    }
+    const restoredFile = path.join(tmpDir, "restored-token.db");
+    expect(await restoreBackup(file, restoredFile)).toMatchObject({ ok: true });
+    const session = openDb(restoredFile);
+    try {
+      expect(getImportSettings(session.db)).toMatchObject({ tokenHash: first, tokenCreatedAt: issued });
+      setImportTokenHash(session.db, second, 0);
+      setImportTokenHash(session.db, null, 0);
+      expect(getImportSettings(session.db).tokenHash === second).toBe(true);
+      expect(setImportTokenHash(session.db, first, 0)).toBeNull();
+      expect(setImportTokenHash(session.db, null, 1)).toBe(2);
+      expect(setImportTokenHash(session.db, first, 0)).toBeNull();
+      expect(getImportSettings(session.db)).toMatchObject({ tokenHash: null, tokenCreatedAt: null, tokenGeneration: 2 });
+      expect(session.sqlite.prepare("select time_value_per_hour from user_settings where is_demo=0").pluck().get()).toBe(19000);
+    } finally {
+      session.close();
+    }
+  });
+
+  it("0021 백업의 휴지통 물건과 가격 자료는 업그레이드 직후에도 되살릴 수 있다", async () => {
+    const file = path.join(tmpDir, "old-trash.db");
+    const old = new Database(file);
+    try {
+      old.function("restore_url_port_0019", (_source: unknown, normalized: unknown) => normalized);
+      migrate(drizzle(old), { migrationsFolder: oldMigrationsFolder(22) });
+      old.exec(`
+        insert into items (id, category, name, condition, deleted_at)
+          values (1, 'CONSOLE', '예전 기기', 'GOOD', '2026-11-30 11:30:00');
+        insert into price_records (id, item_id, price_type, amount_minor, source_name, checked_date, input_route, deleted_at)
+          values (2, 1, 'ASKING', 12000, '예전 장터', '2026-11-29', 'MANUAL', '2026-11-29 12:00:00');
+      `);
+    } finally {
+      old.close();
+    }
+
+    const restoredFile = path.join(tmpDir, "restored-trash.db");
+    expect(await restoreBackup(file, restoredFile)).toMatchObject({ ok: true, items: 1, prices: 1 });
+    const upgraded = openDb(restoredFile);
+    try {
+      const item = listTrashedItems(upgraded.db, false)[0]!;
+      expect(item.item).toMatchObject({ id: 1, name: "예전 기기", trashGeneration: 0 });
+      expect(restoreItem(upgraded.db, false, 1, item.revision)).toBe(true);
+      const price = listTrashedPrices(upgraded.db, false)[0]!;
+      expect(price.p).toMatchObject({ id: 2, amountMinor: 12000, trashGeneration: 0 });
+      expect(restorePrice(upgraded.db, false, 2, price.revision)).toBe(1);
+      expect(listPrices(upgraded.db, 1)).toMatchObject([{ sourceName: "예전 장터" }]);
+    } finally {
+      upgraded.close();
+    }
+  });
+
   it("0019 DB에 취소 세대를 추가하고 백업 복구 뒤에도 취소 전 초안을 차단한다", async () => {
     // Given: 바로 전 버전에서 보유하던 물건과 첫 판매 전에 연 초안.
     const file = path.join(tmpDir, "before-generation.db");
@@ -98,6 +252,7 @@ describe("예전 DB에 새 마이그레이션 올리기", () => {
         values (1, 1, 'BUYBACK', 15000, 'AMOUNT', 0, 0, 0, 0, 20),
                (2, 1, 'DIRECT', 20000, 'AMOUNT', 0, 3000, 0, 0, 80),
                (3, 2, 'BUYBACK', 6000, 'AMOUNT', 0, 0, 0, null, null);
+      update cost_scenarios set created_at = '2026-11-09 12:00:00' where id = 2;
       insert into sale_results (id, item_id, channel, sold_date, amount, cost_total, minutes_spent)
         values (1, 1, '가 장터', '2026-11-12', 19000, 3000, 90);
     `);

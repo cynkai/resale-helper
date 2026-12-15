@@ -5,13 +5,14 @@ import { deleteSaleResultAction, type FormState } from "@/app/actions";
 import { ConfirmSubmit } from "./client-bits";
 import { Field } from "./ui";
 
-export function SaleResultRemovalForm({ itemId, expectedResult }: { itemId: number; expectedResult: string }) {
+export function SaleResultRemovalForm({ itemId, expectedResult, listQuery }: { itemId: number; expectedResult: string; listQuery: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(deleteSaleResultAction, {});
 
   return (
     <form action={action} className="max-w-sm space-y-2">
       <input type="hidden" name="itemId" value={itemId} />
       <input type="hidden" name="expectedResult" value={expectedResult} />
+      <input type="hidden" name="list" value={listQuery} />
       <Field label="삭제 후 물건 상태" name="result-status-after">
         <select id="result-status-after" name="statusAfter" className="input" defaultValue={state.values?.statusAfter ?? "SOLD"}>
           <option value="SOLD">판매 완료 유지</option>

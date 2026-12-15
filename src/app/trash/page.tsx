@@ -37,6 +37,9 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
       {changed === "row" ? (
         <p className="warn" role="alert">휴지통에서 선택한 자료나 사용 모드가 바뀌어 완전히 지우지 않았습니다. 아래 목록을 다시 확인해 주세요.</p>
       ) : null}
+      {changed === "restore" ? (
+        <p className="warn" role="alert">선택한 자료나 사용 모드가 바뀌어 되살리지 않았습니다. 아래 목록을 다시 확인해 주세요.</p>
+      ) : null}
       {failed === "1" ? (
         <p className="warn" role="alert">휴지통을 비우지 못했습니다. 아래 목록을 확인하고 다시 시도해 주세요.</p>
       ) : null}
@@ -80,6 +83,7 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
                 <div className="mt-3 flex flex-wrap gap-2">
                   <form action={restoreItemAction}>
                     <input type="hidden" name="itemId" value={item.id} />
+                    <input type="hidden" name="trashRevision" value={revision} />
                     <button type="submit" className="btn">되살리기</button>
                   </form>
                   <form action={purgeItemAction}>
@@ -117,6 +121,7 @@ export default async function TrashPage({ searchParams }: { searchParams: Promis
                     <div className="mt-3 flex flex-wrap gap-2">
                       <form action={restorePriceAction}>
                         <input type="hidden" name="priceId" value={p.id} />
+                        <input type="hidden" name="trashRevision" value={revision} />
                         <button type="submit" className="btn">되살리기</button>
                       </form>
                       <form action={purgePriceAction}>

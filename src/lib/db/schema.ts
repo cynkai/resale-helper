@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { blob, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type {
   BundleType,
   Category,
@@ -47,7 +47,9 @@ export const items = sqliteTable(
     hasSupplement: text("has_supplement").$type<TriState>().notNull().default("UNKNOWN"),
     // 판매 방식 선택 결과(선택 시점의 금액 스냅샷)
     chosenMethod: text("chosen_method").$type<SaleMethod>(),
-    // 고른 계산의 판매처 이름(선택 시점 스냅샷). null은 판매처 칸이 생기기 전의 선택이며 이름 없음('')과 같게 본다.
+    // 계산을 지우면 연결만 끊고, 선택 당시의 방식과 금액은 계속 보관한다.
+    chosenScenarioId: integer("chosen_scenario_id").references((): AnySQLiteColumn => costScenarios.id, { onDelete: "set null" }),
+    // 현재 판매처 이름. 이름을 바꿔도 선택 시점의 이름은 chosenEstimate에 남는다.
     chosenChannel: text("chosen_channel"),
     chosenSaleAmount: integer("chosen_sale_amount"),
     chosenNetAmount: integer("chosen_net_amount"), // 선택 당시 비용이 불완전했으면 null
@@ -56,9 +58,10 @@ export const items = sqliteTable(
     saleResultGeneration: integer("sale_result_generation").notNull().default(0),
     // 휴지통에 넣은 시각(UTC). null = 살아 있음. 휴지통의 물건은 목록·계산·내보내기 어디에도 나오지 않는다.
     deletedAt: text("deleted_at"),
+    trashGeneration: integer("trash_generation").notNull().default(0),
     ...timestamps,
   },
-  (t) => [index("items_demo_idx").on(t.isDemo, t.status)],
+  (t) => [index("items_demo_idx").on(t.isDemo, t.status), index("items_chosen_scenario_idx").on(t.chosenScenarioId)],
 );
 
 /** 가격 자료. 유형(priceType)은 필수이며 유형이 다른 자료는 서로 합산하지 않는다. */
@@ -94,11 +97,14 @@ export const priceRecords = sqliteTable(
     quoteValidUntil: text("quote_valid_until"),
     deductionTerms: text("deduction_terms"),
     inputRoute: text("input_route").$type<InputRoute>().notNull(),
+    // 매물 번호·URL이 없는 CSV 가격의 원본 파일과 시작 행을 구분한다.
+    csvRowKey: text("csv_row_key"),
     memo: text("memo"),
     includedInComparison: integer("included_in_comparison", { mode: "boolean" }).notNull().default(true),
     // 휴지통에 넣은 시각(UTC). null = 살아 있음. 휴지통의 자료는 비교·점검·내보내기에 쓰지 않지만,
     // 같은 매물을 다시 넣는 것은 막는다(되살릴 때 중복이 생기지 않게).
     deletedAt: text("deleted_at"),
+    trashGeneration: integer("trash_generation").notNull().default(0),
     ...timestamps,
   },
   (t) => [
@@ -297,6 +303,7 @@ export const userSettings = sqliteTable("user_settings", {
   // 가져오기 API 접근 설정(실제 모드 행에서만 쓴다). 토큰 원문은 저장하지 않고 SHA-256 해시만 둔다.
   importTokenHash: text("import_token_hash"), // null = 토큰 없음 → 가져오기 API 비활성
   importTokenCreatedAt: text("import_token_created_at"),
+  importTokenGeneration: integer("import_token_generation").notNull().default(0),
   importExtensionId: text("import_extension_id"), // 허용할 브라우저 확장 ID. null = 확장 요청 거부
   ...timestamps,
 });

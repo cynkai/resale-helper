@@ -1,3 +1,6 @@
+import { stripModelSeparators } from "./model-identifier";
+import type { Category } from "./types";
+
 // ISBN-10 / ISBN-13 형식·체크섬 검증과 ISBN-13 정규화.
 
 export type IsbnResult =
@@ -56,11 +59,13 @@ export function normalizeIsbn(raw: string): IsbnResult {
   return { ok: false, error: "ISBN은 10자리 또는 13자리여야 합니다(하이픈·공백 제외)." };
 }
 
-/** 상품 식별정보 비교용 정규화. ISBN으로 해석되면 ISBN-13, 아니면 공백·하이픈·대소문자를 무시한 문자열. */
-export function normalizeIdentifier(raw: string | null | undefined): string | null {
+/** 도서에만 ISBN 변환을 적용한다. 모델명은 한글 조합 방식·구분자·ASCII 대소문자 차이를 정리한다. */
+export function normalizeIdentifier(raw: string | null | undefined, category: Category): string | null {
   if (!raw) return null;
-  const isbn = normalizeIsbn(raw);
-  if (isbn.ok) return isbn.isbn13;
-  const s = raw.trim().replace(/[\s\-_]/g, "").toUpperCase();
-  return s.length > 0 ? s : null;
+  if (category === "BOOK") {
+    const isbn = normalizeIsbn(raw);
+    if (isbn.ok) return isbn.isbn13;
+  }
+  const key = stripModelSeparators(raw.normalize("NFC")).replace(/[a-z]/g, letter => letter.toUpperCase());
+  return key || null;
 }

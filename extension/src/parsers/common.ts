@@ -13,21 +13,35 @@ function isSchemaType(value: unknown, name: "Product" | "Offer"): boolean {
   return value === name || value === `https://schema.org/${name}` || value === `http://schema.org/${name}`;
 }
 
-/** 문서의 JSON-LD에서 Product 노드를 찾는다(최상위, 배열, @graph 안). 해석할 수 없는 스크립트는 건너뛴다. */
-export function findProducts(doc: Document): Json[] {
-  const out: Json[] = [];
-  const visit = (v: unknown) => {
-    if (Array.isArray(v)) v.forEach(visit);
-    else if (isObj(v)) {
-      const type = v["@type"];
-      const types = Array.isArray(type) ? type : [type];
-      if (types.some((t) => isSchemaType(t, "Product"))) out.push(v);
-      if (Array.isArray(v["@graph"])) v["@graph"].forEach(visit);
+type ProductNode = { product: Json; peers: unknown[] };
+
+function usesPageContext(node: Json): boolean {
+  const context = node["@context"];
+  return context === undefined || (typeof context === "string" && /^https?:\/\/schema\.org\/?$/.test(context));
+}
+
+/** Product와 같은 그래프의 노드만 연결한다. 판매자 등 중첩된 속성은 탐색하지 않는다. */
+export function findProducts(doc: Document): ProductNode[] {
+  const out: ProductNode[] = [];
+  function visit(nodes: unknown[], pageContext: boolean) {
+    for (const node of nodes) {
+      if (Array.isArray(node)) {
+        visit(node, pageContext);
+        continue;
+      }
+      if (!isObj(node)) continue;
+      const local = pageContext && usesPageContext(node);
+      const type = node["@type"];
+      if ((Array.isArray(type) ? type : [type]).some(t => isSchemaType(t, "Product"))) {
+        out.push({ product: node, peers: local ? nodes : [] });
+      }
+      if (Array.isArray(node["@graph"])) visit(node["@graph"], local);
     }
-  };
+  }
   for (const s of Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))) {
     try {
-      visit(JSON.parse(s.textContent ?? ""));
+      const value: unknown = JSON.parse(s.textContent ?? "");
+      visit(Array.isArray(value) ? value : [value], true);
     } catch {
       // 깨진 JSON-LD는 무시한다.
     }
@@ -35,10 +49,45 @@ export function findProducts(doc: Document): Json[] {
   return out;
 }
 
-function singleOffer(product: Json): Json | null {
+function documentBaseUrl(doc: Document, pageUrl: string): URL {
+  const page = new URL(pageUrl);
+  // 실제 문서는 CSP 등 브라우저가 적용한 기준 주소를 따른다.
+  if (cleanUrl(new URL(doc.URL)) === cleanUrl(page)) return new URL(doc.baseURI);
+  // 별도로 파싱한 문서는 주어진 매물 주소를 기준으로 해석한다.
+  try {
+    return new URL(doc.querySelector("base[href]")?.getAttribute("href") ?? "", page);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return page;
+  }
+}
+
+function pageFragment(id: unknown, base: URL, pageUrl: string): string | null {
+  if (typeof id !== "string" || !id.trim()) return null;
+  try {
+    const linked = new URL(id, base);
+    const hash = linked.hash;
+    linked.hash = "";
+    if (hash.length <= 1 || /^#!?\//.test(hash) || identityLossReason(linked)) return null;
+    return cleanUrl(linked) === pageUrl && !linked.username && !linked.password ? hash : null;
+  } catch {
+    return null;
+  }
+}
+
+function singleOffer({ product, peers }: ProductNode, doc: Document, pageUrl: string): Json | null {
   const offers = product["offers"];
   if (Array.isArray(offers) && offers.length !== 1) return null;
-  const offer = Array.isArray(offers) ? offers[0] : offers;
+  let offer: unknown = Array.isArray(offers) ? offers[0] : offers;
+  if (isObj(offer) && Object.keys(offer).length === 1 && "@id" in offer) {
+    const base = documentBaseUrl(doc, pageUrl);
+    const id = pageFragment(offer["@id"], base, pageUrl);
+    if (!id) return null;
+    const matches = peers.filter((node): node is Json => isObj(node) && pageFragment(node["@id"], base, pageUrl) === id);
+    const [match] = matches;
+    if (matches.length !== 1 || !match || !usesPageContext(match) || match["@type"] === undefined) return null;
+    offer = match;
+  }
   if (!isObj(offer) || "offerCount" in offer || "lowPrice" in offer || "highPrice" in offer || "offers" in offer) return null;
   const type = offer["@type"];
   if (type !== undefined) {
@@ -87,9 +136,8 @@ export function identityLossReason(url: URL): string | null {
 }
 
 /** JSON-LD Product 하나에서 제목·가격·상태를 읽는다. seller 등 다른 항목은 건드리지 않는다. */
-export function readProduct(doc: Document, base: Pick<ClipResult, "sourceName" | "url" | "externalId">): ClipResult {
+export function readProduct(doc: Document, base: Pick<ClipResult, "sourceName" | "url" | "externalId">, products = findProducts(doc)): ClipResult {
   const result: ClipResult = { ...base, title: null, price: null, status: null, problems: [] };
-  const products = findProducts(doc);
   if (products.length !== 1) {
     result.problems.push(
       products.length === 0
@@ -98,15 +146,16 @@ export function readProduct(doc: Document, base: Pick<ClipResult, "sourceName" |
     );
     return result;
   }
-  const product = products[0]!;
-  const offer = singleOffer(product);
+  const node = products[0]!;
+  const product = node.product;
+  const offer = singleOffer(node, doc, base.url);
   // 다른 매물의 구조화 정보가 한 개만 있어도 현재 매물의 값으로 쓰지 않는다.
   for (const address of [product["url"], offer?.["url"]]) {
     if (address === undefined) continue;
     let matches = false;
     if (typeof address === "string" && address.trim()) {
       try {
-        const linkedUrl = new URL(address, base.url);
+        const linkedUrl = new URL(address, documentBaseUrl(doc, base.url));
         const identityProblem = base.externalId === null ? identityLossReason(linkedUrl) : null;
         if (identityProblem) {
           result.url = "";

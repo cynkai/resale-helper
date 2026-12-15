@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { PrintButton } from "@/components/client-bits";
 import { PhotoImage } from "@/components/PhotoImage";
 import { Badge } from "@/components/ui";
+import { inventoryListContext } from "@/lib/db/inventory";
+import { itemDetailHref } from "@/lib/domain/next-step";
 import { getDb } from "@/lib/db/client";
 import { listPhotos } from "@/lib/db/photos";
 import { getItem, listPrices, listScenarios } from "@/lib/db/repo";
@@ -26,7 +28,11 @@ export function generateMetadata({ params }: { params: Promise<{ id: string }> }
   return itemTitle(params, "한 장 요약");
 }
 
-export default async function ItemSummaryPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ItemSummaryPage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ list?: string | string[] }>;
+}) {
+  const { listQuery } = inventoryListContext((await searchParams).list);
   const { id } = await params;
   const db = getDb();
   const demo = await isDemoMode();
@@ -62,7 +68,7 @@ export default async function ItemSummaryPage({ params }: { params: Promise<{ id
   return (
     <div className="space-y-4" data-testid="item-summary">
       <div className="no-print flex flex-wrap items-center justify-between gap-2 text-sm">
-        <Link href={`/items/${item.id}`} className="underline">
+        <Link href={itemDetailHref(item.id, listQuery)} className="underline">
           ← {item.name}
         </Link>
         <PrintButton />

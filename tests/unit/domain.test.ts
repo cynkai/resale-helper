@@ -30,9 +30,9 @@ describe("ISBN", () => {
     expect(normalizeIsbn("97803064061X7").ok).toBe(false);
   });
   it("ISBN-10과 ISBN-13 표기가 달라도 같은 책으로 식별한다", () => {
-    expect(normalizeIdentifier("0-306-40615-2")).toBe(normalizeIdentifier("9780306406157"));
-    expect(normalizeIdentifier("hac-001 ")).toBe("HAC001");
-    expect(normalizeIdentifier("  ")).toBeNull();
+    expect(normalizeIdentifier("0-306-40615-2", "BOOK")).toBe(normalizeIdentifier("9780306406157", "BOOK"));
+    expect(normalizeIdentifier("hac-001 ", "CONSOLE")).toBe("HAC001");
+    expect(normalizeIdentifier("  ", "CONSOLE")).toBeNull();
   });
 });
 
@@ -209,7 +209,7 @@ describe("URL 정규화와 중복 판별", () => {
 });
 
 describe("가격 비교", () => {
-  const item = { identifier: "9780306406157", condition: "GOOD" as const };
+  const item = { category: "BOOK", identifier: "9780306406157", condition: "GOOD" } as const;
   let seq = 0;
   const rec = (over: Partial<ComparableRecord>): ComparableRecord => ({
     id: ++seq,
@@ -224,6 +224,26 @@ describe("가격 비교", () => {
     quoteValidUntil: null,
     includedInComparison: true,
     ...over,
+  });
+
+  it.each([
+    ["CONSOLE", "0306406152", "9780306406157", false],
+    ["ELECTRONICS", "9780306406157", "0-306-40615-2", false],
+    ["BOOK", "9780306406157", "0-306-40615-2", true],
+    ["CONSOLE", "한정판-ab01", "한정판_A B01".normalize("NFD"), true],
+    ["ELECTRONICS", "SS-01", "ß-01", false],
+    ["CONSOLE", "I-01", "ı_01", false],
+    ["CONSOLE", "한정판-01", "한정판-01S", false],
+  ] as const)("카테고리 %s에서 %s에 대한 %s의 비교 적합 여부는 %s이다", (category, identifier, candidate, eligible) => {
+    const current = { ...item, category, identifier };
+    const comparison = buildComparison(current, [
+      rec({ productIdentifier: identifier }),
+      rec({ productIdentifier: identifier }),
+      rec({ productIdentifier: candidate, amountMinor: 90000 }),
+    ], TODAY, null);
+    const group = comparison.groups[0]!;
+    expect(group.excluded.map(entry => entry.exclusions)).toEqual(eligible ? [] : [["DIFFERENT_PRODUCT"]]);
+    expect(group.summary?.count ?? 0).toBe(eligible ? 3 : 0);
   });
 
   it("자료가 없으면 그룹도 요약도 없다", () => {
@@ -399,7 +419,7 @@ describe("실수령액", () => {
 });
 
 describe("구성이 같은 자료끼리 비교", () => {
-  const item = { identifier: "9780306406157", condition: "GOOD" as const };
+  const item = { category: "BOOK", identifier: "9780306406157", condition: "GOOD" } as const;
   const base = {
     priceType: "ASKING" as const,
     currency: "KRW" as const,
@@ -545,6 +565,17 @@ describe("판매글 초안", () => {
     expect(charCount("줄\n바꿈")).toBe(4);
     expect(charCount("😀a")).toBe(2);
     expect(charCount("")).toBe(0);
+  });
+  it("여러 줄 하자·구성품의 줄 구분은 한 줄 본문에서만 정리한다", () => {
+    const defects = "표지 모서리 마모\n\n  12쪽 접힘\r뒷표지 얼룩";
+    const components = "책\r\n해설집\u2028정오표\u2029보관 상자";
+    const d = buildListingDraft({ ...book, defects, components }, 15000);
+    expect(d.body).toContain(`하자: ${defects}`);
+    expect(d.body).toContain(`구성품: ${components}`);
+    expect(d.compact).not.toMatch(/[\r\n\u2028\u2029]/u);
+    expect(d.compact).toContain("하자: 표지 모서리 마모 / 12쪽 접힘 / 뒷표지 얼룩");
+    expect(d.compact).toContain("구성품: 책 / 해설집 / 정오표 / 보관 상자");
+    expect(d.compact).toContain("희망 가격: 15,000원");
   });
   it("기기는 하자와 구성품을 그대로 옮긴다", () => {
     const d = buildListingDraft(

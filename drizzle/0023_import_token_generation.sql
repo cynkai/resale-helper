@@ -1,0 +1,1 @@
+ALTER TABLE `user_settings` ADD `import_token_generation` integer DEFAULT 0 NOT NULL;

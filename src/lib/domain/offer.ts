@@ -6,7 +6,7 @@ import { parseAmount } from "./money";
 import { computeNet, type CostInputs, type NetResult } from "./net";
 import { isValidYmd } from "./price-input";
 import { channelKey } from "./review";
-import { chosenScenario, primaryScenario } from "./scenario";
+import { chosenScenario, primaryScenario, type ScenarioChoice } from "./scenario";
 
 export const OFFER_STATUSES = ["OPEN", "ACCEPTED", "DECLINED"] as const;
 export type OfferStatus = (typeof OFFER_STATUSES)[number];
@@ -44,7 +44,7 @@ export function validateOfferInput(raw: { receivedDate?: string; amount?: string
   return { ok: true, value: { receivedDate, amount, channel, memo: memo === "" ? null : memo } };
 }
 
-type OfferScenario = CostInputs & { method: string; channel: string; isPrimary: boolean };
+type OfferScenario = CostInputs & { id: number; method: string; channel: string; isPrimary: boolean };
 
 /**
  * 제안 금액을 넣어 볼 개인 판매 계산을 고른다.
@@ -53,7 +53,7 @@ type OfferScenario = CostInputs & { method: string; channel: string; isPrimary: 
  */
 export function pickOfferScenario<S extends OfferScenario>(
   scenarios: S[],
-  item: { chosenMethod: string | null; chosenChannel?: string | null },
+  item: ScenarioChoice,
   offerChannel: string,
 ): S | undefined {
   const name = offerChannel.trim();

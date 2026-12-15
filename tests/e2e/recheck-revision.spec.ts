@@ -19,6 +19,46 @@ async function fixture(page: Page) {
   return path;
 }
 
+test("한꺼번에 처리 중에는 선택을 잠그고 완료 후에는 새로 고른 자료만 처리한다", async ({ page }) => {
+  const path = await fixture(page);
+  const form = page.getByTestId("bulk-prices");
+  const first = page.getByRole("row").filter({ hasText: "재확인 장터 A" });
+  const second = page.getByRole("row").filter({ hasText: "재확인 장터 B" });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(`**${path}`, async (route) => {
+    if (route.request().method() === "POST") {
+      started.resolve();
+      await release.promise;
+    }
+    await route.continue();
+  });
+  try {
+    await first.getByRole("checkbox").check();
+    await form.getByRole("button", { name: "비교에서 빼기" }).click();
+    await started.promise;
+    await expect(form).toHaveAttribute("aria-busy", "true");
+    for (const button of await form.getByRole("button").all()) await expect(button).toBeDisabled();
+    await expect(first.getByRole("checkbox")).toBeDisabled();
+    await expect(second.getByRole("checkbox")).toBeDisabled();
+    await expect(second.getByRole("button", { name: "삭제", exact: true })).toBeEnabled();
+  } finally {
+    release.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await expect(form).toHaveAttribute("aria-busy", "false");
+  await expect(first).toContainText("직접 제외함");
+  await expect(second).toContainText("비교에 포함");
+  await expect(first.getByRole("checkbox")).not.toBeChecked();
+  await expect(second.getByRole("checkbox")).toBeEnabled();
+
+  await second.getByRole("checkbox").check();
+  page.once("dialog", (dialog) => dialog.accept());
+  await form.getByRole("button", { name: "삭제", exact: true }).click();
+  await expect(second).toHaveCount(0);
+  await expect(first).toContainText("직접 제외함");
+});
+
 for (const bulk of [false, true]) {
   test(`stale ${bulk ? "bulk" : "single"} recheck aborts and fresh retry succeeds`, async ({ page, context }) => {
     // Given: a reviewed list and a concurrent price edit.

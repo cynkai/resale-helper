@@ -1,6 +1,8 @@
 // 가격 자료 CSV 가져오기/내보내기. 외부 라이브러리 없이 RFC 4180 방식으로 처리한다.
 
-import { isSameListing } from "./compare";
+import { listingIdKey, LISTING_CONFLICT_MESSAGE, type DedupKeyed } from "./compare";
+import { CSV_COLUMNS, CSV_FORMATS, escapedColumnsHeader, parseCsvHeaders, type CsvFormat } from "./csv-columns";
+import { CsvSyntaxError, readCsvRecords, type CsvRecord } from "./csv-records";
 import { fxRateToPlain } from "./fx";
 import { minorToPlain } from "./money";
 import {
@@ -10,92 +12,8 @@ import {
 } from "./price-input";
 import type { Currency, InputRoute, PriceType } from "./types";
 
-// CSV 열 이름(snake_case) ↔ 내부 필드
-export const CSV_COLUMNS: { header: string; field: PriceField }[] = [
-  { header: "price_type", field: "priceType" },
-  { header: "amount", field: "amount" },
-  { header: "currency", field: "currency" },
-  { header: "fx_rate", field: "fxRate" },
-  { header: "fx_date", field: "fxDate" },
-  { header: "source_name", field: "sourceName" },
-  { header: "source_url", field: "sourceUrl" },
-  { header: "external_id", field: "externalId" },
-  { header: "checked_date", field: "checkedDate" },
-  { header: "trade_date", field: "tradeDate" },
-  { header: "product_identifier", field: "productIdentifier" },
-  { header: "condition", field: "condition" },
-  { header: "components", field: "components" },
-  { header: "components_match", field: "componentsMatch" },
-  { header: "bundle_type", field: "bundleType" },
-  { header: "shipping_included", field: "shippingIncluded" },
-  { header: "verification_method", field: "verificationMethod" },
-  { header: "quote_valid_until", field: "quoteValidUntil" },
-  { header: "deduction_terms", field: "deductionTerms" },
-  { header: "memo", field: "memo" },
-];
-export const CSV_REQUIRED_HEADERS = ["price_type", "amount", "source_name", "checked_date"];
-const PRICE_RECORD_HEADERS = ["input_route", "is_demo", "item_name", "item_id", "included_in_comparison"];
-
-export const MAX_CSV_ROWS = 1000;
-export const MAX_CSV_BYTES = 1_000_000;
-
-type CsvRecord = { readonly line: number; readonly cells: string[] };
-
-class CsvSyntaxError extends Error {
-  constructor(line: number, message: string) {
-    super(`${line}행: ${message}`);
-  }
-}
-
-function readCsvRecords(text: string): CsvRecord[] {
-  const rows: CsvRecord[] = [];
-  let cells: string[] = [];
-  let cell = "";
-  let state: "plain" | "quoted" | "closed" = "plain";
-  let line = 1;
-  let start = 1;
-  const finishRow = () => {
-    if (cells.length > 0 || cell.trim() !== "" || state === "closed") {
-      cells.push(cell);
-      rows.push({ line: start, cells });
-    }
-    cells = [];
-    cell = "";
-    state = "plain";
-  };
-  const src = text.replace(/^\uFEFF/, "");
-  for (let i = 0; i < src.length; i++) {
-    const ch = src.charAt(i);
-    if (ch === "\n" || ch === "\r") {
-      const newline = ch === "\r" && src[i + 1] === "\n" ? "\r\n" : ch;
-      i += newline.length - 1;
-      line++;
-      if (state === "quoted") cell += newline;
-      else {
-        finishRow();
-        start = line;
-      }
-    } else if (state === "quoted") {
-      if (ch !== '"') cell += ch;
-      else if (src[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else state = "closed";
-    } else if (ch === ",") {
-      cells.push(cell);
-      cell = "";
-      state = "plain";
-    } else if (state === "closed") {
-      throw new CsvSyntaxError(start, "닫는 따옴표 뒤에는 쉼표나 줄바꿈이 와야 합니다.");
-    } else if (ch === '"') {
-      if (cell !== "") throw new CsvSyntaxError(start, "따옴표가 있는 값은 칸 전체를 큰따옴표로 감싸 주세요.");
-      state = "quoted";
-    } else cell += ch;
-  }
-  if (state === "quoted") throw new CsvSyntaxError(start, "닫는 따옴표가 없습니다.");
-  finishRow();
-  return rows;
-}
+export { CSV_COLUMNS };
+export { CSV_REQUIRED_HEADERS, MAX_CSV_BYTES, MAX_CSV_ROWS } from "./csv-records";
 
 /** RFC 4180 파서. 따옴표 안의 쉼표·줄바꿈·"" 이스케이프를 처리한다. */
 export function parseCsv(text: string): string[][] {
@@ -103,7 +21,6 @@ export function parseCsv(text: string): string[][] {
 }
 
 const formulaPrefix = /^[=+\-@\t\r]/;
-const escapedColumnsHeader = "escaped_columns";
 
 export function escapeCsvCell(value: string): string {
   const v = formulaPrefix.test(value) ? `'${value}` : value;
@@ -135,17 +52,9 @@ export type CsvPrice = ValidPriceInput & { readonly includedInComparison: boolea
 export type CsvImportPlan = CsvPlan<CsvPrice>;
 type CsvTarget = { readonly id: number; readonly name: string; readonly isDemo: boolean };
 
-type CsvFormat<Field extends string> = {
-  readonly columns: readonly { readonly header: string; readonly field: Field }[];
-  readonly required: readonly string[];
-  readonly metadata: readonly string[];
-  readonly isDemo: boolean;
-  readonly maxRows: number;
-};
-
 export function planCsvRows<Field extends string, Value>(
   text: string,
-  format: CsvFormat<Field>,
+  format: CsvFormat<Field> & { readonly isDemo: boolean },
   validate: (raw: Partial<Record<Field, string>>, metadata: ReadonlyMap<string, string>) => { value: Value } | { messages: string[] },
 ): CsvPlan<Value> {
   const plan: CsvPlan<Value> = { headerError: null, valid: [], errors: [] };
@@ -158,18 +67,9 @@ export function planCsvRows<Field extends string, Value>(
   }
   const [first, ...records] = rows;
   if (!first) return { ...plan, headerError: "빈 파일입니다. 첫 줄에 열 이름이 있어야 합니다." };
-  const headers = first.cells.map((h) => h.trim().toLowerCase());
-  if (headers.includes("")) return { ...plan, headerError: "이름이 비어 있는 열이 있습니다." };
-  const names = new Set<string>();
-  for (const header of headers) {
-    if (names.has(header)) return { ...plan, headerError: `같은 열 이름이 두 번 이상 있습니다: ${header}` };
-    names.add(header);
-  }
-  const missing = format.required.filter((h) => !headers.includes(h));
-  if (missing.length) return { ...plan, headerError: `필수 열이 없습니다: ${missing.join(", ")}` };
-  const known = new Set([...format.columns.map((c) => c.header), ...format.metadata, escapedColumnsHeader]);
-  const unknown = headers.filter((h) => !known.has(h));
-  if (unknown.length) return { ...plan, headerError: `알 수 없는 열이 있습니다: ${unknown.join(", ")}` };
+  const parsed = parseCsvHeaders(first.cells, format);
+  if ("error" in parsed) return { ...plan, headerError: parsed.error };
+  const { headers } = parsed;
   if (records.length > format.maxRows) return { ...plan, headerError: `한 번에 ${format.maxRows}행까지 가져올 수 있습니다.` };
 
   const fields = new Map(format.columns.map((col) => [col.header, col.field]));
@@ -204,20 +104,42 @@ export function planCsvRows<Field extends string, Value>(
   return plan;
 }
 
+/** 같은 행의 ID와 URL이 모두 맞으면 중복 한 건, 각각 다른 행에 맞으면 충돌이다. */
+function listingIndex(existing: readonly DedupKeyed[]) {
+  const byId = new Map<string, number | "conflict">();
+  const byUrl = new Map<string, number | "conflict">();
+  let next = 0;
+  function add(id: string | null, url: string | null) {
+    const row = next++;
+    if (id) byId.set(id, byId.has(id) ? "conflict" : row);
+    if (url) byUrl.set(url, byUrl.has(url) ? "conflict" : row);
+  }
+  for (const row of existing) add(listingIdKey(row), row.normalizedUrl);
+
+  return (row: DedupKeyed) => {
+    const id = listingIdKey(row);
+    const url = row.normalizedUrl;
+    const idMatch = id ? byId.get(id) : undefined;
+    const urlMatch = url ? byUrl.get(url) : undefined;
+    if (idMatch === "conflict" || urlMatch === "conflict") return "conflict";
+    if (idMatch !== undefined && urlMatch !== undefined && idMatch !== urlMatch) return "conflict";
+    if (idMatch !== undefined || urlMatch !== undefined) return "duplicate";
+    add(id, url);
+    return "new";
+  };
+}
+
 export function planCsvImport(
   text: string,
   today: string,
-  existing: { sourceName: string; externalId: string | null; normalizedUrl: string | null }[],
+  existing: readonly DedupKeyed[],
   target: CsvTarget,
 ): CsvImportPlan {
   const headerLabel = new Map(CSV_COLUMNS.map((c) => [c.field, c.header]));
-  const seen = [...existing];
+  const checkAndAdd = listingIndex(existing);
   return planCsvRows<PriceField, CsvPrice>(text, {
-    columns: CSV_COLUMNS,
-    required: CSV_REQUIRED_HEADERS,
-    metadata: PRICE_RECORD_HEADERS,
+    ...CSV_FORMATS.prices,
     isDemo: target.isDemo,
-    maxRows: MAX_CSV_ROWS,
   }, (raw, metadata) => {
     const name = metadata.get("item_name")?.trim();
     const id = metadata.get("item_id")?.trim();
@@ -232,14 +154,13 @@ export function planCsvImport(
     if (!result.ok) return {
       messages: Object.entries(result.errors).map(([f, m]) => `${headerLabel.get(f as PriceField) ?? f}: ${m}`),
     };
-    const matches = seen.filter((s) => isSameListing(s, result.value));
-    if (matches.length > 1) {
-      return { messages: ["출처 ID와 원문 URL이 서로 다른 자료를 가리켜 건너뜁니다(충돌, 휴지통 포함). 입력한 ID와 URL을 확인해 주세요."] };
+    const match = checkAndAdd(result.value);
+    if (match === "conflict") {
+      return { messages: [LISTING_CONFLICT_MESSAGE] };
     }
-    if (matches.length === 1) {
+    if (match === "duplicate") {
       return { messages: ["이미 등록된 매물(휴지통 포함)과 출처 ID 또는 URL이 같아 건너뜁니다(중복)."] };
     }
-    seen.push(result.value);
     return { value: { ...result.value, includedInComparison: inclusion !== "false" } };
   });
 }
@@ -273,7 +194,7 @@ export type ExportRow = {
 };
 
 export function buildCsv(rows: ExportRow[]): string {
-  const headers = [...CSV_COLUMNS.map((c) => c.header), ...PRICE_RECORD_HEADERS];
+  const headers = [...CSV_COLUMNS.map((c) => c.header), ...CSV_FORMATS.prices.metadata];
   return buildImportableCsv(headers, rows.map((r) => [
     r.priceType,
     minorToPlain(r.amountMinor, r.currency),

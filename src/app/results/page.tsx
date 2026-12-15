@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
 import { listPostedPricesByItem, listSaleReviews } from "@/lib/db/repo";
 import { countPurchaseOutcomes, vsPurchase } from "@/lib/domain/purchase";
-import { countSoldVsFirstPosted, postedAtSale, soldVsFirstPosted } from "@/lib/domain/posted-price";
+import { countSoldVsFirstPosted, postedAtSale, postedOnSoldChannel, soldVsFirstPosted } from "@/lib/domain/posted-price";
 import { formatMoney } from "@/lib/domain/money";
 import { COST_LABEL } from "@/lib/domain/net";
 import {
@@ -76,6 +76,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
   const rows = allRows.filter((r) => month === null || soldMonth(r.result.soldDate) === month).map((r) => ({
     ...r,
     posted: postedAtSale(postedByItem.get(r.item.id) ?? [], r.result.soldDate),
+    channelPosted: postedOnSoldChannel(postedByItem.get(r.item.id) ?? [], r.result.soldDate, r.result.channel),
     review: reviewRow({
       chosenSaleAmount: r.item.chosenSaleAmount,
       chosenNetAmount: r.item.chosenNetAmount,
@@ -100,6 +101,10 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
     rows.flatMap((r) => r.posted ? [soldVsFirstPosted(r.posted.first, r.result.amount)] : []),
   );
   const postedTotal = postedCounts.BELOW + postedCounts.EQUAL + postedCounts.ABOVE;
+  const channelPostedCounts = countSoldVsFirstPosted(
+    rows.flatMap((r) => r.channelPosted ? [soldVsFirstPosted(r.channelPosted.first, r.result.amount)] : []),
+  );
+  const channelPostedTotal = channelPostedCounts.BELOW + channelPostedCounts.EQUAL + channelPostedCounts.ABOVE;
   // 산 가격과 실제 실수령액: 둘 다 아는 기록만 본다.
   const purchaseDiffs = rows.flatMap((r) => {
     const d = vsPurchase(r.review.actualNet, r.item.purchaseAmount);
@@ -192,10 +197,14 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
             ) : null}
             {postedTotal > 0 ? (
               <p className="mt-1" data-testid="posted-counts">
-                올린 가격을 적어 둔 {postedTotal}건 — 처음 올린 가격보다 <strong>낮게 판 것 {postedCounts.BELOW}건</strong>,{" "}
+                올린 가격을 적어 둔 {postedTotal}건 — 전체 판매처 중 처음 올린 가격보다 <strong>낮게 판 것 {postedCounts.BELOW}건</strong>,{" "}
                 <strong>같게 {postedCounts.EQUAL}건</strong>, <strong>높게 {postedCounts.ABOVE}건</strong>
               </p>
             ) : null}
+            <p className="mt-1" data-testid="posted-channel-counts">
+              실제 판매처의 첫 게시 가격과 비교한 {channelPostedTotal}건 — <strong>낮게 판 것 {channelPostedCounts.BELOW}건</strong>,{" "}
+              <strong>같게 {channelPostedCounts.EQUAL}건</strong>, <strong>높게 {channelPostedCounts.ABOVE}건</strong>, 비교 불가 {rows.length - channelPostedTotal}건
+            </p>
             {purchaseDiffs.length > 0 ? (
               <p className="mt-1" data-testid="purchase-counts">
                 산 가격을 적어 둔 {purchaseDiffs.length}건 — 실수령액이 산 가격보다 <strong>많음 {purchaseCounts.ABOVE}건</strong>,{" "}
@@ -275,7 +284,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-200">
-                {rows.map(({ item, result, expectedMinutes, plannedChannel, review, posted }) => (
+                {rows.map(({ item, result, expectedMinutes, plannedChannel, review, posted, channelPosted }) => (
                   <tr key={result.id} data-testid={`review-${item.id}`}>
                     <td className="px-3 py-2 align-top">
                       <Link href={`/items/${item.id}#result`} className="font-medium underline">
@@ -301,7 +310,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
                       <div className={`text-xs ${tone(review.saleDiff)}`}>{signed(review.saleDiff, "won")}</div>
                       {posted ? (
                         <div className="text-xs text-stone-600" data-testid={`posted-first-${item.id}`}>
-                          처음 올린 가격 {formatMoney(posted.first)}
+                          전체 판매처 중 처음 올린 가격 {formatMoney(posted.first)}
                           {posted.lowered > 0 ? ` · ${posted.lowered}번 내림(같은 판매처의 직전 가격 기준)` : ""}
                           {posted.daysToSale !== null ? (
                             <span className="block" data-testid={`days-to-sell-${item.id}`}>
@@ -310,6 +319,26 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
                           ) : null}
                         </div>
                       ) : null}
+                      <div className="text-xs text-stone-600" data-testid={`posted-channel-${item.id}`}>
+                        {channelPosted ? (
+                          <>
+                            실제 판매처({result.channel.trim()}) 첫 게시 가격
+                            {posted?.first === channelPosted.first && posted.firstDate === channelPosted.firstDate
+                              ? "은 전체 첫 기록과 같음"
+                              : ` ${formatMoney(channelPosted.first)}`}
+                            {" · 판매금액 차이 "}{signed(result.amount - channelPosted.first, "won")}
+                            <span className="block">
+                              {channelPosted.singlePost
+                                ? `판매일까지 이 판매처의 게시 기록은 이 한 건입니다(${channelPosted.lastDate}).`
+                                : `판매일까지 마지막 게시 가격 ${formatMoney(channelPosted.last)} (${channelPosted.lastDate}) · 판매금액 차이 ${signed(result.amount - channelPosted.last, "won")}`}
+                            </span>
+                          </>
+                        ) : (
+                          channelKey(result.channel) === ""
+                            ? "판매처 이름이 없어 게시 가격을 비교할 수 없습니다."
+                            : "판매일까지 실제 판매처에 올린 가격 기록이 없어 비교할 수 없습니다."
+                        )}
+                      </div>
                     </td>
                     <td className="px-3 py-2 align-top">
                       {item.chosenNetAmount !== null ? formatMoney(item.chosenNetAmount) : "모름"} →{" "}

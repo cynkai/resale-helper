@@ -6,11 +6,13 @@ import {
   deleteSaleResult,
   getItem,
   getSaleResult,
+  insertOffer,
   listCheckupSources,
   listSaleReviews,
   listTriageCandidates,
   restoreItem,
   saleResultRevision,
+  setOfferStatus,
   trashItem,
   upsertSaleResult,
   updateItem,
@@ -31,6 +33,30 @@ function newItem() {
 }
 
 describe("판매 결과 저장과 취소", () => {
+  it("자동으로 채운 제안은 유일하게 승인된 동안, 직접 고른 제안은 그 번호가 승인된 동안만 저장한다", () => {
+    const { db } = conn;
+    const itemId = newItem();
+    const proposal = { channel: resultInput.channel, amount: resultInput.amount, receivedDate: resultInput.soldDate, memo: null };
+    const accept = (owner: number) => {
+      const id = insertOffer(db, owner, proposal);
+      setOfferStatus(db, false, { itemId: owner, id, expectedStatus: "OPEN", status: "ACCEPTED" });
+      return id;
+    };
+    const first = accept(itemId);
+    const second = accept(itemId);
+    const other = accept(newItem());
+    const save = (id: number, onlyAccepted: boolean) =>
+      upsertSaleResult(db, false, itemId, resultInput, "unrecorded", { id, onlyAccepted });
+
+    expect(save(first, true)).toEqual({ ok: false, reason: "OFFER_CHANGED" });
+    expect(save(other, false)).toEqual({ ok: false, reason: "OFFER_CHANGED" });
+    setOfferStatus(db, false, { itemId, id: first, expectedStatus: "ACCEPTED", status: "DECLINED" });
+    expect(save(first, false)).toEqual({ ok: false, reason: "OFFER_CHANGED" });
+    expect(getSaleResult(db, itemId)).toBeUndefined();
+    expect(getItem(db, false, itemId)?.status).toBe("LISTED");
+    expect(save(second, true).ok).toBe(true);
+  });
+
   it("첫 판매 전에 연 초안은 다른 화면에서 판매를 기록하고 취소한 뒤 다시 저장하지 않는다", () => {
     // Given: 첫 판매 전에 열어 둔 초안과, 다른 화면에서 완료한 판매 취소.
     const { db } = conn;

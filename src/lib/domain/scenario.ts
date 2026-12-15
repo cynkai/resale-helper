@@ -98,6 +98,7 @@ export function scenarioLabel(methodLabel: string, channel: string): string {
 }
 
 type Pickable = { method: string; isPrimary: boolean };
+export type ScenarioChoice = { chosenMethod: string | null; chosenScenarioId: number | null };
 
 /**
  * 손익분기·분류가 쓸 그 방식의 기준 계산.
@@ -119,18 +120,18 @@ export function needsPrimary(scenarios: Pickable[], method: string): boolean {
  * 판매글에 쓸 개인 판매 계산: 개인 판매 계산을 골랐으면 그것, 아니면 개인 판매의 기준 계산(없으면 undefined).
  * 물건 화면의 판매글 초안·템플릿과 템플릿 화면의 미리보기가 같은 금액을 쓰도록 한곳에 둔다.
  */
-export function listingScenario<T extends Pickable & { channel: string }>(
-  item: { chosenMethod: string | null; chosenChannel?: string | null },
+export function listingScenario<T extends Pickable & { id: number }>(
+  item: ScenarioChoice,
   scenarios: T[],
 ): T | undefined {
   return item.chosenMethod === "DIRECT" ? chosenScenario(item, scenarios) : primaryScenario(scenarios, "DIRECT");
 }
 
-/** 사용자가 고른 계산(방식과 판매처 이름이 모두 같은 것). */
-export function chosenScenario<T extends { method: string; channel: string }>(
-  item: { chosenMethod: string | null; chosenChannel?: string | null },
+/** 삭제된 계산을 같은 이름의 새 계산으로 대신하지 않는다. */
+export function chosenScenario<T extends { method: string; id: number }>(
+  item: ScenarioChoice,
   scenarios: T[],
 ): T | undefined {
-  if (!item.chosenMethod) return undefined;
-  return scenarios.find((s) => s.method === item.chosenMethod && s.channel === (item.chosenChannel ?? ""));
+  if (!item.chosenMethod || item.chosenScenarioId === null) return undefined;
+  return scenarios.find((s) => s.id === item.chosenScenarioId && s.method === item.chosenMethod);
 }

@@ -19,6 +19,69 @@ function listing(productUrl?: unknown, offerUrl?: unknown): Document {
 }
 
 describe("구조화 상품 정보의 매물 주소", () => {
+  it("현재 탭에서는 브라우저가 허용한 기준 주소로 판매 제안을 연결한다", () => {
+    const doc = listing(undefined, "123456789");
+    const base = doc.createElement("base");
+    base.href = "https://used.example/product/";
+    doc.head.prepend(base);
+    // base-uri 정책이 외부 기준 주소를 차단한 탭의 DOM 값.
+    Object.defineProperties(doc, { URL: { value: CURRENT }, baseURI: { value: CURRENT } });
+    const draft = buildDraft(extract(doc, CURRENT), "2026-12-11");
+    expect(draft).toMatchObject({ amount: "470000", priceType: "ASKING", sourceUrl: CURRENT });
+  });
+
+  it.each(["product", "offer"])("잘못된 HTML 기준 주소여도 현재 매물의 절대 %s 주소는 읽는다", (field) => {
+    // Given
+    const doc = listing(field === "product" ? CURRENT : undefined, field === "offer" ? CURRENT : undefined);
+    const base = doc.createElement("base");
+    base.href = "http://[";
+    doc.head.prepend(base);
+    // When
+    const draft = buildDraft(extract(doc, CURRENT), "2026-12-11");
+    // Then
+    expect(draft).toMatchObject({ amount: "470000", priceType: "ASKING", memo: "가상 헤드폰", sourceUrl: CURRENT });
+  });
+
+  it("잘못된 HTML 기준 주소여도 현재 문서의 판매 정보 조각을 연결한다", () => {
+    // Given
+    const doc = new DOMParser().parseFromString('<base href="http://[">', "text/html");
+    const script = doc.createElement("script");
+    script.type = "application/ld+json";
+    script.textContent = JSON.stringify({ "@graph": [
+      { "@type": "Product", name: "가상 헤드폰", offers: { "@id": "#sale" } },
+      { "@id": "#sale", "@type": "Offer", price: 470000, priceCurrency: "KRW", availability: "InStock" },
+    ] });
+    doc.head.append(script);
+    // When
+    const draft = buildDraft(extract(doc, CURRENT), "2026-12-11");
+    // Then
+    expect(draft).toMatchObject({ amount: "470000", priceType: "ASKING", sourceUrl: CURRENT });
+  });
+
+  it.each(["product", "offer"])("HTML 기준 주소로 해석한 %s 상대 주소가 현재 매물이면 값을 제안한다", (field) => {
+    // Given
+    const doc = listing(field === "product" ? "product/123456789" : undefined, field === "offer" ? "product/123456789" : undefined);
+    const base = doc.createElement("base");
+    base.href = "/";
+    doc.head.prepend(base);
+    // When
+    const draft = buildDraft(extract(doc, CURRENT), "2026-12-11");
+    // Then
+    expect(draft).toMatchObject({ amount: "470000", priceType: "ASKING", memo: "가상 헤드폰", sourceUrl: CURRENT });
+  });
+
+  it.each(["product", "offer"])("HTML 기준 주소로 해석한 %s 상대 주소가 다른 매물이면 값을 비운다", (field) => {
+    // Given
+    const doc = listing(field === "product" ? "123456789" : undefined, field === "offer" ? "123456789" : undefined);
+    const base = doc.createElement("base");
+    base.href = "https://used.example/product/";
+    doc.head.prepend(base);
+    // When
+    const draft = buildDraft(extract(doc, CURRENT), "2026-12-11");
+    // Then
+    expect(draft).toMatchObject({ amount: "", priceType: "", memo: "", sourceUrl: CURRENT });
+  });
+
   it.each([
     ["상품 URL", "/product/999", undefined],
     ["판매 제안 URL", undefined, "/product/999"],

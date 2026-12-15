@@ -14,6 +14,17 @@ import { buildItemsCsv, isSameItem, MAX_ITEM_CSV_ROWS, planItemsCsvImport } from
 const HEAD = "category,name,identifier,condition,edition,defects";
 
 describe("물건 CSV 읽기", () => {
+  it("기존 목록은 한 번만 읽고 이름과 식별자에 구분 문자가 섞여도 다른 물건을 가려낸다", () => {
+    let reads = 0;
+    const existing = [{ category: "CONSOLE", get name() { reads++; return "기기:A"; }, identifier: "B" }];
+    const rows = Array.from({ length: 498 }, (_, i) => `CONSOLE,테스트 ${i},,GOOD,,`);
+    const csv = [HEAD, ...rows, "CONSOLE,기기,A:B,GOOD,,", "CONSOLE,기기:A,B,GOOD,,"].join("\n");
+    const plan = planItemsCsvImport(csv, existing);
+    expect(plan.valid).toHaveLength(499);
+    expect(plan.errors.map(row => row.line)).toEqual([501]);
+    expect(reads).toBe(1);
+  });
+
   it("실제 목록에는 명시적으로 데모라고 표시된 행을 가져오지 않는다", () => {
     const csv = "category,name,condition,is_demo\nBOOK,가상 책,GOOD,true\nBOOK,내 책,GOOD,false";
     const plan = planItemsCsvImport(csv, []);
@@ -91,6 +102,24 @@ describe("물건 CSV 읽기", () => {
     for (const col of ["price", "amount", "asking", "sale_amount"]) {
       expect(planItemsCsvImport(`category,name,condition,${col}\nBOOK,책,GOOD,1000`, []).headerError).toContain(col);
     }
+  });
+
+  it("파일 안에서 한글 조합 방식만 다른 행을 건너뛰되 다른 이름·식별자·카테고리는 유지한다", () => {
+    // Given: 동일 표기의 행과 실제로 다른 물건이 함께 들어 있는 파일.
+    const original = "CONSOLE,게임기,한정판-A,GOOD,,";
+    const csv = [HEAD, original.normalize("NFD"), original,
+      "CONSOLE,게임 기,한정판-A,GOOD,,",
+      "CONSOLE,게임기,한정판-a,GOOD,,",
+      "ELECTRONICS,게임기,한정판-A,GOOD,,",
+    ].join("\n");
+
+    // When: 빈 목록으로 가져오기 계획을 만든다.
+    const plan = planItemsCsvImport(csv, []);
+
+    // Then: 원래 텍스트를 유지하고 조합 방식만 다른 행 하나를 제외한다.
+    expect(plan.valid.map(({ line }) => line)).toEqual([2, 4, 5, 6]);
+    expect(plan.errors.map(({ line }) => line)).toEqual([3]);
+    expect(plan.valid[0]?.value.name).toBe("게임기".normalize("NFD"));
   });
 });
 

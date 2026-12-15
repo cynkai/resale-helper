@@ -8,6 +8,7 @@ import { items } from "./schema";
 type InventoryFilter = ItemFilter & { q: string; sort: ItemSort; step?: NextStepCode };
 type QueryInput = URLSearchParams | Record<string, string | string[] | undefined>;
 export const DEFAULT_INVENTORY_QUERY = "sort=updated";
+export const MAX_BULK_ITEMS = 1000;
 
 export function parseInventoryFilter(query: QueryInput): InventoryFilter {
   const first = (key: string) => {

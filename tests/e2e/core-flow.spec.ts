@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { parseCsv } from "../../src/lib/domain/csv";
 
 // 핵심 흐름: 물건 등록 → 가격 자료 추가 → 비교·비용 입력 → 판매 방법 저장 → 판매글 복사 → 판매 결과 기록
@@ -6,12 +7,13 @@ test.describe.configure({ mode: "serial" });
 
 let itemUrl = "";
 
-async function addPrice(page: Page, f: { type: string; amount: string; source: string; externalId?: string; memo?: string }) {
+async function addPrice(page: Page, f: { type: string; amount: string; source: string; externalId?: string; memo?: string; checkedDate?: string }) {
   await page.getByRole("link", { name: "가격 자료 추가" }).click();
   await expect(page.getByRole("heading", { name: "가격 자료 추가" })).toBeVisible();
   await page.locator("#priceType").selectOption(f.type);
   await page.locator("#amount").fill(f.amount);
   await page.locator("#sourceName").fill(f.source);
+  if (f.checkedDate) await page.locator("#checkedDate").fill(f.checkedDate);
   if (f.externalId) {
     await page.getByText("추가 정보 (선택)").click();
     await page.locator("#externalId").fill(f.externalId);
@@ -160,6 +162,9 @@ test("판매 방법 저장 → 판매글 복사 → 판매 결과 기록", async
   expect(clip).toContain("선형대수학 입문 2판");
   expect(clip).toContain("ISBN: 9780306406157");
 
+  const beforeSale = await page.context().newPage();
+  await beforeSale.goto(page.url());
+  await expect(beforeSale.getByTestId("chosen")).toContainText("14,335원");
   // 판매 결과
   await page.locator("#result-channel").fill("직거래");
   await page.locator("#result-amount").fill("18000");
@@ -170,10 +175,15 @@ test("판매 방법 저장 → 판매글 복사 → 판매 결과 기록", async
   await expect(summary).toContainText("내가 기록한 결과 · 외부 검증 아님");
   await expect(page.getByTestId("result-diff")).toContainText("19,000원 → 실제 18,000원 (-1,000원)");
   await expect(page.getByTestId("result-diff")).toContainText("14,335원 → 실제 14,000원 (-335원)");
+  await expect(page.locator("#choose")).toContainText("직거래 · 18,000원");
+  await beforeSale.getByRole("button", { name: "선택 취소", exact: true }).click();
+  await expect(beforeSale.locator("#choose").getByRole("alert")).toContainText("판매 결과");
+  await beforeSale.close();
 
   // 새로 고침해도 유지되고, 목록에서 판매 완료로 보인다
   await page.reload();
   await expect(page.getByTestId("result-summary")).toContainText("18,000원");
+  await expect(page.getByTestId("result-diff")).toContainText("14,335원 → 실제 14,000원 (-335원)");
   await page.goto("/");
   await expect(page.getByRole("link", { name: /선형대수학 입문/ })).toContainText("판매 완료");
   await expect(page.getByRole("link", { name: /선형대수학 입문/ })).toContainText("가격 자료 4건");
@@ -293,7 +303,7 @@ test("보안 헤더: CSP는 nonce로만 스크립트를 허용하고, 화면들�
   expect(csp).toContain("object-src 'none'");
   expect(h["x-content-type-options"]).toBe("nosniff");
   expect(h["x-frame-options"]).toBe("DENY");
-  expect(h["referrer-policy"]).toBe("no-referrer");
+  expect(h["referrer-policy"]).toBe("same-origin");
   expect(h["cross-origin-resource-policy"]).toBe("same-origin");
   // 내려받는 응답(내보내기)에도 같은 헤더가 붙는다
   const exported = await request.get("/api/export/items");
@@ -513,14 +523,22 @@ test("가져오기 API: 토큰이 없으면 꺼져 있고, 토큰·Origin 검사
   await expect(page.getByTestId("token-status")).toHaveText("토큰 없음");
   expect((await post({ Authorization: "Bearer rh_guess" })).status()).toBe(403);
 
+  const otherSettings = await page.context().newPage();
+  await otherSettings.goto("/settings");
+  await expect(otherSettings.getByTestId("token-status")).toHaveText("토큰 없음");
   await page.getByRole("button", { name: "토큰 만들기" }).click();
   const token = (await page.getByTestId("token-value").textContent())!.trim();
-  expect(token).toMatch(/^rh_[A-Za-z0-9_-]{43}$/);
+  expect(/^rh_[A-Za-z0-9_-]{43}$/.test(token)).toBe(true);
   await expect(page.getByTestId("token-status")).toContainText("토큰 있음");
+  await otherSettings.getByRole("button", { name: "토큰 만들기" }).click();
+  await expect(otherSettings.locator("#import-token").getByRole("status")).toContainText("다른 화면에서 토큰 설정이 바뀌었습니다");
+  await expect(otherSettings.getByRole("button", { name: "토큰 재발급" })).toBeVisible();
+  await expect(otherSettings.getByTestId("token-value")).toHaveCount(0);
+  await otherSettings.close();
   // 새로 고치면 토큰 원문은 다시 볼 수 없다
   await page.reload();
   await expect(page.getByTestId("token-value")).toHaveCount(0);
-  expect(await page.content()).not.toContain(token);
+  expect((await page.content()).includes(token)).toBe(false);
 
   expect((await post({})).status()).toBe(401);
   expect((await post({ Authorization: "Bearer rh_wrong" })).status()).toBe(401);
@@ -536,7 +554,7 @@ test("가져오기 API: 토큰이 없으면 꺼져 있고, 토큰·Origin 검사
   const json = await ok.json();
   expect(json.imported).toBe(1);
   expect(json.results[1]).toMatchObject({ index: 1, ok: false });
-  expect(JSON.stringify(json)).not.toContain(token);
+  expect(JSON.stringify(json).includes(token)).toBe(false);
 
   const list = await page.request.get("/api/import/items?q=키보드", { headers: { Authorization: `Bearer ${token}` } });
   expect((await list.json()).items).toEqual([expect.objectContaining({ id: itemId, name: "가져오기 테스트 키보드" })]);
@@ -565,11 +583,17 @@ test("가져오기 API: 토큰이 없으면 꺼져 있고, 토큰·Origin 검사
   await page.goto(`/items/${itemId}`);
   await expect(page.locator("#prices")).toContainText("확장으로 직접 담기");
 
-  // 폐기하면 다시 꺼진다
+  // 방금 재발급한 토큰을 같은 화면에서 폐기하면 원문과 복사 버튼도 사라진다
   await page.goto("/settings");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "토큰 재발급" }).click();
+  await expect(page.getByTestId("token-value")).toBeVisible();
+  await expect(page.getByRole("button", { name: "토큰 복사" })).toBeVisible();
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "토큰 폐기" }).click();
   await expect(page.getByTestId("token-status")).toHaveText("토큰 없음");
+  await expect(page.getByTestId("token-value")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "토큰 복사" })).toHaveCount(0);
   expect((await post({ Authorization: `Bearer ${token}` })).status()).toBe(403);
 
   // 사용 기록: 통과한 요청과 거부한 요청이 모두 남고, 토큰은 어디에도 보이지 않는다
@@ -582,7 +606,7 @@ test("가져오기 API: 토큰이 없으면 꺼져 있고, 토큰·Origin 검사
   await expect(log).toContainText("등록한 확장");
   await expect(log).toContainText(`물건 ${itemId}번`);
   await expect(page.locator("#import-log")).toContainText("거부된 수상한 요청");
-  expect(await page.locator("main").innerText()).not.toContain(token);
+  expect((await page.locator("main").innerText()).includes(token)).toBe(false);
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "기록 비우기" }).click();
   await expect(page.getByTestId("import-log-empty")).toBeVisible();
@@ -656,6 +680,18 @@ test("판매처별 계산: 여러 개면 기준을 직접 정해야 차이를 �
   await expect(page.getByTestId("break-even")).toHaveCount(0);
 
   const second = direct.locator('[data-testid^="scenario-DIRECT-"]').filter({ hasText: "나 직거래" });
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  const firstInOtherTab = other.getByTestId("scenario-DIRECT").locator('[data-testid^="scenario-DIRECT-"]').filter({ hasText: "가 장터" });
+  await firstInOtherTab.getByRole("button", { name: "기준으로 쓰기" }).click();
+  await expect(other.getByTestId("net-DIRECT")).toHaveText("6,000원");
+  await second.getByRole("button", { name: "기준으로 쓰기" }).click();
+  await expect(second.getByRole("alert")).toContainText("최신 금액과 기준");
+  await expect(second.getByRole("button", { name: "기준으로 쓰기" })).toBeDisabled();
+  await other.close();
+  page.once("dialog", dialog => dialog.accept());
+  await second.getByRole("button", { name: "이 화면에 최신 내용 불러오기" }).click();
+  await expect(page.getByTestId("net-DIRECT")).toHaveText("6,000원");
   await second.getByRole("button", { name: "기준으로 쓰기" }).click();
   await expect(page.getByTestId("needs-primary-DIRECT")).toHaveCount(0);
   await expect(page.getByTestId("net-DIRECT")).toHaveText("12,000원");
@@ -965,7 +1001,7 @@ test("올린 가격 기록: 가격을 바꿔 온 과정과 손익분기 대비�
   await expect(page.locator("#prices").getByText("가격 자료 없음")).toBeVisible();
   // 자료 점검도 같은 사실을 모아 보여 준다(올린 17,000원 < 손익분기 18,000원)
   await page.goto("/checkup?kind=POSTED_BELOW_BREAK_EVEN");
-  await expect(page.getByTestId(`checkup-${id}`)).toContainText("지금 올린 가격 17,000원이 손익분기 개인 판매금액 18,000원보다");
+  await expect(page.getByTestId(`checkup-${id}`)).toContainText("판매처 미입력 · 2026-01-12에 마지막으로 기록한 가격 17,000원이 손익분기 개인 판매금액 18,000원보다");
   await page.goto(`/items/${id}`);
 
   await page.locator("#result-channel").fill("가 장터");
@@ -1082,6 +1118,8 @@ test("가격 자료 목록: 보기 순서를 바꾸고 제외된 자료를 숨�
   await page.locator("#condition").selectOption("GOOD");
   await page.getByRole("button", { name: "저장" }).click();
   await expect(page).toHaveURL(/\/items\/\d+$/);
+  await addPrice(page, { type: "SOLD_LISTING", amount: "10000", source: "지난 거래", checkedDate: "2000-02-02" });
+  await expect(page).toHaveURL(/\/items\/\d+(#prices)?$/);
   for (const [amount, source] of [["15000", "가 장터"], ["9000", "나 장터"], ["12000", "다 장터"]] as const) {
     await addPrice(page, { type: "ASKING", amount, source });
     await expect(page).toHaveURL(/\/items\/\d+(#prices)?$/);
@@ -1112,8 +1150,77 @@ test("가격 자료 목록: 보기 순서를 바꾸고 제외된 자료를 숨�
   await expect(firstCells()).toHaveCount(3);
   await expect(group).toContainText("포함 3건 · 제외 1건");
   expect(await group.locator("h3").innerText()).toBe(summaryBefore);
+  async function sourcesFromDownload(label: string) {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: label, exact: true }).click()]);
+    const path = await download.path();
+    if (!path) throw new Error("가격 자료 CSV를 내려받지 못했습니다.");
+    const [header, ...rows] = parseCsv(await readFile(path, "utf8"));
+    const sourceIndex = header?.indexOf("source_name") ?? -1;
+    expect(sourceIndex).toBeGreaterThanOrEqual(0);
+    return rows.map(row => row[sourceIndex]);
+  }
+  const view = page.getByRole("link", { name: "현재 보기 CSV", exact: true });
+  await expect(view).toBeVisible();
+  expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터"]);
+  expect(await sourcesFromDownload("전체 자료 CSV")).toEqual(["지난 거래", "가 장터", "나 장터", "다 장터", "해외 장터"]);
+  const href = await view.getAttribute("href");
+  if (!href) throw new Error("현재 보기 주소가 없습니다.");
+  for (const query of ["&sort=unknown", "&days=45", "&hide=all", "&scope=full", "&itemId=1"]) {
+    const response = await page.request.get(href + query);
+    expect(response.status()).toBe(400);
+    expect(response.headers()["content-disposition"]).toBeUndefined();
+  }
+  const stale = await page.request.get(href.replace("mode=real", "mode=demo"), { maxRedirects: 0 });
+  expect(stale.status()).toBe(303);
+  expect(stale.headers()["content-disposition"]).toBeUndefined();
   await page.getByTestId("toggle-excluded").click();
   await expect(firstCells()).toHaveCount(4);
+  expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터", "해외 장터", "지난 거래"]);
+  const itemPath = new URL(page.url()).pathname;
+  const { promise: filtersHeld, resolve: releaseFilters } = Promise.withResolvers<void>();
+  await page.route("**/items/**", async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === itemPath && (url.searchParams.has("hide") || url.searchParams.has("days"))) await filtersHeld;
+    await route.continue();
+  });
+  try {
+    await page.reload(); // 이전 이동에서 미리 읽어 둔 응답도 비운다.
+    await page.getByTestId("toggle-excluded").click();
+    await page.getByRole("link", { name: "전체 기간", exact: true }).click();
+    expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터", "지난 거래"]);
+  } finally {
+    releaseFilters();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await expect(page).toHaveURL(/days=all&sort=amount_desc&hide=excluded#prices$/);
+  await expect(firstCells()).toHaveCount(3);
+  const allDays = page.getByRole("link", { name: "전체 기간", exact: true });
+  const recent = page.getByRole("link", { name: "최근 30일", exact: true });
+  const steps = page.getByRole("navigation", { name: "진행 단계" });
+  const netStep = steps.getByRole("link", { name: "2. 실수령액" });
+  await netStep.focus();
+  await netStep.press("Enter");
+  await expect(page).toHaveURL(/days=all&sort=amount_desc&hide=excluded#net$/);
+  await expect(page.locator("#net-title")).toBeInViewport();
+  await steps.getByRole("link", { name: "1. 가격 자료·비교" }).click();
+  await expect(page).toHaveURL(/days=all&sort=amount_desc&hide=excluded#prices$/);
+  await expect(page.locator("#prices-title")).toBeInViewport();
+  await recent.click();
+  await expect(page).toHaveURL(/days=30&sort=amount_desc&hide=excluded#prices$/);
+  const costMemo = page.locator("#direct-memo");
+  await costMemo.fill("저장 전 계산 메모");
+  await page.goBack();
+  await expect(allDays).toHaveAttribute("aria-current", "true");
+  const pastSale = page.getByTestId("group-SOLD_LISTING").getByRole("row").filter({ hasText: "지난 거래" });
+  await expect(pastSale).toHaveCount(1);
+  expect(await sourcesFromDownload("현재 보기 CSV")).toContain("지난 거래");
+  await expect(page).toHaveURL(/days=all&sort=amount_desc&hide=excluded#prices$/);
+  await expect(costMemo).toHaveValue("저장 전 계산 메모");
+  await page.goForward();
+  await expect(recent).toHaveAttribute("aria-current", "true");
+  await expect(pastSale).toHaveCount(0);
+  expect(await sourcesFromDownload("현재 보기 CSV")).toEqual(["가 장터", "다 장터", "나 장터"]);
+  await expect(page).toHaveURL(/days=30&sort=amount_desc&hide=excluded#prices$/);
 });
 
 test("휴지통: 삭제한 물건은 목록에서 빠지고, 되살리면 자료가 그대로 돌아오며, 완전히 지우면 사라진다", async ({ page }) => {
@@ -1171,6 +1278,7 @@ test("가격 자료 한꺼번에: 고른 자료를 비교에서 빼고 다시 �
 
   // 아무것도 고르지 않으면 아무 일도 없다
   await page.getByTestId("bulk-prices").getByRole("button", { name: "비교에서 빼기" }).click();
+  await expect(page.locator("#prices").getByRole("alert")).toContainText("처리할 자료를 선택해 주세요");
   await expect(group).toContainText("포함 4건");
 
   await page.getByRole("checkbox", { name: "가 장터 15,000원 선택" }).check();
@@ -1183,10 +1291,12 @@ test("가격 자료 한꺼번에: 고른 자료를 비교에서 빼고 다시 �
   await page.getByTestId("bulk-prices").getByRole("button", { name: "다시 포함" }).click();
   await expect(group).toContainText("포함 3건 · 제외 1건");
 
-  // 오늘 다시 확인함: 오늘 넣은 자료라 확인일은 그대로다(이미 오늘 확인함). 버튼이 동작하고 자료가 남는지만 본다
+  // 오늘 확인한 자료는 날짜를 유지한다. 결과가 표시된 뒤 다음 작업의 자료를 고른다.
   await page.getByRole("checkbox", { name: "다 장터 12,000원 선택" }).check();
   page.once("dialog", (d) => void d.accept());
   await page.getByTestId("bulk-prices").getByRole("button", { name: "오늘 다시 확인함" }).click();
+  await expect(page.locator("#prices").getByRole("status")).toContainText("0건의 확인일을 오늘로 바꿨습니다");
+  await expect(page.getByTestId("bulk-prices")).toHaveAttribute("aria-busy", "false");
   await expect(group).toContainText("다 장터");
 
   await page.getByRole("checkbox", { name: "나 장터 9,000원 선택" }).check();
@@ -1526,8 +1636,16 @@ test("물건 한꺼번에: 고른 물건을 판매 중으로 표시하고 휴지
     ids.push(page.url().split("/").pop()!);
   }
   await page.goto("/?q=한꺼번에 물건");
-  // 아무것도 고르지 않으면 아무 일도 없다
-  await page.getByTestId("bulk-items").getByRole("button", { name: "판매 중으로 표시" }).click();
+  // 빈 요청의 응답으로 다음 선택이 풀리지 않도록 요청 자체를 보내지 않는다.
+  const emptyPosts: string[] = [];
+  const recordPost = (request: Request) => {
+    if (request.method() === "POST") emptyPosts.push(request.url());
+  };
+  page.on("request", recordPost);
+  for (const name of ["판매 중으로 표시", "보유 중으로 되돌리기", "휴지통으로"]) {
+    await page.getByTestId("bulk-items").getByRole("button", { name }).click();
+    await expect(page.getByRole("checkbox", { name: /한꺼번에 물건 . 선택/ }).first()).toBeFocused();
+  }
   await expect(page.getByTestId("bulk-items-notice")).toHaveCount(0);
 
   // 모두 선택 → 선택 해제 → 다시 모두 선택(검색 결과인 두 물건만 화면에 있다)
@@ -1536,6 +1654,8 @@ test("물건 한꺼번에: 고른 물건을 판매 중으로 표시하고 휴지
   await page.getByTestId("bulk-items").getByRole("button", { name: "모두 선택" }).click();
   await expect(page.getByTestId("bulk-items").getByRole("button", { name: "휴지통으로" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "한꺼번에 물건 가 선택" })).toBeChecked();
+  page.off("request", recordPost);
+  expect(emptyPosts).toEqual([]);
   await page.getByTestId("bulk-items").getByRole("button", { name: "선택 해제" }).click();
   await expect(page.getByRole("checkbox", { name: "한꺼번에 물건 나 선택" })).not.toBeChecked();
   await page.getByTestId("bulk-items").getByRole("button", { name: "모두 선택" }).click();
@@ -1543,6 +1663,30 @@ test("물건 한꺼번에: 고른 물건을 판매 중으로 표시하고 휴지
   await expect(page.getByTestId("bulk-items-notice")).toContainText("물건 2개를 판매 중으로 표시했습니다");
   await expect(page).toHaveURL(/q=/);
   await expect(page.getByRole("link", { name: /한꺼번에 물건 가/ })).toContainText("판매 중");
+
+  await page.getByTestId("bulk-items").getByRole("button", { name: "모두 선택" }).click();
+  await page.getByTestId("bulk-items").getByRole("button", { name: "판매 중으로 표시" }).click();
+  await expect(page.getByTestId("bulk-items-notice")).toContainText("2개는 건너뛰었습니다.");
+
+  // 실제 두 물건을 포함한 한도 초과 요청은 일부만 변경하지 않고 검색 결과로 돌아온다.
+  const bulk = page.getByTestId("bulk-items");
+  await bulk.getByRole("button", { name: "모두 선택" }).click();
+  await bulk.evaluate(form => {
+    for (let i = 0; i < 999; i++) {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "itemIds";
+      input.value = String(1000000 + i);
+      form.append(input);
+    }
+  });
+  await bulk.getByRole("button", { name: "보유 중으로 되돌리기" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "1,000개" })).toBeVisible();
+  await expect(page.getByLabel("검색", { exact: true })).toHaveValue("한꺼번에 물건");
+  for (const suffix of ["가", "나"]) {
+    await expect(page.getByRole("link", { name: new RegExp(`한꺼번에 물건 ${suffix}`) })).toContainText("판매 중");
+  }
+  await page.reload();
 
   await page.getByRole("checkbox", { name: "한꺼번에 물건 나 선택" }).check();
   page.once("dialog", (d) => void d.accept());
@@ -1644,9 +1788,10 @@ test("CSRF: 다른 사이트에서 보낸 화면 폼 제출(서버 액션)은 �
   await page.goto("/?q=CSRF 테스트");
   // 목록의 일괄 작업 폼이 쓰는 서버 액션 필드(자바스크립트 없이 제출할 때의 모양)를 그대로 쓴다
   const actionField = (await page.locator('#bulk-items input[type="hidden"][name^="$ACTION_ID_"]').getAttribute("name"))!;
+  const itemIds = await page.getByRole("checkbox", { name: "CSRF 테스트 게임기 선택" }).inputValue();
   const origin = new URL(page.url()).origin;
   const trash = (headers: Record<string, string>) =>
-    request.post("/", { multipart: { [actionField]: "", back: "", itemIds: id, op: "TRASH" }, headers, maxRedirects: 0 });
+    request.post("/", { multipart: { [actionField]: "", back: "", itemIds, op: "TRASH" }, headers, maxRedirects: 0 });
   const listed = async () => {
     await page.goto("/?q=CSRF 테스트");
     return page.getByRole("link", { name: /CSRF 테스트 게임기/ }).count();

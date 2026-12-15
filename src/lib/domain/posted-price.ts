@@ -32,9 +32,13 @@ export function validatePostedPriceInput(
 
 export type PostedPoint = { id: number; postedDate: string; amount: number; channel?: string };
 
+function comparePosted(a: PostedPoint, b: PostedPoint): number {
+  return a.postedDate.localeCompare(b.postedDate) || a.id - b.id;
+}
+
 /** 날짜순(같은 날은 적은 순서)으로 정렬한다. */
 export function sortPosted<T extends PostedPoint>(rows: T[]): T[] {
-  return [...rows].sort((a, b) => a.postedDate.localeCompare(b.postedDate) || a.id - b.id);
+  return [...rows].sort(comparePosted);
 }
 
 export type PostedSummary = {
@@ -88,6 +92,21 @@ export function daysFromFirstPost(firstDate: string, soldDate: string): number |
 export function postedAtSale(rows: PostedPoint[], soldDate: string) {
   const summary = summarizePosted(rows.filter((row) => row.postedDate <= soldDate));
   return summary && { ...summary, daysToSale: daysFromFirstPost(summary.firstDate, soldDate) };
+}
+
+/** 실제 판매처에 올린 가격만 견준다. 이름이 없거나 일치하는 이력이 없으면 비교하지 않는다. */
+export function postedOnSoldChannel(rows: readonly PostedPoint[], soldDate: string, soldChannel: string) {
+  const key = channelKey(soldChannel);
+  if (key === "") return null;
+  let first: PostedPoint | undefined;
+  let last: PostedPoint | undefined;
+  for (const row of rows) {
+    if (row.postedDate > soldDate || channelKey(row.channel ?? "") !== key) continue;
+    if (!first || comparePosted(row, first) < 0) first = row;
+    if (!last || comparePosted(row, last) > 0) last = row;
+  }
+  if (!first || !last) return null;
+  return { first: first.amount, firstDate: first.postedDate, last: last.amount, lastDate: last.postedDate, singlePost: first.id === last.id };
 }
 
 /**

@@ -10,9 +10,38 @@ async function openListedItem(page: Page, name: string) {
   await page.getByRole("button", { name: "가져오기" }).click();
   await expect(page.locator("main")).toContainText("물건 1개를 등록");
   await page.goto(`/?q=${encodeURIComponent(name)}`);
-  await page.getByRole("link", { name: new RegExp(name) }).click();
+  await page.getByRole("link", { name }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
 }
+
+test("자동으로 채운 제안을 다른 탭에서 거절하면 수동 입력을 보존하고 실제 판매 완료를 보류한다", async ({ page, context }) => {
+  await openListedItem(page, "변경된 제안의 거래 기록");
+  await page.locator("#offer-channel").fill("직거래");
+  await page.locator("#offer-amount").fill("14000");
+  await page.getByRole("button", { name: "제안 기록", exact: true }).click();
+  const row = page.locator("#offers li[data-testid]");
+  await row.getByRole("button", { name: "받기로 함으로 표시" }).click();
+  await expect(page.locator("#result-channel")).toHaveValue("직거래");
+  await expect(page.locator("#result-amount")).toHaveValue("14000");
+  await page.locator("#result-amount").fill("13500");
+  await page.locator("#result-memo").fill("실제 정산 내역");
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await other.locator("#offers").getByRole("button", { name: "거절함으로 표시" }).click();
+  await expect(other.locator("#offers").getByText("거절함", { exact: true })).toBeVisible();
+
+  const save = page.getByRole("button", { name: "판매 결과 저장" });
+  await save.click();
+  await expect(page.locator("#result").getByRole("status")).toContainText("받기로 한 제안이 바뀌어");
+  await expect(page.getByTestId("result-summary")).toHaveCount(0);
+  await expect(page.locator("#result-channel")).toHaveValue("");
+  await expect(page.locator("#result-amount")).toHaveValue("13500");
+  await expect(page.locator("#result-memo")).toHaveValue("실제 정산 내역");
+  await page.locator("#result-channel").fill("다른 장터");
+  await save.click();
+  await expect(page.getByTestId("result-summary")).toContainText("13,500원");
+  await other.close();
+});
 
 test("받기로 한 제안 여러 건에서 실제 거래를 골라 작성 중인 결과에 적용한다", async ({ page }) => {
   await openListedItem(page, "결과 선택 시험용 게임기");
@@ -116,4 +145,29 @@ test("거래 취소 후 판매 목록으로 돌아가고 이전 탭의 수정으
   await expect(page.getByTestId("result-summary")).toContainText("18,000원");
   await page.reload();
   await expect(page.locator("#result-channel")).toHaveValue("취소 후 새 거래");
+});
+
+test("검색한 목록에서 거래를 취소해도 보던 목록의 조건을 유지한다", async ({ page }) => {
+  const name = "거래 취소 목록 & + 확인";
+  await openListedItem(page, name);
+  await page.locator("#result-channel").fill("직거래");
+  await page.locator("#result-amount").fill("17000");
+  await page.getByRole("button", { name: "판매 결과 저장" }).click();
+  await expect(page.getByTestId("result-summary")).toContainText("17,000원");
+
+  const list = new URLSearchParams({ q: name, category: "CONSOLE", status: "SOLD", sort: "name" }).toString();
+  await page.goto(`/?${list}`);
+  await page.getByRole("link", { name }).click();
+  await expect(page).toHaveURL(url => /^\/items\/\d+$/.test(url.pathname) && url.searchParams.get("list") === list);
+  const itemPath = new URL(page.url()).pathname;
+  await page.getByLabel("삭제 후 물건 상태").selectOption("LISTED");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "결과 기록 삭제" }).click();
+  await expect(page).toHaveURL(url => url.pathname === itemPath && url.hash === "#result" && url.searchParams.get("list") === list);
+  await expect(page.getByTestId("result-summary")).toHaveCount(0);
+  await page.getByRole("link", { name: "← 보던 목록", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/" && url.searchParams.toString() === list);
+  await expect(page.getByRole("link", { name })).toHaveCount(0);
+  await page.goto(`/?${new URLSearchParams({ q: name, status: "LISTED" })}`);
+  await expect(page.getByRole("link", { name })).toBeVisible();
 });

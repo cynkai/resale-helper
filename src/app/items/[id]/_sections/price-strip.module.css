@@ -1,0 +1,23 @@
+.axis {
+  container-type: inline-size;
+}
+
+.ticks { height: 2.5rem; }
+.end { top: 1rem; }
+
+.label,
+.longLabel {
+  display: none;
+}
+
+@container (min-width: 32rem) {
+  .ticks { height: 1rem; }
+  .end { top: 0; }
+  .label { display: inline; }
+  .mark { display: none; }
+}
+
+@container (min-width: 48rem) {
+  .longLabel { display: inline; }
+  .longMark { display: none; }
+}

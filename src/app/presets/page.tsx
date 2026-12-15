@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { deleteCostPresetAction } from "@/app/actions";
-import { ConfirmSubmit, CostPresetForm } from "@/components/client-bits";
+import { CostPresetForm } from "@/components/client-bits";
 import { Section } from "@/components/ui";
 import { getDb } from "@/lib/db/client";
-import { listCostPresets } from "@/lib/db/repo";
+import { listCostPresets, libraryEditRevision } from "@/lib/db/repo";
 import { presetFormValues } from "@/lib/domain/cost-preset";
 import { isDemoMode } from "@/lib/mode";
 
@@ -22,7 +21,7 @@ export default async function PresetsPage() {
       </p>
 
       <Section id="new" title="새 묶음">
-        <CostPresetForm initial={{ feeMode: "AMOUNT" }} />
+        <CostPresetForm isDemo={demo} initial={{ feeMode: "AMOUNT" }} />
       </Section>
 
       <Section id="list" title={`내 묶음 ${presets.length}개`}>
@@ -32,13 +31,8 @@ export default async function PresetsPage() {
           <ul className="divide-y divide-stone-200">
             {presets.map((p) => (
               <li key={p.id} className="space-y-3 py-4" data-testid={`preset-${p.id}`}>
-                <CostPresetForm presetId={p.id} initial={{ name: p.name, ...presetFormValues(p) }} />
-                <form action={deleteCostPresetAction}>
-                  <input type="hidden" name="presetId" value={p.id} />
-                  <ConfirmSubmit message={`‘${p.name}’ 묶음을 지울까요? 이미 만든 계산은 바뀌지 않습니다.`} className="btn-danger px-2 py-1 text-xs">
-                    묶음 지우기
-                  </ConfirmSubmit>
-                </form>
+                <CostPresetForm isDemo={demo} presetId={p.id} editRevision={libraryEditRevision(p)} initial={{ name: p.name, ...presetFormValues(p) }} />
+
               </li>
             ))}
           </ul>

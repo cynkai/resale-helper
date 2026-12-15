@@ -57,9 +57,9 @@ export function groupOutcomes<T>(rows: T[], keyOf: (row: T) => string, reviewOf:
     .sort((a, b) => b.total - a.total || a.key.localeCompare(b.key, "ko"));
 }
 
-/** 판매처 이름을 묶을 때 쓰는 키: 앞뒤·중복 공백을 정리하고 영문 대소문자를 구분하지 않는다. 표시 이름은 처음 나온 표기를 쓴다. */
+/** 판매처 이름을 묶을 때 쓰는 키: 한글 조합 방식과 앞뒤·중복 공백, 영문 대소문자 차이를 정리한다. 표시 이름은 처음 나온 표기를 쓴다. */
 export function channelKey(channel: string): string {
-  return channel.trim().replace(/\s+/g, " ").toLowerCase();
+  return channel.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 export type TimeOutcome = "OVER" | "EQUAL" | "UNDER" | "UNKNOWN";

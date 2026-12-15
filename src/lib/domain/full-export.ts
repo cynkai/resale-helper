@@ -8,6 +8,7 @@ import type { ValidCostPreset } from "./cost-preset";
 import { convertToKrw, fxRateToPlain } from "./fx";
 import { computeNet } from "./net";
 import { reviewRow } from "./review";
+import { chosenScenario } from "./scenario";
 
 export const FULL_EXPORT_VERSION = 1;
 
@@ -56,6 +57,7 @@ export function buildFullExport(input: {
       "krwReference.amount는 안전한 정수 범위(9007199254740991)까지 숫자이고, 이를 넘으면 원 단위의 정확한 십진 문자열입니다.",
       "가격 유형(priceType)이 다른 자료는 서로 비교하거나 합치지 않습니다.",
       "scenarios의 channel은 사용자가 적은 판매처 이름이고(''은 이름 없음), isPrimary는 같은 방식의 계산이 여러 개일 때 사용자가 기준으로 표시한 것입니다.",
+      "chosen의 scenarioId는 선택한 계산의 id입니다. 연결된 계산이 없으면 null이며 선택 당시 기록은 남습니다.",
       "previousValues는 같은 매물을 고치기 전의 값이며 별도 표본이 아닙니다.",
       "판매 결과는 사용자가 기록한 값이며 외부에서 검증된 체결가가 아닙니다.",
       "photos에는 사진의 크기와 순서만 담고 사진 파일은 담지 않습니다. 사진은 DB 백업 파일에 들어 있습니다.",
@@ -135,6 +137,7 @@ export function buildFullExport(input: {
         scenarios: scenarios.map((s) => {
           const net = computeNet(s);
           return {
+            id: s.id,
             method: s.method,
             channel: s.channel,
             isPrimary: s.isPrimary,
@@ -156,6 +159,7 @@ export function buildFullExport(input: {
           item.chosenMethod === null
             ? null
             : {
+                scenarioId: chosenScenario(item, scenarios)?.id ?? null,
                 method: item.chosenMethod,
                 channel: item.chosenEstimate?.channel ?? item.chosenChannel ?? "",
                 saleAmount: item.chosenSaleAmount,

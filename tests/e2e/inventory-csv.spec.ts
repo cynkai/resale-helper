@@ -2,6 +2,23 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { parseCsv } from "../../src/lib/domain/csv";
 
+test("물건 CSV는 잘못되거나 중복된 목록 조건을 전체 목록으로 확대하지 않는다", async ({ request }) => {
+  const visible = "scope=visible&mode=real";
+  for (const query of [
+    "scope=visble&category=BOOK", "category=BOOK", "q=게임", "sort=name",
+    `${visible}&scope=visible`, `${visible}&q=책&q=게임`,
+    ...["category=BOOK", "status=OWNED", "step=ADD_PRICES", "sort=updated"].map(param => `${visible}&${param}&${param}`),
+    ...["category", "status", "step", "sort"].map(key => `${visible}&${key}=invalid`),
+  ]) {
+    const response = await request.get(`/api/export/items?${query}`, { maxRedirects: 0 });
+    expect(response.status(), query).toBe(400);
+    expect(response.headers()["content-disposition"], query).toBeUndefined();
+  }
+  const valid = await request.get(`/api/export/items?${visible}&sort=updated`);
+  expect(valid.status()).toBe(200);
+  expect(valid.headers()["content-disposition"]).toContain("items-view-");
+});
+
 async function downloadItems(page: Page, link: Locator) {
   const [file] = await Promise.all([page.waitForEvent("download"), link.click()]);
   const path = await file.path();

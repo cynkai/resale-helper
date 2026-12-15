@@ -11,7 +11,17 @@ export async function GET(req: Request) {
   const demo = await isDemoMode();
   const query = new URL(req.url).searchParams;
   // 화면에서 요청한 CSV만 조건과 정렬을 적용한다. 전체 내보내기는 기존 등록 순서를 쓴다.
-  const filter = query.get("scope") === "visible" ? parseInventoryFilter(query) : null;
+  const scope = query.get("scope");
+  const filter = scope === "visible" ? parseInventoryFilter(query) : null;
+  const optionKeys = ["category", "status", "step", "sort"] as const;
+  const filterKeys = ["q", ...optionKeys];
+  const repeated = ["scope", ...filterKeys].some(key => query.getAll(key).length > 1);
+  const invalidFilter = filter
+    ? optionKeys.some(key => query.has(key) && query.get(key) !== filter[key])
+    : scope !== null || filterKeys.some(key => query.has(key));
+  if (repeated || invalidFilter) {
+    return new Response("물건 목록의 내보내기 조건을 확인해 주세요.", { status: 400 });
+  }
   const redirect = filter
     ? redirectStaleExport("/", query, demo, inventoryFilterParams(filter), true)
     : redirectStaleExport("/items/import", query, demo);

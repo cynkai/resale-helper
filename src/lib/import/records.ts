@@ -1,7 +1,8 @@
 // 가져오기 API 본문 해석과 저장. 검증은 price-input.ts, 중복 판정과 저장은 기존 insertPrice를 그대로 쓴다.
 
 import type { Db } from "../db/client";
-import { getItem, insertPrice } from "../db/repo";
+import { getItem, insertPrice, priceTargetRevision } from "../db/repo";
+import { LISTING_CONFLICT_MESSAGE } from "../domain/compare";
 import { CSV_COLUMNS } from "../domain/csv";
 import { validatePriceInput, type PriceField, type PriceInputRaw } from "../domain/price-input";
 
@@ -22,7 +23,9 @@ export type ImportRowResult =
 
 export type ImportOutcome =
   | { ok: true; results: ImportRowResult[]; imported: number; rejected: number }
-  | { ok: false; status: 400 | 404 | 413; error: string };
+  | { ok: false; status: 400 | 413; error: string; code?: never }
+  | { ok: false; status: 404; error: string; code: "ITEM_NOT_FOUND" }
+  | { ok: false; status: 409; error: string; code: "ITEM_CHANGED" };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -64,9 +67,12 @@ export function toPriceInputRaw(record: unknown): { ok: true; raw: PriceInputRaw
  */
 export function importRecords(db: Db, body: unknown, route: "CLIP" | "EXTERNAL", today: string): ImportOutcome {
   if (!isPlainObject(body)) return { ok: false, status: 400, error: "본문은 { itemId, records } 형태의 JSON이어야 합니다." };
-  const { itemId, records } = body;
+  const { itemId, records, targetRevision } = body;
   if (typeof itemId !== "number" || !Number.isSafeInteger(itemId) || itemId <= 0) {
     return { ok: false, status: 400, error: "itemId는 양의 정수여야 합니다." };
+  }
+  if (targetRevision !== undefined && (typeof targetRevision !== "string" || !/^[a-f0-9]{64}$/.test(targetRevision))) {
+    return { ok: false, status: 400, error: "targetRevision은 물건 조회 때 받은 확인값을 그대로 보내 주세요." };
   }
   if (!Array.isArray(records) || records.length === 0) {
     return { ok: false, status: 400, error: "records는 한 건 이상의 배열이어야 합니다." };
@@ -76,7 +82,10 @@ export function importRecords(db: Db, body: unknown, route: "CLIP" | "EXTERNAL",
   }
   return db.transaction((tx): ImportOutcome => {
     const item = getItem(tx, false, itemId);
-    if (!item) return { ok: false, status: 404, error: "물건을 찾을 수 없습니다." };
+    if (!item) return { ok: false, status: 404, code: "ITEM_NOT_FOUND", error: "물건을 찾을 수 없습니다." };
+    if (targetRevision !== undefined && targetRevision !== priceTargetRevision(item)) {
+      return { ok: false, status: 409, code: "ITEM_CHANGED", error: "조회한 물건 정보가 바뀌어 가격 자료를 저장하지 않았습니다. 물건을 다시 확인해 주세요." };
+    }
 
     const results = records.map((record, index): ImportRowResult => {
       const conv = toPriceInputRaw(record);
@@ -87,7 +96,7 @@ export function importRecords(db: Db, body: unknown, route: "CLIP" | "EXTERNAL",
       const saved = insertPrice(tx, item, v.value, route);
       if (saved.ok) return { index, ok: true, id: saved.id };
       if (saved.reason === "CONFLICT") {
-        return { index, ok: false, error: "출처 ID와 원문 URL이 서로 다른 자료를 가리킵니다(휴지통 포함). 저장하지 않았습니다. 보낸 ID와 URL을 확인해 주세요." };
+        return { index, ok: false, error: LISTING_CONFLICT_MESSAGE };
       }
       if (saved.inTrash) {
         // 휴지통의 자료는 고칠 수 없으므로 수정 화면 번호(duplicateOf)를 주지 않는다.

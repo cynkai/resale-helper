@@ -7,7 +7,7 @@ import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb, type Db } from "@/lib/db/client";
 import { dataStats } from "@/lib/db/health";
-import { deletePhoto, getPhotoContent, insertPhoto, listPhotos, movePhotoFirst } from "@/lib/db/photos";
+import { deletePhoto, getPhotoContent, insertPhoto, listPhotos, movePhotoToPosition } from "@/lib/db/photos";
 import {
   clearDemo,
   createItem,
@@ -77,12 +77,12 @@ describe("물건 사진 저장", () => {
     expect(listPhotos(db, item).map((p) => p.id)).toEqual([a, b, c]);
     expect(listItems(db, false)[0]!.coverPhotoId).toBe(a);
 
-    expect(movePhotoFirst(db, false, item, c!)).toBe(true);
+    expect(movePhotoToPosition(db, false, item, c!, 1, [a, b, c].join(","))).toBe(true);
     expect(listPhotos(db, item).map((p) => p.id)).toEqual([c, a, b]);
     expect(listItems(db, false)[0]!.coverPhotoId).toBe(c);
     // 이미 맨 앞이면 그대로, 없는 사진이면 false
-    expect(movePhotoFirst(db, false, item, c!)).toBe(true);
-    expect(movePhotoFirst(db, false, item, 999)).toBe(false);
+    expect(movePhotoToPosition(db, false, item, c!, 1, [c, a, b].join(","))).toBe(true);
+    expect(movePhotoToPosition(db, false, item, 999, 1, [c, a, b].join(","))).toBe(false);
     // 새로 올린 사진은 맨 뒤
     const d = save(false, item, "d");
     expect(listPhotos(db, item).map((p) => p.id)).toEqual([c, a, b, d]);
@@ -90,6 +90,26 @@ describe("물건 사진 저장", () => {
     expect(deletePhoto(db, false, item, a!)).toBe(true);
     expect(deletePhoto(db, false, item, a!)).toBe(false);
     expect(listPhotos(db, item).map((p) => p.id)).toEqual([c, b, d]);
+  });
+
+  it("고른 자리로 옮기고 오래된 순서·잘못된 자리·다른 모드·휴지통에서는 변경하지 않는다", () => {
+    const item = createItem(db, false, input("사진 순서"));
+    const a = save(false, item, "a");
+    const b = save(false, item, "b");
+    const c = save(false, item, "c");
+    const order = () => listPhotos(db, item).map(photo => photo.id);
+    const original = order().join(",");
+    expect(movePhotoToPosition(db, true, item, a, 3, original)).toBe(false);
+    expect(movePhotoToPosition(db, false, item, a, 4, original)).toBe(false);
+    expect(movePhotoToPosition(db, false, item, a, 3, original)).toBe(true);
+    expect(order()).toEqual([b, c, a]);
+    expect(movePhotoToPosition(db, false, item, b, 2, original)).toBe(false);
+    const current = order().join(",");
+    trashItem(db, false, item);
+    expect(movePhotoToPosition(db, false, item, a, 1, current)).toBe(false);
+    restoreItem(db, false, item);
+    expect(order()).toEqual([b, c, a]);
+    expect(listItems(db, false)[0]!.coverPhotoId).toBe(b);
   });
 
   it("같은 사진은 한 번만 저장하고, 물건마다 장수 한도를 지킨다", () => {
@@ -118,7 +138,7 @@ describe("물건 사진 저장", () => {
     expect(insertPhoto(db, true, real, fakePhoto("x"))).toEqual({ ok: false, reason: "NOT_FOUND" });
     expect(deletePhoto(db, true, real, photo)).toBe(false);
     expect(deletePhoto(db, false, demo, photo)).toBe(false);
-    expect(movePhotoFirst(db, true, real, photo)).toBe(false);
+    expect(movePhotoToPosition(db, true, real, photo, 1, String(photo))).toBe(false);
 
     trashItem(db, false, real);
     expect(getPhotoContent(db, false, real, photo, "full")).toBeUndefined();

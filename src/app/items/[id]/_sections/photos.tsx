@@ -1,5 +1,6 @@
-import { deletePhotoAction, movePhotoFirstAction } from "@/app/actions";
+import { deletePhotoAction } from "@/app/actions";
 import { ConfirmSubmit } from "@/components/client-bits";
+import { PhotoPositionForm } from "@/components/PhotoPositionForm";
 import { PhotoImage } from "@/components/PhotoImage";
 import { PhotoUploadForm } from "@/components/PhotoUploadForm";
 import { Badge, Section } from "@/components/ui";
@@ -8,6 +9,7 @@ import type { ItemView } from "../view";
 
 export function PhotosSection({ v }: { v: ItemView }) {
   const { item, photos } = v;
+  const order = photos.map((p) => p.id);
   const remaining = PHOTOS_PER_ITEM - photos.length;
 
   return (
@@ -42,17 +44,7 @@ export function PhotosSection({ v }: { v: ItemView }) {
                 {p.width}×{p.height} · {formatPhotoBytes(p.byteSize)}
               </p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {i === 0 ? (
-                  <Badge tone="teal">대표 사진</Badge>
-                ) : (
-                  <form action={movePhotoFirstAction}>
-                    <input type="hidden" name="itemId" value={item.id} />
-                    <input type="hidden" name="photoId" value={p.id} />
-                    <button type="submit" className="btn px-2 py-0.5 text-xs">
-                      대표 사진으로
-                    </button>
-                  </form>
-                )}
+                {i === 0 ? <Badge tone="teal">대표 사진</Badge> : null}
                 <a href={photoHref(item.id, p.id, "download")} download className="btn px-2 py-0.5 text-xs">
                   내려받기
                 </a>
@@ -64,17 +56,14 @@ export function PhotosSection({ v }: { v: ItemView }) {
                   </ConfirmSubmit>
                 </form>
               </div>
+              {photos.length > 1 ? <PhotoPositionForm itemId={item.id} photoId={p.id} position={i + 1} order={order} /> : null}
             </li>
           ))}
         </ul>
       ) : (
         <p className="mt-2 text-sm text-stone-600">아직 사진이 없습니다.</p>
       )}
-      {remaining > 0 ? (
-        <PhotoUploadForm itemId={item.id} remaining={remaining} />
-      ) : (
-        <p className="notice mt-3">사진은 물건마다 {PHOTOS_PER_ITEM}장까지 둘 수 있습니다. 더 올리려면 다른 사진을 지워 주세요.</p>
-      )}
+      <PhotoUploadForm itemId={item.id} remaining={remaining} />
     </Section>
   );
 }

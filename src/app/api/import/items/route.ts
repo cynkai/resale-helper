@@ -7,9 +7,19 @@ import { checkAccess, json, logImport, preflight } from "@/lib/import/http";
 export function GET(req: Request) {
   const a = checkAccess(req, "items");
   if ("response" in a) return a.response;
+  const params = new URL(req.url).searchParams;
+  const id = params.get("id");
+  if (id !== null && (params.getAll("id").length !== 1 || params.has("q") || !/^\d{1,12}$/.test(id) || Number(id) <= 0)) {
+    logImport({ endpoint: "items", outcome: "BAD_REQUEST", status: 400, route: a.access.route, origin: req.headers.get("origin") });
+    return json({ error: "물건 번호는 1~12자리 양의 정수 하나로 입력하고, 검색어와 따로 조회해 주세요." }, 400, a.access.corsOrigin);
+  }
+  const q = (params.get("q") ?? "").trim();
+  if (q.normalize("NFC").length > 100) {
+    logImport({ endpoint: "items", outcome: "BAD_REQUEST", status: 400, route: a.access.route, origin: req.headers.get("origin") });
+    return json({ error: "내 물건 검색어는 100자까지 입력해 주세요." }, 400, a.access.corsOrigin);
+  }
   logImport({ endpoint: "items", outcome: "OK", status: 200, route: a.access.route, origin: req.headers.get("origin") });
-  const q = (new URL(req.url).searchParams.get("q") ?? "").slice(0, 100);
-  const items = listImportTargets(getDb(), q);
+  const items = listImportTargets(getDb(), id === null ? q : Number(id));
   return json({ items }, 200, a.access.corsOrigin);
 }
 

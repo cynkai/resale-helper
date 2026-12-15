@@ -53,9 +53,11 @@ CONSOLE,예시 게임기,ABC-100,FAIR,,스틱 쏠림`}
         </div>
       </Section>
 
-      <Section id="upload" title="가져오기">
-        <CsvImportForm />
-      </Section>
+      {!demo && (
+        <Section id="upload" title="가져오기">
+          <CsvImportForm />
+        </Section>
+      )}
 
       <p className="text-sm">
         <a href={`/api/export/items?mode=${demo ? "demo" : "real"}`} className="underline">

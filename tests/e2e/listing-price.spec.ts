@@ -100,6 +100,37 @@ test("선택한 계산을 지우면 새 판매처를 선택하기까지 판매�
   await expect(template.locator("pre")).toContainText("판매가 24,000원");
 });
 
+test("이름 없는 계산을 지우고 다시 만들어도 선택 전에는 판매글과 복사 문구에 새 가격을 넣지 않는다", async ({ page }) => {
+  await page.goto("/templates");
+  const templateId = await createTemplate(page, "동명 계산 확인", "{이름}\n판매가 {가격}");
+  const itemName = "동명 계산 검증 게임기";
+  const itemPath = await createPriceBackedItem(page, itemName);
+  const direct = page.getByTestId("scenario-DIRECT");
+  const remove = direct.getByRole("button", { name: "이 계산 지우기" });
+  page.once("dialog", dialog => dialog.accept());
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await direct.locator("#direct-saleAmount").fill("24000");
+  await direct.getByRole("button", { name: "금액·비용 저장" }).click();
+  await expect(remove).toBeVisible();
+  await page.reload();
+
+  await expect(page.getByTestId("chosen")).toContainText("선택 당시 금액 12,000원");
+  await expect(page.getByTestId("choice-outdated")).toBeVisible();
+  await expect(page.getByTestId("listing-price-warning")).toBeVisible();
+  await expect(page.getByTestId("draft-body")).not.toContainText("희망 가격");
+  await page.locator("#listing").getByRole("button", { name: "제목+본문 복사" }).click();
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await expect.poll(clipboard).toContain(itemName);
+  expect(await clipboard()).not.toMatch(/희망 가격|12,000|24,000/);
+  await page.goto(`/templates?preview=${itemPath.split("/").pop()}`);
+  await expect(page.getByTestId(`template-preview-${templateId}`).locator("pre")).toHaveText(itemName);
+  await page.goto(itemPath);
+  await page.getByRole("button", { name: "개인에게 직접 판매로 정하기" }).click();
+  await expect(page.getByTestId("draft-body")).toContainText("희망 가격: 24,000원");
+  await expect(page.getByTestId(`rendered-template-${templateId}`).locator("pre")).toContainText("판매가 24,000원");
+});
+
 test("가격 자료가 바뀌면 공개용 복사와 템플릿 미리보기에서 금액을 빼고, 직접 확인한 뒤 다시 반영한다", async ({ page }) => {
   const itemName = "판매글 금액 확인용 게임기";
   const templateName = "금액 확인 판매글";
@@ -186,4 +217,30 @@ test("다른 탭에서 바뀐 가격은 기본·사용자 판매글 복사 직�
   await defaultTab.getByRole("button", { name: "제목 복사", exact: true }).click();
   await expect(defaultTab.getByText("찾을 수 없는 화면입니다.")).toBeVisible();
   expect(await defaultTab.evaluate(() => navigator.clipboard.readText())).toBe(sentinel);
+});
+
+test("여러 줄 하자와 구성품을 한 줄 본문으로 복사하고 항목별 본문은 보존한다", async ({ page }) => {
+  await page.goto("/items/new");
+  await page.locator("#category").selectOption("CONSOLE");
+  await page.locator("#name").fill("여러 줄 설명 게임기");
+  await page.locator("#condition").selectOption("GOOD");
+  const defects = "상판 모서리 마모\n\n스틱 쏠림";
+  const components = "본체\n충전기\n보관 상자";
+  await page.locator("#defects").fill(defects);
+  await page.locator("#components").fill(components);
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(page).toHaveURL(/\/items\/\d+$/);
+
+  const body = (await page.getByTestId("draft-body").textContent())?.replace(/\r\n?/g, "\n");
+  expect(body).toContain(defects);
+  expect(body).toContain(components);
+  const compact = await page.getByTestId("draft-compact").textContent();
+  expect(compact).not.toMatch(/[\r\n\u2028\u2029]/u);
+  expect(compact).toContain("하자: 상판 모서리 마모 / 스틱 쏠림");
+  expect(compact).toContain("구성품: 본체 / 충전기 / 보관 상자");
+  await page.getByRole("button", { name: "한 줄 본문 복사", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(compact);
+  await page.getByRole("button", { name: "제목+본문 복사", exact: true }).click();
+  await expect.poll(async () => (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n?/g, "\n"))
+    .toBe(`여러 줄 설명 게임기\n\n${body}`);
 });
