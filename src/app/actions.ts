@@ -813,6 +813,10 @@ export type PhotoUploadResult = {
   /** 이 물건에 이미 있는 사진과 같아 건너뛴 수 */
   duplicates: number;
   failures: { name: string; message: string }[];
+  /** 남은 자리를 다 채운 뒤 저장하지 않은 수 */
+  overLimit: number;
+  /** 물건을 찾지 못해 처리를 멈춘 사진 뒤에 남은 수 */
+  afterStop: number;
   /** 이 요청의 저장 시점에 사진 장수 한도에 닿았다. */
   full?: true;
   /** 물건이 사라져 업로드를 멈춘 이유. */
@@ -839,14 +843,15 @@ function revalidatePhotoPages(itemId: number) {
  * 사진마다 서버에서 다시 인코딩해 위치 정보 같은 메타데이터를 지운 JPEG만 저장한다. 원래 파일 이름은 저장하지 않는다.
  */
 export async function uploadPhotosAction(fd: FormData): Promise<PhotoUploadResult> {
-  const result: PhotoUploadResult = { saved: 0, duplicates: 0, failures: [] };
+  const result: PhotoUploadResult = { saved: 0, duplicates: 0, failures: [], overLimit: 0, afterStop: 0 };
   const db = getDb();
   const isDemo = await isDemoMode();
   const itemId = intId(s(fd, "itemId"));
   if (itemId === null || !repo.getItem(db, isDemo, itemId)) return { ...result, stopped: PHOTO_ITEM_MISSING };
   // 파일을 고르지 않고 보낸 폼에는 이름도 내용도 없는 항목이 하나 들어 있다.
   const files = fd.getAll("photo").filter((v): v is File => typeof v !== "string" && !(v.size === 0 && v.name === ""));
-  for (const file of files) {
+  if (!files.length) return { ...result, stopped: "올릴 사진을 골라 주세요." };
+  for (const [i, file] of files.entries()) {
     if (file.size > PHOTO_MAX_BYTES) {
       result.failures.push({ name: photoFileName(file), message: PHOTO_ERROR_MESSAGE.TOO_LARGE });
       continue;
@@ -867,16 +872,24 @@ export async function uploadPhotosAction(fd: FormData): Promise<PhotoUploadResul
     } else {
       result.stopped = PHOTO_ITEM_MISSING;
     }
-    if (result.full || result.stopped) break;
+    if (result.full) {
+      // 마지막 자리를 채운 경우 다음 파일부터, 이미 차 있던 경우 지금 파일부터 센다.
+      result.overLimit = files.length - i - (saved.ok ? 1 : 0);
+      break;
+    }
+    if (result.stopped) {
+      result.afterStop = files.length - i - 1;
+      break;
+    }
   }
   // 저장 직후 응답만 끊겼다면 재시도가 중복이어도 화면의 사진 목록은 아직 이전 상태다.
   if (result.saved > 0 || result.duplicates > 0 || result.full) revalidatePhotoPages(itemId);
   return result;
 }
 
-/** 스크립트가 아직 없을 때 제출된 폼용. 결과는 다시 그린 물건 화면의 사진 목록으로 확인한다. */
-export async function uploadPhotosFormAction(fd: FormData): Promise<void> {
-  await uploadPhotosAction(fd);
+/** 기본 폼도 파일별 결과를 표시한다. 앞선 제출 결과는 이번 집계에 넣지 않는다. */
+export async function uploadPhotosFormAction(_previous: PhotoUploadResult | null, fd: FormData): Promise<PhotoUploadResult> {
+  return uploadPhotosAction(fd);
 }
 
 /** 사진 한 장을 지운다. 다른 탭에서 이미 지웠어도 화면은 최신 목록으로 다시 그린다. */

@@ -1,14 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { uploadPhotosAction, uploadPhotosFormAction, type PhotoUploadResult } from "@/app/actions";
 import { PHOTO_ACCEPT, PHOTO_ERROR_MESSAGE, PHOTO_MAX_BYTES, PHOTOS_PER_ITEM } from "@/lib/domain/photo";
 
 type Report = PhotoUploadResult & {
-  /** 남은 자리보다 많이 골라 보내지 않은 수 */
-  overLimit: number;
-  /** 서버가 멈춘 뒤 보내지 않은 수 */
-  afterStop: number;
   /** 저장 응답을 받지 못해 다시 확인할 파일과 선택 목록에서의 위치 */
   interrupted?: { file: File; index: number };
 };
@@ -19,9 +15,13 @@ type Report = PhotoUploadResult & {
  */
 export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaining: number }) {
   const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [nativeReport, formAction, pending] = useActionState<PhotoUploadResult | null, FormData>(uploadPhotosFormAction, null);
+  const [uploading, setUploading] = useState(false);
+  const busy = pending || uploading;
   const [progress, setProgress] = useState("");
-  const [report, setReport] = useState<Report | null>(null);
+  // 파일을 새로 고른 뒤에는 이전 기본 폼의 결과가 다시 나타나지 않게 한다.
+  const [localReport, setReport] = useState<Report | null>();
+  const report: Report | null = localReport === undefined ? nativeReport : localReport;
   const [empty, setEmpty] = useState(false);
 
   async function upload(ev: React.FormEvent<HTMLFormElement>) {
@@ -29,7 +29,10 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
     if (busy) return;
     const files = Array.from(input.current?.files ?? []);
     setEmpty(files.length === 0);
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      setReport(null);
+      return;
+    }
     const previous = report?.interrupted && files[report.interrupted.index] === report.interrupted.file ? report : null;
     const result: Report = {
       saved: previous?.saved ?? 0,
@@ -38,7 +41,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
       overLimit: 0,
       afterStop: 0,
     };
-    setBusy(true);
+    setUploading(true);
     setReport(null);
     try {
       for (const [i, file] of files.entries()) {
@@ -64,8 +67,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
         result.duplicates += r.duplicates;
         result.failures.push(...r.failures);
         if (r.full) {
-          // 마지막 자리에 저장됐으면 그 다음부터, 이미 찼으면 지금 파일부터 건너뛴다.
-          result.overLimit = files.length - i - r.saved;
+          result.overLimit = r.overLimit + files.length - i - 1;
           break;
         }
         if (r.stopped) {
@@ -75,7 +77,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
         }
       }
     } finally {
-      setBusy(false);
+      setUploading(false);
       setProgress("");
       setReport(result);
       if (!result.interrupted && input.current) input.current.value = "";
@@ -98,7 +100,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
     );
   }
   return (
-    <form action={uploadPhotosFormAction} onSubmit={upload} className="mt-3 space-y-2" data-testid="photo-upload">
+    <form action={formAction} onSubmit={upload} className="mt-3 space-y-2" data-testid="photo-upload">
       <input type="hidden" name="itemId" value={itemId} />
       <div>
         <label htmlFor="photo-files" className="mb-1 block text-sm font-medium text-stone-800">
@@ -118,6 +120,7 @@ export function PhotoUploadForm({ itemId, remaining }: { itemId: number; remaini
         />
         <p id="photo-files-hint" className="mt-1 text-xs text-stone-600">
           앞으로 {remaining}장 더 올릴 수 있습니다. iPhone의 HEIC 사진은 미리보기·사진 앱에서 JPEG로 내보낸 뒤 올려 주세요.
+          {" "}자바스크립트가 꺼져 있거나 아직 로딩 중이면 한 번에 합계 20MB 이하로 나눠 올려 주세요.
         </p>
       </div>
       <button type="submit" className="btn-primary" disabled={busy}>

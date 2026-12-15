@@ -42,6 +42,73 @@ async function smallPhoto(index: number) {
   };
 }
 
+test("사진 기본 폼에서 빈 제출·손상·중복·정상 사진을 구분하고 이번 결과만 보여 준다", async ({ page, browser }) => {
+  await registerItem(page, "기본 폼 사진 확인");
+  const native = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await native.goto(page.url());
+    const field = native.locator("#photo-files");
+    const submit = native.getByRole("button", { name: "사진 올리기" });
+    const status = native.getByTestId("photo-upload-status");
+    await expect(native.locator("#photo-files-hint")).toContainText("합계 20MB 이하");
+    await submit.click();
+    await expect(status).toContainText("올릴 사진을 골라 주세요.");
+    const broken = { name: "손상.jpg", mimeType: "image/jpeg", buffer: Buffer.from("x") };
+    await field.setInputFiles(broken);
+    await submit.click();
+    await expect(status).toContainText("손상.jpg — JPEG·PNG·WebP 사진만 올릴 수 있습니다.");
+    await expect(native.getByTestId("photo-count")).toHaveText("0/20장");
+
+    const first = await smallPhoto(1);
+    await field.setInputFiles([first, broken, first, await smallPhoto(2)]);
+    await submit.click();
+    await expect(status).toContainText("사진 2장을 저장했습니다.");
+    await expect(status).toContainText("이미 있는 사진 1장");
+    await expect(status).toContainText("저장하지 못한 사진 1장");
+    await expect(native.getByTestId("photo-list").getByRole("listitem")).toContainText(["31×16", "32×16"]);
+    await field.setInputFiles([first, await smallPhoto(2)]);
+    await submit.click();
+    await expect(status).toHaveText("이 물건에 이미 있는 사진 2장은 건너뛰었습니다.");
+    await expect(native.getByTestId("photo-count")).toHaveText("2/20장");
+  } finally {
+    await native.close();
+  }
+});
+
+test("기본 폼에서 마지막 자리를 채운 경우와 다른 탭에서 이미 채운 경우의 남은 장수를 구분한다", async ({ page, browser }) => {
+  await registerItem(page, "기본 폼 사진 한도");
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    const native = await context.newPage();
+    await native.goto(page.url());
+    const field = native.locator("#photo-files");
+    const submit = native.getByRole("button", { name: "사진 올리기" });
+    const status = native.getByTestId("photo-upload-status");
+    const photos = await Promise.all(Array.from({ length: 22 }, (_, i) => smallPhoto(i)));
+    await field.setInputFiles(photos.slice(0, 19));
+    await submit.click();
+    await expect(status).toContainText("사진 19장을 저장했습니다.");
+    const stale = await context.newPage();
+    await stale.goto(page.url());
+    await expect(stale.getByTestId("photo-count")).toHaveText("19/20장");
+    await field.setInputFiles([photos[0]!, { name: "손상.jpg", mimeType: "image/jpeg", buffer: Buffer.from("x") }, ...photos.slice(19)]);
+    await submit.click();
+    await expect(native.getByTestId("photo-count")).toHaveText("20/20장");
+    await expect(field).toHaveCount(0);
+    await expect(status).toContainText("사진 1장을 저장했습니다.");
+    await expect(status).toContainText("이미 있는 사진 1장");
+    await expect(status).toContainText("손상.jpg");
+    await expect(status).toContainText("고른 사진 중 2장은 올리지 않았습니다.");
+
+    await stale.locator("#photo-files").setInputFiles(photos.slice(20));
+    await stale.getByRole("button", { name: "사진 올리기" }).click();
+    await expect(stale.getByTestId("photo-upload-status")).toHaveText("사진은 물건마다 20장까지라 고른 사진 중 2장은 올리지 않았습니다.");
+    await expect(stale.getByTestId("photo-list").getByRole("listitem")).toHaveCount(20);
+  } finally {
+    await context.close();
+  }
+});
+
 test("통신이 끊긴 사진부터 이어 올려 선택 순서와 앞선 검증 결과를 유지한다", async ({ page }) => {
   await registerItem(page, "사진 전송 재시도");
   const files = await Promise.all([1, 2, 3].map(smallPhoto));
