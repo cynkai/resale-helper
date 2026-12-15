@@ -50,6 +50,35 @@ async function loseResponse(page: Page, submit: Locator) {
   expect(status).toBe(200);
 }
 
+test("1MB가 넘는 원본에서 선택한 파일만 보내고 응답이 끊겨도 같은 가격을 중복 저장하지 않는다", async ({ page }) => {
+  const amounts = await openImport(page, "분할 후 가격 가져오기 응답 유실");
+  const rows = Array.from({ length: 400 }, (_, i) => `ASKING,${5000 + i},분할 확인,2024-01-04,${"한".repeat(900)}\n`);
+  await selectFile(page, "price_type,amount,source_name,checked_date,memo\n" + rows.join(""));
+  await button(page, "CSV 나누기").click();
+  const parts = page.getByRole("region", { name: "나눈 CSV" });
+  await parts.getByRole("button", { name: "2번 파일 미리보기" }).click();
+  await expect(preview(page)).toContainText("5,399원");
+  await expect(preview(page)).not.toContainText("5,000원");
+  await preview(page).getByRole("button", { name: "전체 해제" }).click();
+  await preview(page).getByText(/나머지 \d+개 행 보기/).click();
+  await preview(page).locator('input[name="selectedLine"]').last().check();
+  const confirm = button(page, "확인 후 가져오기");
+  await loseResponse(page, confirm);
+  await expect(parts.getByRole("listitem").last()).toContainText("결과 확인 필요");
+  expect(await amounts()).toEqual([5399]);
+  await confirm.click();
+  await expect(preview(page)).toContainText("이미 가져온 행");
+  await expect(confirm).toBeDisabled();
+  await button(page, "미리보기 닫기").click();
+  await parts.getByRole("button", { name: "1번 파일 미리보기" }).click();
+  await expect(preview(page)).toContainText("5,000원");
+  await preview(page).getByRole("button", { name: "전체 해제" }).click();
+  await line(page, 2).check();
+  await confirm.click();
+  await expect(parts.getByRole("listitem").first()).toContainText("최근 저장 1행");
+  expect(await amounts()).toEqual([5000, 5399]);
+});
+
 test("바로 가져온 뒤 응답이 끊기면 재시도에서 저장을 보류하고, 직접 다시 체크한 행만 추가한다", async ({ page }) => {
   const amounts = await openImport(page, "가격 바로 가져오기 응답 유실");
   await selectFile(page);

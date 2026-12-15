@@ -60,6 +60,55 @@ test("물건 501개를 서버 전송 없이 나누고, 내려받은 마지막 �
     .toEqual(["나눠 받을 도서 501"]);
 });
 
+test("다운로드 없이 나눈 물건을 미리 보고 선택한 줄만 저장한 다음 다른 파일로 이어 간다", async ({ page }) => {
+  await page.goto("/items/import");
+  const posts = trackSubmissions(page);
+  const rows = Array.from({ length: 502 }, (_, i) => "BOOK,바로 나눈 책 " + (i + 1) + ",GOOD\n");
+  const data = { name: "책.csv", mimeType: "text/csv", buffer: Buffer.from("category,name,condition\n" + rows.join("")) };
+  const file = page.getByLabel("CSV 파일");
+  await file.setInputFiles(data);
+  await page.getByRole("button", { name: "CSV 나누기" }).click();
+  const parts = page.getByRole("region", { name: "나눈 CSV" });
+  const first = parts.getByRole("button", { name: "1번 파일 미리보기" });
+  const second = parts.getByRole("button", { name: "2번 파일 미리보기" });
+  const preview = page.getByRole("region", { name: "CSV 미리보기" });
+  const confirm = preview.getByRole("button", { name: "확인 후 가져오기" });
+  const savedNames = async () => {
+    const response = await page.request.get("/api/export/items?mode=real");
+    const [columns = [], ...saved] = parseCsv(await response.text());
+    return saved.map(row => row[columns.indexOf("name")]).filter(name => name?.startsWith("바로 나눈 책 ")).sort();
+  };
+
+  await expect(first).toBeVisible();
+  expect(posts).toEqual([]);
+  await second.click();
+  await expect(preview).toContainText("책-part-002.csv");
+  await expect(first).toBeDisabled();
+  await preview.getByRole("checkbox", { name: "2행 가져오기" }).uncheck();
+  await preview.getByRole("button", { name: "미리보기 닫기" }).click();
+  await expect(second).toBeFocused();
+  await first.click();
+  await expect(preview).toContainText("가져올 행 500개");
+  expect(await savedNames()).toEqual([]);
+  await preview.getByRole("button", { name: "전체 해제" }).click();
+  await preview.locator("summary").click();
+  await preview.getByRole("checkbox", { name: "501행 가져오기", exact: true }).check();
+  await confirm.click();
+  await expect(parts.getByRole("listitem").first()).toContainText("최근 저장 1행");
+  expect(await savedNames()).toEqual(["바로 나눈 책 500"]);
+  await second.click();
+  await expect(preview).toContainText("가져올 행 2개");
+  await confirm.click();
+  await expect(parts.getByRole("listitem").last()).toContainText("최근 저장 2행");
+  expect(await savedNames()).toEqual(["바로 나눈 책 500", "바로 나눈 책 501", "바로 나눈 책 502"]);
+  expect((await downloadPart(page, parts.getByRole("link").last())).buffer.toString()).toContain(rows.slice(-2).join(""));
+  await file.setInputFiles({ ...data, name: "교체.csv" });
+  await expect(parts).toHaveCount(0);
+  await page.getByRole("button", { name: "CSV 나누기" }).click();
+  await expect(first).toBeVisible();
+  await expect(parts.getByRole("list")).not.toContainText("최근 저장");
+});
+
 test("1MB 넘는 가격 파일은 나눈 뒤에만 가져오고, 파일 교체 시 이전 링크를 지운다", async ({ page }) => {
   await page.goto("/items/new");
   await page.locator("#category").selectOption("CONSOLE");
