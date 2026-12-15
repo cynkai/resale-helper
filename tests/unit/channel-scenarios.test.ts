@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb, type Db } from "@/lib/db/client";
+import { readListingPrice } from "@/lib/db/listing-copy";
 import {
   createItem,
   deleteSaleResult,
@@ -116,12 +117,12 @@ describe("기준 계산 고르기(순수 함수)", () => {
     expect(needsPrimary(list, "DIRECT")).toBe(false);
   });
 
-  it("고른 계산은 방식과 판매처 이름이 모두 같아야 한다(옛 선택의 null은 이름 없음)", () => {
-    const list = [s("DIRECT", false, ""), s("DIRECT", false, "나")];
-    expect(chosenScenario({ chosenMethod: "DIRECT", chosenChannel: "나" }, list)).toBe(list[1]);
-    expect(chosenScenario({ chosenMethod: "DIRECT", chosenChannel: null }, list)).toBe(list[0]);
-    expect(chosenScenario({ chosenMethod: "DIRECT", chosenChannel: "다" }, list)).toBeUndefined();
-    expect(chosenScenario({ chosenMethod: null }, list)).toBeUndefined();
+  it("고른 계산은 방식과 계산 번호가 모두 같아야 한다", () => {
+    const list = [{ id: 1, method: "DIRECT" }, { id: 2, method: "DIRECT" }];
+    expect(chosenScenario({ chosenMethod: "DIRECT", chosenScenarioId: 2 }, list)).toBe(list[1]);
+    expect(chosenScenario({ chosenMethod: "BUYBACK", chosenScenarioId: 1 }, list)).toBeUndefined();
+    expect(chosenScenario({ chosenMethod: "DIRECT", chosenScenarioId: null }, list)).toBeUndefined();
+    expect(chosenScenario({ chosenMethod: null, chosenScenarioId: null }, list)).toBeUndefined();
   });
 
   it("이름 표시", () => {
@@ -245,7 +246,35 @@ describe("선택한 판매처", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.expectedMinutes).toBe(90);
     setChosenMethod(db, false, id, null);
-    expect(getItem(db, false, id)).toMatchObject({ chosenMethod: null, chosenChannel: null });
+    expect(getItem(db, false, id)).toMatchObject({ chosenMethod: null, chosenChannel: null, chosenScenarioId: null });
+  });
+
+  it.each(["", "동네 장터"])("선택한 계산을 지운 뒤 같은 이름(%s)을 다시 써도 새 계산을 선택하지 않는다", (channel) => {
+    const id = createItem(db, false, item("책"));
+    const original = upsertScenario(db, id, "DIRECT", scenario(), channel);
+    const other = upsertScenario(db, id, "DIRECT", scenario(), "다른 장터");
+    setChosenMethod(db, false, id, original);
+    const selected = getItem(db, false, id)!;
+    expect(deleteScenario(db, false, id, original, scenarioRemovalRevision(listScenarios(db, id)[0]!))).toBe(true);
+
+    // 다른 계산을 같은 이름으로 바꿨다가 되돌려도 기존 선택의 이름과 금액은 그대로다.
+    updateScenario(db, id, other, channel, scenario());
+    const detached = getItem(db, false, id)!;
+    expect(detached).toEqual({ ...selected, chosenScenarioId: null });
+    expect(isChoiceOutdated(detached, chosenScenario(detached, listScenarios(db, id)))).toBe(true);
+    expect(chosenMethodRevision(detached)).not.toBe(chosenMethodRevision(selected));
+    updateScenario(db, id, other, "다른 장터", scenario());
+    const replacement = upsertScenario(db, id, "DIRECT", scenario({ saleAmount: 24000 }), channel);
+    const current = () => getItem(db, false, id)!;
+    expect(current()).toEqual(detached);
+    expect(readListingPrice(db, current(), TODAY)).toMatchObject({ kind: "stale", amount: null });
+    const out = buildFullExport({ demo: false, exportedDate: TODAY, sources: listFullExportSources(db, false) });
+    expect(out.items[0]?.chosen).toMatchObject({ scenarioId: null, channel, saleAmount: 10000 });
+
+    setChosenMethod(db, false, id, replacement);
+    expect(readListingPrice(db, current(), TODAY)).toMatchObject({ kind: "valid", amount: 24000 });
+    setChosenMethod(db, false, id, null);
+    expect(readListingPrice(db, current(), TODAY)).toEqual({ kind: "missing", amount: null });
   });
 
   it("고른 뒤 시간과 비용 배분을 바꾸거나 계산을 지워도 선택 당시 어림을 유지한다", () => {
@@ -328,8 +357,10 @@ describe("선택한 판매처", () => {
     expect(setChosenMethod(db, false, id, sid, TODAY, revision)).toBe(true);
     const before = getItem(db, false, id);
     expect(deleteScenario(db, false, id, sid, scenarioRemovalRevision(listScenarios(db, id)[0]!))).toBe(true);
+    const detached = getItem(db, false, id);
+    expect(detached).toEqual({ ...before, chosenScenarioId: null });
     expect(setChosenMethod(db, false, id, sid, TODAY, revision)).toBe(false);
-    expect(getItem(db, false, id)).toEqual(before);
+    expect(getItem(db, false, id)).toEqual(detached);
   });
 
   it("다른 화면의 새 선택을 오래된 선택 버튼이나 취소 버튼으로 덮어쓰지 않는다", () => {
@@ -476,7 +507,7 @@ describe("분류와 내보내기", () => {
       ["가", false],
       ["나", true],
     ]);
-    expect(it0.chosen).toMatchObject({ method: "DIRECT", channel: "나" });
+    expect(it0.chosen).toMatchObject({ method: "DIRECT", channel: "나", scenarioId: it0.scenarios[1]!.id });
     expect(it0.saleResult!.review).toMatchObject({ minutesDiff: 5 }); // 50분 − 고른 계산의 45분
   });
 });

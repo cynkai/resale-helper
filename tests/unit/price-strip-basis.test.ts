@@ -81,15 +81,16 @@ describe("가격 분포의 기준 자료 일관성", () => {
   it("선택한 다른 판매처의 기준 문제로 정상인 대표 계산 선을 숨기지 않는다", () => {
     // Given
     const { item, price } = fixture();
-    connection.db.insert(costScenarios).values({
+    const chosen = connection.db.insert(costScenarios).values({
       itemId: item.id, method: "DIRECT", channel: "선택한 장터", saleAmount: 18000,
       basisPriceRecordId: price.id, basisPriceType: "ASKING",
-    }).run();
+    }).returning().get();
 
     // When
-    const view = loadItemView(connection.db, false, { ...item, chosenMethod: "DIRECT", chosenChannel: "선택한 장터" }, {}, TODAY, "");
+    const view = loadItemView(connection.db, false, { ...item, chosenMethod: "DIRECT", chosenScenarioId: chosen.id, chosenChannel: chosen.channel }, {}, TODAY, "");
 
     // Then
+    expect(view.chosenSc?.id).toBe(chosen.id);
     expect(view.priceStrip?.markers.find(marker => marker.key === "SALE")?.amount).toBe(20000);
   });
 });

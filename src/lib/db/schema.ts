@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { blob, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type {
   BundleType,
   Category,
@@ -47,7 +47,9 @@ export const items = sqliteTable(
     hasSupplement: text("has_supplement").$type<TriState>().notNull().default("UNKNOWN"),
     // 판매 방식 선택 결과(선택 시점의 금액 스냅샷)
     chosenMethod: text("chosen_method").$type<SaleMethod>(),
-    // 고른 계산의 판매처 이름(선택 시점 스냅샷). null은 판매처 칸이 생기기 전의 선택이며 이름 없음('')과 같게 본다.
+    // 계산을 지우면 연결만 끊고, 선택 당시의 방식과 금액은 계속 보관한다.
+    chosenScenarioId: integer("chosen_scenario_id").references((): AnySQLiteColumn => costScenarios.id, { onDelete: "set null" }),
+    // 현재 판매처 이름. 이름을 바꿔도 선택 시점의 이름은 chosenEstimate에 남는다.
     chosenChannel: text("chosen_channel"),
     chosenSaleAmount: integer("chosen_sale_amount"),
     chosenNetAmount: integer("chosen_net_amount"), // 선택 당시 비용이 불완전했으면 null
@@ -59,7 +61,7 @@ export const items = sqliteTable(
     trashGeneration: integer("trash_generation").notNull().default(0),
     ...timestamps,
   },
-  (t) => [index("items_demo_idx").on(t.isDemo, t.status)],
+  (t) => [index("items_demo_idx").on(t.isDemo, t.status), index("items_chosen_scenario_idx").on(t.chosenScenarioId)],
 );
 
 /** 가격 자료. 유형(priceType)은 필수이며 유형이 다른 자료는 서로 합산하지 않는다. */

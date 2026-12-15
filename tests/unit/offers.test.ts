@@ -60,6 +60,7 @@ const item = (name: string): ValidItemInput => ({
 });
 
 const sc = (over: Record<string, unknown> = {}) => ({
+  id: 1,
   method: "DIRECT",
   channel: "",
   isPrimary: false,
@@ -102,7 +103,7 @@ describe("받은 제안 입력 검증", () => {
 });
 
 describe("제안을 넣어 볼 계산 고르기", () => {
-  const none = { chosenMethod: null };
+  const none = { chosenMethod: null, chosenScenarioId: null };
   it("제안의 판매처 이름과 같은 개인 판매 계산이 먼저다(공백·대소문자 무시)", () => {
     const list = [sc({ channel: "가 장터" }), sc({ channel: "나 직거래", isPrimary: true })];
     expect(pickOfferScenario(list, none, " 가  장터 ")).toBe(list[0]);
@@ -117,19 +118,19 @@ describe("제안을 넣어 볼 계산 고르기", () => {
   });
   it("비슷한 표기가 여러 개면 등록 순서 대신 내가 고른 계산과 기준 계산을 따른다", () => {
     const first = sc({ channel: "Local Shop" });
-    const second = sc({ channel: "LOCAL  SHOP" });
+    const second = sc({ id: 2, channel: "LOCAL  SHOP" });
     for (const list of [[first, second], [second, first]]) {
       expect(pickOfferScenario(list, none, "local shop")).toBeUndefined();
-      expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenChannel: second.channel }, "local shop")).toBe(second);
+      expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenScenarioId: second.id }, "local shop")).toBe(second);
     }
     const primary = sc({ channel: "기준 판매처", isPrimary: true });
     expect(pickOfferScenario([first, second, primary], none, "local shop")).toBe(primary);
   });
   it("이름이 없거나 맞는 계산이 없으면 내가 고른 개인 판매 계산, 그다음 기준 계산", () => {
-    const list = [sc({ channel: "가" }), sc({ channel: "나", isPrimary: true })];
-    expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenChannel: "가" }, "")).toBe(list[0]);
-    expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenChannel: "삭제한 장터" }, "")).toBe(list[1]);
-    expect(pickOfferScenario(list, { chosenMethod: "BUYBACK", chosenChannel: "가" }, "다")).toBe(list[1]);
+    const list = [sc({ channel: "가" }), sc({ id: 2, channel: "나", isPrimary: true })];
+    expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenScenarioId: 1 }, "")).toBe(list[0]);
+    expect(pickOfferScenario(list, { chosenMethod: "DIRECT", chosenScenarioId: null }, "")).toBe(list[1]);
+    expect(pickOfferScenario(list, { chosenMethod: "BUYBACK", chosenScenarioId: 1 }, "다")).toBe(list[1]);
     expect(pickOfferScenario(list, none, "")).toBe(list[1]);
   });
   it("계산이 여러 개인데 기준이 없으면 고르지 않고, 업체 계산은 쓰지 않는다", () => {

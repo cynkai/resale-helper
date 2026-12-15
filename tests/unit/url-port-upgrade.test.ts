@@ -83,7 +83,7 @@ it("restores a legacy backup and repairs only port keys before CSV duplicate che
     );
     expect(current.sqlite.prepare("SELECT * FROM price_history").all()).toEqual(history);
     expect(current.sqlite.prepare("SELECT * FROM items ORDER BY id").all()).toEqual(
-      items.map(row => ({ ...row, sale_result_generation: 0, trash_generation: 0 })),
+      items.map(row => ({ ...row, sale_result_generation: 0, trash_generation: 0, chosen_scenario_id: null })),
     );
     expect(current.sqlite.pragma("integrity_check", { simple: true })).toBe("ok");
     expect(current.sqlite.pragma("foreign_key_check")).toEqual([]);

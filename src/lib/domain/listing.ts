@@ -1,7 +1,7 @@
 // 판매글 초안(템플릿 방식). 사용자가 입력한 사실만 문장으로 옮기고, 입력하지 않은 내용은 만들어내지 않는다.
 
 import { formatMoney } from "./money";
-import { basisIssues, listingScenario, type BasisIssue, type BasisRecord, type ChosenSnapshot, type ScenarioBasis } from "./scenario";
+import { basisIssues, listingScenario, type BasisIssue, type BasisRecord, type ScenarioChoice, type ScenarioBasis } from "./scenario";
 import { CATEGORY_LABEL, CONDITION_LABEL, type Category, type Condition, type SaleMethod, type TriState } from "./types";
 
 export type ListingItem = {
@@ -42,11 +42,11 @@ export type ListingPrice =
   | { kind: "missing"; amount: null }
   | { kind: "stale"; amount: null; issues: (BasisIssue | "CHOSEN_SCENARIO_MISSING")[] };
 
-type ListingScenario = ScenarioBasis & { method: SaleMethod; isPrimary: boolean; channel: string };
+type ListingScenario = ScenarioBasis & { id: number; method: SaleMethod; isPrimary: boolean };
 
 /** 판매글은 선택 또는 기준 계산의 현재 금액을 쓴다. 문제가 생기면 그 금액을 빼고 다른 계산으로 바꾸지 않는다. */
 export function resolveListingPrice(
-  item: Pick<ChosenSnapshot, "chosenMethod" | "chosenChannel" | "chosenSaleAmount">,
+  item: ScenarioChoice & { chosenSaleAmount: number | null },
   scenarios: ListingScenario[],
   liveBasisForItem: (id: number) => BasisRecord | undefined,
   today: string,
@@ -60,7 +60,7 @@ export function resolveListingPrice(
   const basis = scenario.basisPriceRecordId === null ? undefined : liveBasisForItem(scenario.basisPriceRecordId);
   const issues = basisIssues(scenario, basis, today);
   if (issues.length > 0) return { kind: "stale", amount: null, issues };
-  const changedSinceChoice = item.chosenMethod === "DIRECT" && scenario.channel === (item.chosenChannel ?? "")
+  const changedSinceChoice = item.chosenMethod === "DIRECT"
     && item.chosenSaleAmount !== null && scenario.saleAmount !== item.chosenSaleAmount;
   return { kind: "valid", amount: scenario.saleAmount, changedSinceChoice };
 }

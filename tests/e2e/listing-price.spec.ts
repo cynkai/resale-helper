@@ -100,6 +100,37 @@ test("선택한 계산을 지우면 새 판매처를 선택하기까지 판매�
   await expect(template.locator("pre")).toContainText("판매가 24,000원");
 });
 
+test("이름 없는 계산을 지우고 다시 만들어도 선택 전에는 판매글과 복사 문구에 새 가격을 넣지 않는다", async ({ page }) => {
+  await page.goto("/templates");
+  const templateId = await createTemplate(page, "동명 계산 확인", "{이름}\n판매가 {가격}");
+  const itemName = "동명 계산 검증 게임기";
+  const itemPath = await createPriceBackedItem(page, itemName);
+  const direct = page.getByTestId("scenario-DIRECT");
+  const remove = direct.getByRole("button", { name: "이 계산 지우기" });
+  page.once("dialog", dialog => dialog.accept());
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await direct.locator("#direct-saleAmount").fill("24000");
+  await direct.getByRole("button", { name: "금액·비용 저장" }).click();
+  await expect(remove).toBeVisible();
+  await page.reload();
+
+  await expect(page.getByTestId("chosen")).toContainText("선택 당시 금액 12,000원");
+  await expect(page.getByTestId("choice-outdated")).toBeVisible();
+  await expect(page.getByTestId("listing-price-warning")).toBeVisible();
+  await expect(page.getByTestId("draft-body")).not.toContainText("희망 가격");
+  await page.locator("#listing").getByRole("button", { name: "제목+본문 복사" }).click();
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await expect.poll(clipboard).toContain(itemName);
+  expect(await clipboard()).not.toMatch(/희망 가격|12,000|24,000/);
+  await page.goto(`/templates?preview=${itemPath.split("/").pop()}`);
+  await expect(page.getByTestId(`template-preview-${templateId}`).locator("pre")).toHaveText(itemName);
+  await page.goto(itemPath);
+  await page.getByRole("button", { name: "개인에게 직접 판매로 정하기" }).click();
+  await expect(page.getByTestId("draft-body")).toContainText("희망 가격: 24,000원");
+  await expect(page.getByTestId(`rendered-template-${templateId}`).locator("pre")).toContainText("판매가 24,000원");
+});
+
 test("가격 자료가 바뀌면 공개용 복사와 템플릿 미리보기에서 금액을 빼고, 직접 확인한 뒤 다시 반영한다", async ({ page }) => {
   const itemName = "판매글 금액 확인용 게임기";
   const templateName = "금액 확인 판매글";

@@ -767,17 +767,11 @@ export function updateScenario(db: Db, itemId: number, id: number, channel: stri
     const before = tx.select().from(costScenarios).where(and(eq(costScenarios.id, id), eq(costScenarios.itemId, itemId))).get();
     if (!before) return;
     tx.update(costScenarios).set({ ...v, channel, updatedAt: now }).where(eq(costScenarios.id, id)).run();
-    // 고른 계산의 이름만 바꾼 것이면 선택이 그 계산을 계속 가리키게 한다(금액 스냅샷은 건드리지 않는다).
+    // 고른 계산의 현재 이름만 갱신한다. 선택 당시의 이름과 금액은 그대로 둔다.
     if (before.channel !== channel) {
       tx.update(items)
         .set({ chosenChannel: channel })
-        .where(
-          and(
-            eq(items.id, itemId),
-            eq(items.chosenMethod, before.method),
-            eq(sql`coalesce(${items.chosenChannel}, '')`, before.channel),
-          ),
-        )
+        .where(and(eq(items.id, itemId), eq(items.chosenScenarioId, id)))
         .run();
     }
   });
@@ -853,7 +847,7 @@ export function listChannelNames(db: Db, isDemo: boolean): string[] {
 /** 선택 당시 값과 비교할 실제 결과를 함께 확인한다. 같은 내용의 재저장은 선택에 영향을 주지 않는다. */
 export function chosenMethodRevision(item: Item, result?: SaleResult): string {
   return createHash("sha256").update(JSON.stringify([
-    item.id, item.isDemo, item.chosenMethod, item.chosenChannel, item.chosenSaleAmount, item.chosenNetAmount, item.chosenEstimate, item.chosenAt,
+    item.id, item.isDemo, item.chosenMethod, item.chosenScenarioId, item.chosenChannel, item.chosenSaleAmount, item.chosenNetAmount, item.chosenEstimate, item.chosenAt,
     item.saleResultGeneration, result ? { ...result, updatedAt: undefined } : null,
   ])).digest("hex");
 }
@@ -881,6 +875,7 @@ export function setChosenMethod(
     tx.update(items)
       .set({
         chosenMethod: sc?.method ?? null,
+        chosenScenarioId: sc?.id ?? null,
         chosenChannel: sc?.channel ?? null,
         chosenSaleAmount: sc?.saleAmount ?? null,
         chosenNetAmount: sc ? computeNet(sc).net : null,

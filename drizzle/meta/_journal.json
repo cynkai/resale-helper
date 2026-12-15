@@ -176,6 +176,13 @@
       "when": 1797285629358,
       "tag": "0024_csv_price_rows",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797300198860,
+      "tag": "0025_chosen_scenario",
+      "breakpoints": true
     }
   ]
 }
